@@ -3,14 +3,13 @@
 ## Notes: A personal collection of optional tools for WoW Forever.
 ## Author: Drockzoids
 ## IconTexture: Interface\AddOns\WoWForeverSuite\Media\ForeverSuiteIcon.tga
-## Version: 1.0.36
+## Version: 1.0.37
 ## Bindings: Bindings.xml
-## SavedVariables: WoWForeverSuiteDB, WoWForeverSuiteTestDiagnosticsDB
+## SavedVariables: WoWForeverSuiteDB
 ## SavedVariablesPerCharacter: WoWForeverSuiteCharDB
 ## Category: Quality of Life
 
 Core.lua
-TestDiagnostics.lua
 VersionCheck.lua
 Shortcuts.lua
 WindowPlacement.lua

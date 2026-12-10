@@ -1,5 +1,13 @@
 # Forever Suite
 
+## 1.0.37 — December 9, 2026
+
+- Automatically replace existing enchants now skips the confirmation when you reapply an enchant from the Enchanting window.
+- Choose Materials first or Current first in profession leveling guides. See rank requirements and training alerts, and pin eligible trainers, including Master Mycologist Shurome in Felwood.
+- Refresh profession recipes and shopping estimates. Choose alternate routes for Engineering, Blacksmithing, Leatherworking, and Tailoring. Saved shopping plans keep their selected route.
+- See Transmute and Mooncloth readiness, remaining cooldowns, and learned profession specializations in Characters. Enable optional on-screen and chat alerts when a recorded alt cooldown ends.
+- Remember the objective tracker’s last collapse choice without automatically restoring it while investigating combat errors.
+
 ## 1.0.36 — December 8, 2026
 
 - **Automatically replace existing enchants** now skips the Yes prompt when you reapply an enchant from the Enchanting window.
