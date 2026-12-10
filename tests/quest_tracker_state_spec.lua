@@ -1,153 +1,120 @@
 local Suite, equal, Frame, SetCombat = ...
 local state = Suite.QuestTrackerState
 local saved = { db = Suite.db, char = WoWForeverSuiteCharDB, tracker = ObjectiveTrackerFrame,
-    timer = C_Timer, pending = Suite.pending, editor = EditModeManagerFrame, registry = EventRegistry }
-local timers, writes = {}, 0
+    pending = Suite.pending, editor = EditModeManagerFrame, events = state.events, buttons = state.buttons }
+
 Suite.db, Suite.pending, WoWForeverSuiteCharDB = Suite.InitializeDB(nil), {}, {}
-C_Timer = { NewTimer = function(_, callback)
-    local timer = { callback = callback, Cancel = function(self) self.cancelled = true end }
-    timers[#timers + 1] = timer; return timer
-end }
-local function Flush()
-    local work = timers; timers = {}
-    for _, timer in ipairs(work) do if not timer.cancelled then timer.callback() end end
-end
-local combat = false
-local function Combat(value) combat = value; SetCombat(value) end
+state.events, state.buttons = nil, {}
+SetCombat(false)
+
 local function LeaveCombat()
-    Combat(false)
-    local pending = Suite.pending; Suite.pending = {}
+    SetCombat(false)
+    local pending = Suite.pending
+    Suite.pending = {}
     for _, callback in pairs(pending) do callback() end
 end
+
 local function Tracker(collapsed)
     local tracker = Frame()
     tracker.collapsed = collapsed
     tracker.IsForbidden = function(self) return self.forbidden or false end
-    tracker.IsCollapsed = function(self) return self.collapsed end
-    tracker.Update = function() end
-    tracker.SetCollapsed = function(self, value)
-        assert(not combat, "restoration must wait for combat")
-        writes = writes + 1; self.collapsed = value; self:Update()
+    tracker.IsCollapsed = function(self)
+        assert(not self.forbidden, "Suite must skip forbidden trackers")
+        return self.collapsed
+    end
+    tracker.SetCollapsed = function()
+        error("Suite must never call Blizzard's collapse setter")
+    end
+    tracker.Update = function()
+        error("Suite must never request a native tracker layout")
+    end
+
+    local button = Frame()
+    button:SetScript("OnClick", function()
+        tracker.collapsed = not tracker.collapsed
+    end)
+    local hookScript = button.HookScript
+    button.hooks = 0
+    button.HookScript = function(self, event, callback)
+        self.hooks = self.hooks + 1
+        hookScript(self, event, callback)
     end
     tracker.Header = Frame()
-    tracker.Header.MinimizeButton = Frame()
-    tracker.Header.MinimizeButton:SetScript("OnClick", function()
-        tracker.collapsed = not tracker.collapsed
-        tracker:Update()
-    end)
-    return tracker
+    tracker.Header.MinimizeButton = button
+    return tracker, button
 end
-ObjectiveTrackerFrame = Tracker(false)
+
+local tracker, button = Tracker(false)
+ObjectiveTrackerFrame = tracker
 state:Apply()
 equal(state.events, nil, "disabled persistence creates no controller")
 equal(WoWForeverSuiteCharDB.questTrackerCollapsed, nil, "disabled persistence does not save")
+
 Suite.db.questTrackerRemember = true
 state:Apply()
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, false, "first enable retains expanded state")
-local tracker = ObjectiveTrackerFrame
-local button = tracker.Header.MinimizeButton
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, false, "first enable records the readable state")
 button:OnClick()
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "native minimize click saves immediately")
-tracker:SetCollapsed(false)
-tracker:SetCollapsed(false)
-Flush()
-equal(tracker.collapsed, true, "automatic expansion restores saved collapse")
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "automatic expansion never overwrites choice")
-equal(#timers, 0, "restoring state does not start a timer loop")
-button:OnClick()
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, false, "deliberate expansion saves false")
-tracker:SetCollapsed(true); Flush()
-equal(tracker.collapsed, false, "expanded choice is restored too")
-button:OnClick()
-tracker:SetCollapsed(false)
-button:OnClick() -- Deliberately collapse the currently expanded tracker.
-Flush()
-equal(tracker.collapsed, true, "new click wins over queued restoration")
--- A reload creates new native frames; character SavedVariables survive.
-ObjectiveTrackerFrame = Tracker(false)
+equal(tracker.collapsed, true, "native minimize click still changes the tracker")
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "post-click observer records the native result")
+
+-- A reload creates a new tracker, with the previous choice still in SavedVariables.
+local oldButton = button
+tracker, button = Tracker(false)
+ObjectiveTrackerFrame = tracker
 state:Apply()
-equal(ObjectiveTrackerFrame.collapsed, true, "reload restores per-character collapse")
-tracker = ObjectiveTrackerFrame
-tracker.collapsed = false
-state.events:OnEvent("PLAYER_ENTERING_WORLD"); Flush()
-equal(tracker.collapsed, true, "loading-screen event repairs reset state")
-tracker.collapsed = false; tracker:Update(); Flush()
-equal(tracker.collapsed, true, "later native update repairs direct reset")
-Combat(true)
-tracker.collapsed = false; tracker:Update(); Flush()
-equal(tracker.collapsed, false, "combat leaves native layout alone")
-equal(type(Suite.pending.questTrackerState), "function", "combat queues one restoration")
+state.events:OnEvent("PLAYER_ENTERING_WORLD")
+state.events:OnEvent("ADDON_LOADED")
+equal(tracker.collapsed, false, "reload and loading events leave the native state alone")
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "previous choice survives reload")
+equal(button.hooks, 1, "only one click observer is attached")
+oldButton:OnClick()
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "replaced tracker clicks cannot write the choice")
+
+SetCombat(true)
+button:OnClick()
+button:OnClick()
+equal(tracker.collapsed, false, "the native button still expands the tracker in combat")
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, false, "combat click records the expanded choice")
 LeaveCombat()
-equal(tracker.collapsed, true, "combat end restores latest choice")
-Combat(true)
-tracker.collapsed = false; tracker:Update()
-Suite.db.questTrackerRemember = false; state:Apply()
-equal(Suite.pending.questTrackerState, nil, "disable clears deferred work")
-LeaveCombat(); Flush()
-equal(tracker.collapsed, false, "disabled restoration stays inactive")
-tracker.Header.MinimizeButton:OnClick()
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "disabled click does not change saved state")
-tracker.Header.MinimizeButton:OnClick()
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "disabled expansion does not replace saved collapse")
-WoWForeverSuiteCharDB = { questTrackerCollapsed = false }
-Suite.db.questTrackerRemember = true; state:Apply()
-equal(tracker.collapsed, false, "another character restores its own expanded choice")
+
+local editMode = true
+EditModeManagerFrame = { IsEditModeActive = function() return editMode end }
+button:OnClick()
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, false, "Edit Mode does not change the saved choice")
+editMode = false
+
 local secret = { secret = true }
-WoWForeverSuiteCharDB.questTrackerCollapsed = secret
-tracker.collapsed = true
-state:Refresh()
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "unreadable saved choice initializes from readable native state")
-WoWForeverSuiteCharDB.questTrackerCollapsed = false
 tracker.collapsed = secret
-local before = writes
 state:Refresh()
-equal(writes, before, "secret collapse state is never compared or restored")
-tracker.collapsed, tracker.forbidden = true, true
+equal(tracker.collapsed, secret, "unreadable native state is left alone")
+tracker.forbidden = true
+button:OnClick()
 state:Refresh()
-equal(writes, before, "forbidden tracker is untouched")
-tracker.forbidden = false
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, false, "forbidden tracker is never read or saved")
+
 ObjectiveTrackerFrame = nil
 state:Refresh()
-ObjectiveTrackerFrame = Tracker(true)
-state.events:OnEvent("ADDON_LOADED"); Flush()
-equal(ObjectiveTrackerFrame.collapsed, false, "late tracker availability restores choice")
-Suite.db.questTrackerRemember = false; state:Apply()
-Combat(true)
-Suite.db.questTrackerRemember = true; state:Apply()
-equal(type(Suite.pending.questTrackerState), "function", "enabling in combat defers setup")
+tracker, button = Tracker(false)
+ObjectiveTrackerFrame = tracker
+SetCombat(true)
+state.events:OnEvent("ADDON_LOADED")
+equal(button.hooks, 0, "late tracker hook installation waits until combat ends")
 LeaveCombat()
-equal(ObjectiveTrackerFrame.collapsed, false, "combat-deferred enable preserves choice")
+equal(button.hooks, 1, "deferred setup hooks the newly available button")
+button:OnClick()
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "late tracker records native choice")
 
-local editMode = false
-EditModeManagerFrame = { IsEditModeActive = function() return editMode end }
-local callbacks = {}
-EventRegistry = {
-    RegisterCallback = function(_, event, callback, owner)
-        callbacks[event] = function() callback(owner) end
-    end,
-    UnregisterCallback = function(_, event) callbacks[event] = nil end,
-}
+SetCombat(true)
 state:Apply()
-tracker = ObjectiveTrackerFrame
-tracker.Header.MinimizeButton:OnClick()
-state:Queue() -- Work can already be pending when the player enters Edit Mode.
-editMode = true
-tracker:SetCollapsed(false)
-Flush()
-equal(tracker.collapsed, false, "Edit Mode expansion survives pending collapse restoration")
-equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "temporary expansion keeps the player's choice")
-tracker:Update()
-state.events:OnEvent("PLAYER_ENTERING_WORLD")
-equal(#timers, 0, "native updates do not queue collapse restoration while editing")
+equal(type(Suite.pending.questTrackerState), "function", "applying in combat defers observer setup")
+Suite.db.questTrackerRemember = false
 state:Apply()
-equal(tracker.collapsed, false, "reapplying settings during Edit Mode leaves the tracker expanded")
-editMode = false
-callbacks["EditMode.Exit"]()
-Flush()
-equal(tracker.collapsed, true, "leaving Edit Mode resumes saved collapse restoration")
-Suite.db.questTrackerRemember = false; state:Apply(); Flush()
-equal(callbacks["EditMode.Exit"], nil, "disabled persistence unsubscribes from Edit Mode exit")
+equal(Suite.pending.questTrackerState, nil, "disabling cancels deferred setup")
+LeaveCombat()
+button:OnClick()
+equal(tracker.collapsed, false, "disabled observer leaves native click working")
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "disabled observer leaves saved choice alone")
+
 Suite.db, Suite.pending, WoWForeverSuiteCharDB = saved.db, saved.pending, saved.char
-ObjectiveTrackerFrame, C_Timer = saved.tracker, saved.timer
-EditModeManagerFrame, EventRegistry = saved.editor, saved.registry
-Combat(false)
+ObjectiveTrackerFrame, EditModeManagerFrame = saved.tracker, saved.editor
+state.events, state.buttons = saved.events, saved.buttons

@@ -6,7 +6,7 @@ local guides = {}
 Suite.ProfessionGuides = guides
 local function Add(name, enum, path, note, sections)
     guides[#guides + 1] = { name = name, enum = enum, url = root .. path,
-        reviewed = "December 4, 2026", note = note, sections = sections }
+        reviewed = "December 9, 2026", note = note, sections = sections }
 end
 -- Sections use half-open skill intervals; the final section also includes 300.
 Add("Alchemy", "Alchemy", "alchemy-leveling-guide",
@@ -14,68 +14,68 @@ Add("Alchemy", "Alchemy", "alchemy-leveling-guide",
     { 1, 56, "Starting elixirs", "Make Elixir of Minor Force to 11 and Elixir of Minor Defense to 56." },
     { 56, 150, "Early potions and oils", "Make Minor Mana Potion to 70, Minor Fortitude to 90, Wisdom to 120 and Lesser Mana Potion to 130. Keep 32 Fire Oil for the Expert step." },
     { 150, 225, "Expert", "Make Elixir of Fire Power to 166, Mana Potion to 195, then Nature Protection Potion. Buy the protection recipe on the alchemist." },
-    { 225, 300, "Artisan", "Continue Nature Protection Potion to 235. Make Elixir of Greater Intellect to 250 and again from 260 to 265. Keep the Stonescale Oil crafted at 250-260 for Elixir of Superior Defense at 265-300.",
-        "Alternative: if eels are expensive, skip the oil and make about 21 more Greater Intellect elixirs to 265 (21 Blindweed, 21 Khadgar's Whisker, 21 Crystal Vials). Finish with 55 Superior Mana Potions (110 Sungrass, 110 Blindweed, 55 Crystal Vials).",
-        "Artisan requires skill 200 and level 35. For transmuting, also make a Philosopher's Stone from 4 Iron Bars, 1 Black Vitriol, 4 Purple Lotus and 4 Firebloom.", locations = { Alliance = "Artisan: Kylanna Windwhisper in Feathermoon.", Horde = "Artisan: Rogvar in Stonard." } },
+    { 225, 300, "Artisan", "Continue Nature Protection Potion to 235. Make Greater Intellect elixirs to 240 and Greater Agility elixirs to 250. At 250 make Stonescale Oil, then return to Greater Agility from 260 to 265.",
+        "Finish with Elixir of Greater Defense at 265. The vendor recipe is named Recipe: Elixir of Superior Defense.",
+        "Artisan requires skill 200 and level 35. For transmuting, also make a Philosopher's Stone from 4 Iron Bars, 1 Black Vitriol, 4 Purple Lotus and 4 Firebloom.", locations = { Alliance = "Artisan: Kylanna Windwhisper in Feathermoon or Shurome in Felwood.", Horde = "Artisan: Rogvar in Stonard or Shurome in Felwood." } },
 })
 Add("Blacksmithing", "Blacksmithing", "blacksmithing-leveling-guide",
-    "Shopping follows Heavy Mithril and Imperial Plate. Budget separately for quest turn-ins.", {
+    "Budget separately for Imperial Plate quests.", {
     { 1, 75, "Stonework", "Make sharpening and grinding stones. Save the grinding stones for later recipes." },
     { 75, 126, "Stone and bronze", "Follow the bronze steps and save 30 Heavy Grinding Stones for Golden Scale Bracers." },
-    { 126, 140, "Silvered bronze", "Make Boots, then Gauntlets at 136. Bronze Warhammers are a silver-free alternative." },
+    { 126, 140, "Silvered bronze", "Make Boots, then Gauntlets at 136." },
     { 140, 175, "Green Iron Bracers", "Learn Expert Blacksmithing before crafting. The bracers can take you from 140 to 175.", nil, nil, locations = { Alliance = "Green Dye: Bombus Finespindle in Ironforge.", Horde = "Green Dye: Tamar in Orgrimmar." } },
     { 175, 195, "Stone and steel", "Make Solid Grinding Stones, Sharpening Stones at 180 and Golden Scale Bracers at 185." },
     { 195, 225, "Mithril", "Make Mithril Plate Pants to 210, Heavy Mithril Axes to 215, then Mithril Coifs.",
         "Mithril Spurs alternative: make 15 at 210–225 and 28 at 235–245 (172 Mithril Bars and 129 Solid Grinding Stones).",
     },
-    { 225, 300, "Artisan", "Make Dense Sharpening Stones to 235. Unless using Spurs, make Heavy Mithril Boots and Imperial Plate Belt. Finish with Imperial Plate Bracers, Boots and Leggings.",
-        "Bring 140 extra Thorium Bars for Derotain's four plans. At 270+, check prices for Radiant Boots and Leggings or the Thorium Leggings route.",
-        "Artisan: Brikk Keencraft in Booty Bay, skill 200 and level 35. Imperial Plate plan quests require level 50." },
+    { 225, 300, "Artisan", "Make Dense Sharpening Stones to 235, then Heavy Mithril Boots and Imperial Plate. Route offers Thorium Leggings and Radiant gear with the plans.",
+        "Budget 140 extra Thorium Bars for all Imperial Plate plans, or 40 for the belt and bracer plans. Blessed Plate plans bind on pickup; see the source for drops.",
+        "Brikk Keencraft in Booty Bay trains Artisan at skill 200 and level 35. Imperial Plate quests require level 50." },
 })
 Add("Enchanting", "Enchanting", "enchanting-leveling-guide",
     "The shopping list follows the essence route through 150. Compare local dust and essence prices before buying.", {
     { 1, 70, "Copper rod and bracers", "Make the copper rod, use Inferior Stamina to 21, then Minor Deflect to 70. Use Chest - Inferior Stamina from 21 if dust is cheaper.", "Buy Copper Rod and Mote of Magic from vendors." },
     { 70, 150, "Essences and wands", "Use Chest - Minor Absorption to 109, make a Runed Silver Rod, then Greater Magic Wands to 125 and 2H Weapon - Lesser Intellect to 150.",
         "If dust is cheaper, follow the source’s dust route through 150." },
-    { 150, 225, "Oils and rods", "Make both rods before the relevant oils. Buy the oil formulas on the same trip." },
+    { 150, 225, "Oils and rods", "Make both rods before the relevant oils. Buy the oil formulas on the same trip.", "Minor Mana Oil does not stack. Leave bag space before crafting a batch." },
     { 225, 300, "Annora and Artisan oils", "Visit Annora in Uldaman to learn Artisan at skill 200 and level 35. Use Gloves - Agility to 250, alternate oils and shield enchants, and finish with the Runed Arcanite Rod.",
         "Kania sells both late oil formulas. Greater Strength enchants can replace Lesser Mana Oil. An extra 23 shield enchants can replace Wizard Oil at 275–295 (138 Dream Dust)." },
 })
 Add("Engineering", "Engineering", "engineering-leveling-guide",
     "Save components and tools for later recipes. Gnomes no longer receive the Classic +15 leveling bonus.", {
     { 1, 75, "Basic components", "Make Rough Blasting Powder through 35, Copper Bolts through 55, and one Arclight Spanner. Save 56 powder and 28 bolts for Rough Copper Bombs through 75." },
-    { 75, 150, "Bronze components", "Make Coarse Blasting Powder to 93, Coarse Dynamite to 97, Silver Contacts to 105, Bronze Tubes to 125 and Standard Scopes to 135. Finish with Heavy Blasting Powder and Whirring Bronze Gizmos." },
-    { 150, 200, "Mechanical parts", "Make Bronze Frameworks to 160, Explosive Sheep to 175, and Solid Blasting Powder to 193. Make one Gyromatic Micro-Adjustor and Iron Grenades through 195, then Mithril Tubes to 200." },
-    { 200, 300, "Artisan", "Make Unstable Triggers to 215 and Mithril Casings to 238. Use them for Hi-Explosive Bombs to 250. Make Dense Blasting Powder to 260, Thorium Widgets to 286, then Thorium Tubes to 300.",
-        "Compare the Widget and Grenade mix for 260–280. With the world-drop Shells schematic, use Thorium Shells from 286 instead of Tubes.",
+    { 75, 150, "Bronze components", "Make Coarse Blasting Powder to 93, Coarse Dynamite to 97, Silver Contacts to 105 and Bronze Tubes to 125. Save the Contacts and make 98 Heavy Blasting Powder for Big Bronze Bombs starting at 145." },
+    { 150, 200, "Mechanical parts", "Continue Big Bronze Bombs to 170. Make Gold Power Cores and use them in Gyrochronatoms around 170 and 194. Save Solid Blasting Powder, keep your Gyromatic Micro-Adjustor and finish with Mithril Tubes." },
+    { 200, 300, "Artisan", "Make Unstable Triggers to 215 and Mithril Casings to 238. Use them for Hi-Explosive Bombs to 250, then make Dense Blasting Powder and Mithril Gyro-Shot to 260. Make Thorium Widgets to 285.",
+        "Select Thorium Shells in Route if you have the world-drop schematic. The vendor Thorium Tube schematic is the fallback.",
         "Artisan: Buzzek Bracketswing in Gadgetzan, skill 200 and level 35." },
 })
 Add("Leatherworking", "Leatherworking", "leatherworking-leveling-guide",
-    "This plan uses hides and crafted intermediates. Compare local leather and hide prices before committing to a route.", {
+    "Compare local leather and hide prices before buying.", {
     { 1, 80, "Light leather and hides", "Convert scraps to 30, cure Light Hides to 40, and make Embossed Leather Gloves to 70. Use the hides for Embossed Leather Pants through 80." },
-    { 80, 130, "Medium hides and belts", "Use Cured Medium Hides and Fine Leather Belts to make Dark Leather Belts.",
-        "The source offers a hide-free route using armor kits, gloves, pants and belts." },
+    { 80, 130, "Medium hides and belts", "Use Cured Medium Hides and Fine Leather Belts for Dark Leather Belts. The source also offers a hide-free route." },
     { 130, 185, "Heavy leather", "Save Cured Heavy Hides for Barbaric Shoulders and Guardian Gloves. Finish with Barbaric Harnesses.",
         "Barbaric Leggings and earlier Harnesses can replace the hide-heavy stretch. Thick Armor Kits also work at 175-185." },
     { 185, 235, "Nightscape", "Make Nightscape Headbands and Pants. Train Artisan before passing 225.",
         nil, nil, locations = { Alliance = "Artisan: Drakk Stonehand in The Hinterlands.", Horde = "Artisan: Hahrana Ironhide in Feralas." } },
-    { 235, 265, "Rugged leather", "Make Wicked Leather Gauntlets. Depending on your patterns, compare Tooled Leather Boots from 240, Blue Suede Shoes, or Wicked Leather Headbands from 255." },
-    { 265, 300, "Runic leather", "The primary estimate uses 49 Runic Leather Headbands. Buy the pattern from Jase Farlane at Light's Hope Chapel.",
-        "Compare the source's other branches if you own the patterns for Tooled Leather Bracers, Blue Suede pieces or Wicked Leather Belt. Their costs differ from the headband plan." },
+    { 235, 265, "Rugged leather", "Make Wicked Leather Gauntlets, or choose Blue Suede Shoes in Route if you have the pattern. The shoes use Blue Dye and sell for more." },
+    { 265, 300, "Runic leather", "Make Runic Leather Headbands with the vendor pattern from Jase Farlane at Light's Hope Chapel if other patterns are unavailable.",
+        "Route offers Chimeric Vest (Tribal), Tooled Leather Bracers and Blue Suede gear. The hat needs a Sewing Machine placed by a Leatherworker with skill 300." },
 })
 Add("Tailoring", "Tailoring", "tailoring-leveling-guide",
-    "Save cloth bolts. Late material estimates assume access to the named patterns.", {
+    "Save cloth bolts for later steps.", {
     { 1, 55, "Linen", "Make Linen Bolts to 30, then Linen Belts to 55." },
     { 55, 125, "Wool and silk", "Make Wool Bolts to 80, Woolen Capes to 95 and Double-stitched Woolen Shoulders to 100. Make Silk Bolts to 120 and Azure Silk Hoods to 125." },
-    { 125, 185, "Silk clothing", "Make Small Silk Packs to 140, Mageweave Bolts to 150, Crimson Silk Vests to 171 and Crimson Silk Pantaloons to 185." },
+    { 125, 185, "Silk clothing", "Make Small Silk Packs to 140, Mageweave Bolts to 150, Crimson Silk Vests to 171 and Crimson Silk Pantaloons to 185.",
+        "Choose Azure Silk Cloak in Route if you have the bind-on-pickup pattern from Jun'ha in Hammerfall or Norvin Alderman in Dalaran." },
     { 185, 225, "Mageweave", "Make Black Mageweave Leggings to 200 and Shoulders to 205. Make Runecloth Bolts to 215, then Red Mageweave Bags or Runecloth Belts to 225." },
-    { 225, 280, "Runecloth", "Make Runecloth Belts to 240, Gloves to 250 and Cuffs to 280. Qia in Winterspring sells the glove pattern. Buy the bind-on-pickup cuff pattern from Pexmit in Mount Hyjal, or check Kal'tinzan's Horde quest.",
-        "If you cannot get the cuff pattern, make more Gloves through 260 and then Runecloth Shoulders. Artisan requires skill 200 and level 35.",
+    { 225, 280, "Runecloth", "Make Belts to 240, Gloves to 250 and Cuffs to 280. Qia sells the glove pattern. Get the cuff pattern from Pexmit in Mount Hyjal or Kal'tinzan's Horde quest.",
+        "Without the cuff pattern, use Gloves through 260 and then Runecloth Shoulders. Artisan requires skill 200 and level 35.",
         nil, locations = { Alliance = "Artisan: Timothy Worthington in Theramore.", Horde = "Artisan: Daryl Stack in Tarren Mill." } },
-    { 280, 300, "Finishing patterns", "The shopping list uses Runecloth Shoulders. Look for the world-drop pattern on the Auction House. Wizardweave Turban is another full-range option if you can get its pattern. Cuffs and Runecloth Headbands only take you partway." },
+    { 280, 300, "Finishing patterns", "Use Runecloth Shoulders or Wizardweave Turban with the pattern. Cuffs and Runecloth Headbands only take you partway." },
 })
 Add("Mining", "Mining", "mining-leveling-guide",
-    "Carry a Mining Pick and use Find Minerals. The shopping list covers the optional smelting route through 175. You can mine the whole way instead.", {
+    "Carry a Mining Pick and use Find Minerals. Smelting is optional through 175.", {
     { 1, 65, "Copper", "Gather Copper Ore in starting zones or smelt it. Keep at least 70 Copper Bars for bronze." },
     { 65, 120, "Tin, bronze and silver", "Train Journeyman. Smelt 70 Tin Bars, then 70 batches of bronze from the tin and copper. Smelt Silver to 120, or mine in the Wetlands, Silverpine or Hillsbrad." },
     { 120, 125, "Mining break", "Mine tin in the Wetlands, Silverpine or Hillsbrad. Train Expert at 125." },
@@ -84,7 +84,8 @@ Add("Mining", "Mining", "mining-leveling-guide",
     { 155, 175, "Gold", "Mine Gold Veins or smelt about 25 Gold Ore. Check the ore and bar prices before buying." },
     { 175, 245, "Mithril and truesilver", "Try The Hinterlands or Tanaris. Mithril needs 175 and Truesilver needs 230. Train Artisan at 200." },
     { 245, 275, "Small Thorium Veins", "Add Small Thorium Veins in Un'Goro Crater, the Blasted Lands or Felwood." },
-    { 275, 300, "Rich Thorium Veins", "Add Rich Thorium Veins in Un'Goro, Eastern Plaguelands, Winterspring or Burning Steppes." },
+    { 275, 300, "Rich Thorium Veins", "Add Rich Thorium Veins in Un'Goro, Eastern Plaguelands, Winterspring or Burning Steppes.",
+        "Darkwhisper Gorge has elites. Shroud of the Winter Wilds in Everlook rewards three potions that reduce enemy detection range." },
 })
 Add("Herbalism", "Herbalism", "herbalism-leveling-guide",
     "Use Find Herbs. Junior trainers teach through 75. Visit a full trainer for the higher ranks and check the source maps for gathering loops.", {
@@ -94,7 +95,8 @@ Add("Herbalism", "Herbalism", "herbalism-leveling-guide",
     { 170, 205, "Goldthorn", "Stranglethorn Vale or Arathi Highlands. Khadgar's Whisker needs 185." },
     { 205, 230, "Firebloom", "Train Artisan at 200, then try Tanaris or Searing Gorge for Firebloom and Purple Lotus." },
     { 230, 270, "Sungrass", "Try The Hinterlands; Ghost Mushroom needs 245." },
-    { 270, 300, "Late herbs", "Felwood offers Gromsblood, Dreamfoil and other higher herbs. Check each herb's requirements." },
+    { 270, 300, "Late herbs", "Felwood offers Gromsblood, Dreamfoil and other higher herbs. Check each herb's requirements.",
+        "Optional gathering gear: Grimm's Packing Gloves drop from Ezra Grimm in Stratholme and require level 54." },
 })
 Add("Skinning", "Skinning", "skinning-leveling-guide",
     "Keep a Skinning Knife in your bags. For creatures level 20+, required skill is five times creature level; lower levels use different thresholds.", {
@@ -116,7 +118,7 @@ Add("Cooking", "Cooking", "cooking-leveling-guide",
     { 285, 300, "Nightfin Soup", "Make Nightfin Soup using Raw Nightfin Snapper and Refreshing Spring Water. Gikkix in Tanaris sells the Nightfin Soup and Spotted Yellowtail recipes." },
 })
 Add("First Aid", "FirstAid", "first-aid-leveling-guide",
-    "The shopping list follows bandages. Compare cloth prices against the optional potion and poultice recipes.", {
+    "Compare cloth prices with the potion and poultice alternatives.", {
     { 1, 80, "Linen", "Make Linen Bandages to 40 and Heavy Linen Bandages to 80. Train Journeyman at skill 50. Minor Healing Potion is an alternative to 75." },
     { 80, 150, "Wool", "Make Wool Bandages to 115 and Heavy Wool Bandages to 150.",
         "Alternative: use Simple Poultice from 90 to 125 (54 each Spider Ichor, Mild Spices and Bottle of Dalaran Noir), then Healing Potion to 150 (31 each Bruiseweed, Hot Spices and Leaded Vial)." },
@@ -124,7 +126,7 @@ Add("First Aid", "FirstAid", "first-aid-leveling-guide",
         locations = { Alliance = "Expert book: Deneb Walker in Arathi Highlands.", Horde = "Expert book: Balai Lok'Wein in Dustwallow Marsh." } },
     { 180, 225, "Heavy silk and mageweave", "Use the manuals for Heavy Silk Bandages to 210 and Mageweave Bandages to 225." },
     { 225, 300, "Triage and runecloth", "Complete Triage at skill 225 and level 35. Continue Mageweave Bandages to 240, then Heavy Mageweave to 260, Runecloth to 290 and Heavy Runecloth to 300.",
-        "From 275, Major Healing Potion can replace the remaining bandages. Look for the manual at the Auction House or from Pexmit in Mount Hyjal." },
+        "Spare Mageweave can carry Heavy Mageweave Bandages to 270. Major Healing Potion works from 275. Check the Auction House or Pexmit in Mount Hyjal for its manual." },
 })
 Add("Fishing", "Fishing", "fishing-leveling-guide",
     "Equip a Fishing Pole and apply lures. Select Fishing from the profession overview to put the action on your bar.", {
@@ -207,10 +209,11 @@ local estimates = {
         {166,195,35,"Mana Potion",{{1,"Stranglekelp"},{1,"Kingsblood"},{1,"Leaded Vial"}},recipeID=3452},
         {195,225,36,"Nature Protection Potion",{{1,"Liferoot"},{1,"Stranglekelp"},{1,"Leaded Vial"}},recipeID=7259},
         {225,235,31,"Nature Protection Potion",{{1,"Liferoot"},{1,"Stranglekelp"},{1,"Leaded Vial"}},recipeID=7259},
-        {235,250,15,"Elixir of Greater Intellect",{{1,"Blindweed"},{1,"Khadgar's Whisker"},{1,"Crystal Vial"}},recipeID=11465},
+        {235,240,5,"Elixir of Greater Intellect",{{1,"Blindweed"},{1,"Khadgar's Whisker"},{1,"Crystal Vial"}},recipeID=11465},
+        {240,250,10,"Elixir of Greater Agility",{{1,"Sungrass"},{1,"Goldthorn"},{1,"Crystal Vial"}},recipeID=11467},
         {250,260,47,"Stonescale Oil",{{1,"Stonescale Eel"},{1,"Leaded Vial"}},2,recipeID=17551},
-        {260,265,12,"Elixir of Greater Intellect",{{1,"Blindweed"},{1,"Khadgar's Whisker"},{1,"Crystal Vial"}},recipeID=11465},
-        {265,300,44,"Elixir of Superior Defense",{{2,"Stonescale Oil"},{1,"Sungrass"},{1,"Crystal Vial"}},recipeID=17554},
+        {260,265,9,"Elixir of Greater Agility",{{1,"Sungrass"},{1,"Goldthorn"},{1,"Crystal Vial"}},recipeID=11467},
+        {265,300,44,"Elixir of Greater Defense",{{2,"Stonescale Oil"},{1,"Sungrass"},{1,"Crystal Vial"}},recipeID=17554},
     },
     Engineering = {
         {1,35,56,"Rough Blasting Powder",{{1,"Rough Stone"}},recipeID=3918},
@@ -219,24 +222,25 @@ local estimates = {
         {56,75,28,"Rough Copper Bomb",{{1,"Copper Bar"},{1,"Handful of Copper Bolts"},{2,"Rough Blasting Powder"},{1,"Linen Cloth"}},recipeID=3923},
         {75,93,27,"Coarse Blasting Powder",{{1,"Coarse Stone"}},recipeID=3929},
         {93,97,9,"Coarse Dynamite",{{3,"Coarse Blasting Powder"},{1,"Linen Cloth"}},recipeID=3931},
-        {97,105,8,"Silver Contact",{{1,"Silver Bar"}},recipeID=3973},
-        {105,125,25,"Bronze Tube",{{2,"Bronze Bar"},{1,"Weak Flux"}},recipeID=3938},
-        {125,135,10,"Standard Scope",{{1,"Bronze Tube"},{1,"Moss Agate"}},recipeID=3978},
-        {135,150,40,"Heavy Blasting Powder",{{1,"Heavy Stone"}},recipeID=3945},
-        {135,150,15,"Whirring Bronze Gizmo",{{2,"Bronze Bar"},{1,"Wool Cloth"}},recipeID=3942},
-        {150,160,15,"Bronze Framework",{{2,"Bronze Bar"},{1,"Medium Leather"},{1,"Wool Cloth"}},recipeID=3953},
-        {160,175,15,"Explosive Sheep",{{2,"Heavy Blasting Powder"},{1,"Whirring Bronze Gizmo"},{1,"Bronze Framework"},{2,"Wool Cloth"}},recipeID=3955},
-        {175,193,61,"Solid Blasting Powder",{{2,"Solid Stone"}},recipeID=12585},
+        {97,105,10,"Silver Contact",{{1,"Silver Bar"}},5,recipeID=3973},
+        {105,125,27,"Bronze Tube",{{2,"Bronze Bar"},{1,"Weak Flux"}},recipeID=3938},
+        {125,145,98,"Heavy Blasting Powder",{{1,"Heavy Stone"}},recipeID=3945},
+        {145,150,7,"Big Bronze Bomb",{{2,"Heavy Blasting Powder"},{3,"Bronze Bar"},{1,"Silver Contact"}},recipeID=3950},
+        {150,170,42,"Big Bronze Bomb",{{2,"Heavy Blasting Powder"},{3,"Bronze Bar"},{1,"Silver Contact"}},recipeID=3950},
+        {170,173,3,"Gold Power Core",{{1,"Gold Bar"}},3,recipeID=12584},
+        {173,175,5,"Gyrochronatom",{{1,"Iron Bar"},{1,"Gold Power Core"}},recipeID=3961},
+        {175,193,69,"Solid Blasting Powder",{{2,"Solid Stone"}},recipeID=12585},
         {193,194,1,"Gyromatic Micro-Adjustor",{{4,"Steel Bar"}},recipeID=12590},
-        {194,195,3,"Iron Grenade",{{1,"Iron Bar"},{1,"Heavy Blasting Powder"},{1,"Silk Cloth"}},recipeID=3962},
+        {194,195,4,"Gyrochronatom",{{1,"Iron Bar"},{1,"Gold Power Core"}},recipeID=3961},
         {195,200,6,"Mithril Tube",{{3,"Mithril Bar"}},recipeID=12589},
         {200,215,21,"Unstable Trigger",{{1,"Mithril Bar"},{1,"Mageweave Cloth"},{1,"Solid Blasting Powder"}},recipeID=12591},
         {215,238,40,"Mithril Casing",{{3,"Mithril Bar"}},recipeID=12599},
         {238,250,20,"Hi-Explosive Bomb",{{2,"Mithril Casing"},{1,"Unstable Trigger"},{2,"Solid Blasting Powder"}},recipeID=12619},
-        {250,260,44,"Dense Blasting Powder",{{2,"Dense Stone"}},recipeID=19788},
+        {250,260,15,"Dense Blasting Powder",{{2,"Dense Stone"}},recipeID=19788},
+        {250,260,4,"Mithril Gyro-Shot",{{2,"Mithril Bar"},{2,"Solid Blasting Powder"}},recipeID=12621},
         {260,280,20,"Thorium Widget",{{3,"Thorium Bar"},{1,"Runecloth"}},recipeID=19791},
-        {280,286,8,"Thorium Widget",{{3,"Thorium Bar"},{1,"Runecloth"}},recipeID=19791},
-        {286,300,15,"Thorium Tube",{{6,"Thorium Bar"}},recipeID=19795},
+        {280,285,7,"Thorium Widget",{{3,"Thorium Bar"},{1,"Runecloth"}},recipeID=19791},
+        {285,300,16,"Thorium Tube",{{6,"Thorium Bar"}},recipeID=19795},
     },
     Leatherworking = {
         {1,30,35,"Light Leather",{{3,"Ruined Leather Scraps"}},recipeID=2881},
@@ -363,6 +367,7 @@ for _, item in ipairs({
     {"Cured Light Hide", 4231},
     {"Cured Medium Hide", 4233},
     {"Dense Stone", 12365},
+    {"Dense Blasting Powder", 15992},
     {"Dream Dust", 11176},
     {"Earthroot", 2449},
     {"Elixir of Wisdom", 3383},
@@ -376,6 +381,8 @@ for _, item in ipairs({
     {"Golden Rod", 11128},
     {"Gold Bar", 3577},
     {"Gold Ore", 2776},
+    {"Gold Power Core", 10558},
+    {"Goldthorn", 3821},
     {"Gray Dye", 4340, true},
     {"Greater Astral Essence", 11082},
     {"Greater Eternal Essence", 16203},
@@ -388,6 +395,7 @@ for _, item in ipairs({
     {"Heavy Leather", 4234},
     {"Heavy Silken Thread", 8343, true},
     {"Heavy Stone", 2838},
+    {"Heart of Fire", 7077},
     {"Hot Spices", 2692, true},
     {"Illusion Dust", 16204},
     {"Iridescent Pearl", 5500},
@@ -414,6 +422,7 @@ for _, item in ipairs({
     {"Mithril Coif", 7931},
     {"Moss Agate", 1206},
     {"Mote of Magic", 247786, true},
+    {"Orange Dye", 6261, true},
     {"Peacebloom", 2447},
     {"Purple Lotus", 8831},
     {"Raptor Egg", 3685},
@@ -424,6 +433,7 @@ for _, item in ipairs({
     {"Raw Nightfin Snapper", 13759},
     {"Raw Spotted Yellowtail", 4603},
     {"Red Dye", 2604, true},
+    {"Red Power Crystal", 11186},
     {"Refreshing Spring Water", 159, true},
     {"Rough Blasting Powder", 4357},
     {"Rough Grinding Stone", 3470},
@@ -437,6 +447,7 @@ for _, item in ipairs({
     {"Silk Cloth", 4306},
     {"Silken Thread", 4291, true},
     {"Silver Bar", 2842},
+    {"Silver Contact", 4404},
     {"Silver Ore", 2775},
     {"Silver Rod", 6338},
     {"Silverleaf", 765},
@@ -465,9 +476,105 @@ for _, item in ipairs({
     {"Weak Flux", 2880, true},
     {"Whirring Bronze Gizmo", 4375},
     {"Wool Cloth", 2592},
+    {"Chimera Leather", 15423},
 }) do
     itemIDs[item[1]], itemVendors[item[1]] = item[2], item[3]
 end
 Suite.ProfessionMaterialIDs = itemIDs
 Suite.ProfessionMaterialVendors = itemVendors
-for _, guide in ipairs(guides) do guide.estimates = estimates[guide.name] end
+
+-- A choice replaces only its own skill range. The base recipes are the fallback
+-- for characters without the pattern and for shopping plans saved before choices existed.
+local routes = {
+    Engineering = {
+        { key = "finish", first = 285, last = 300, fallback = "Thorium Tubes", options = {
+            { key = "shells", label = "Thorium Shells", recipes = {
+                {285,300,15,"Thorium Shells",{{2,"Thorium Bar"},{1,"Dense Blasting Powder"}},recipeID=19800},
+            } },
+        } },
+    },
+    Blacksmithing = {
+        { key = "finish", first = 270, last = 300, fallback = "Imperial Plate", options = {
+            { key = "thorium", label = "Thorium Leggings", recipes = {
+                {270,275,8,"Imperial Plate Bracers",{{20,"Thorium Bar"},{1,"Star Ruby"}},recipeID=16649},
+                {275,300,27,"Thorium Leggings",{{26,"Thorium Bar"},{4,"Red Power Crystal"}},recipeID=16662},
+            } },
+            { key = "radiant", label = "Radiant Boots and Leggings", recipes = {
+                {270,290,22,"Radiant Boots",{{14,"Thorium Bar"},{4,"Heart of Fire"}},recipeID=16656},
+                {290,300,10,"Radiant Leggings",{{20,"Thorium Bar"},{4,"Heart of Fire"}},recipeID=16725},
+            } },
+        } },
+    },
+    Leatherworking = {
+        { key = "rugged", first = 235, last = 265, fallback = "Wicked Leather Gauntlets", options = {
+            { key = "shoes", label = "Blue Suede Shoes", recipes = {
+                {235,265,36,"Blue Suede Shoes",{{8,"Rugged Leather"},{1,"Blue Dye"},{1,"Rune Thread"}},recipeID=1255048},
+            } },
+        } },
+        { key = "finish", first = 265, last = 300, fallback = "Runic Leather Headbands", options = {
+            { key = "chimeric", label = "Chimeric Vest (Tribal)", recipes = {
+                {265,300,49,"Chimeric Vest",{{10,"Rugged Leather"},{10,"Chimera Leather"},{1,"Rune Thread"}},recipeID=19081},
+            } },
+            { key = "tooled", label = "Tooled Leather Bracers", recipes = {
+                {265,270,5,"Runic Leather Headband",{{14,"Rugged Leather"},{10,"Runecloth"},{1,"Rune Thread"}},recipeID=19082},
+                {270,300,36,"Tooled Leather Bracers",{{10,"Rugged Leather"},{1,"Orange Dye"},{1,"Rune Thread"}},recipeID=1255022},
+            } },
+            { key = "bracers", label = "Blue Suede Bracers", recipes = {
+                {265,275,10,"Runic Leather Headband",{{14,"Rugged Leather"},{10,"Runecloth"},{1,"Rune Thread"}},recipeID=19082},
+                {275,300,27,"Blue Suede Bracers",{{10,"Rugged Leather"},{1,"Blue Dye"},{1,"Rune Thread"}},recipeID=1255019},
+            } },
+            { key = "shoulders", label = "Blue Suede Shoulders", recipes = {
+                {265,290,31,"Blue Suede Shoulders",{{10,"Rugged Leather"},{2,"Blue Dye"},{1,"Rune Thread"}},recipeID=1255026},
+                {290,300,27,"Runic Leather Headband",{{14,"Rugged Leather"},{10,"Runecloth"},{1,"Rune Thread"}},recipeID=19082},
+            } },
+            { key = "hat", label = "Blue Suede Hat (Sewing Machine)", recipes = {
+                {265,280,15,"Runic Leather Headband",{{14,"Rugged Leather"},{10,"Runecloth"},{1,"Rune Thread"}},recipeID=19082},
+                {280,300,20,"Blue Suede Hat",{{16,"Rugged Leather"},{4,"Blue Dye"},{1,"Rune Thread"}},recipeID=1255017},
+            } },
+        } },
+    },
+    Tailoring = {
+        { key = "silk", first = 150, last = 171, fallback = "Crimson Silk Vests", options = {
+            { key = "cloak", label = "Azure Silk Cloak", recipes = {
+                {150,171,26,"Azure Silk Cloak",{{3,"Bolt of Silk Cloth"},{2,"Blue Dye"},{2,"Fine Thread"}},recipeID=8786},
+            } },
+        } },
+    },
+}
+for _, guide in ipairs(guides) do
+    guide.estimates, guide.routes = estimates[guide.name], routes[guide.name]
+end
+
+local function SelectedOption(branch, choices)
+    if not Suite.IsReadable(choices) or type(choices) ~= "table" then return end
+    local key = choices[branch.key]
+    if not Suite.IsReadable(key) or type(key) ~= "string" then return end
+    for _, option in ipairs(branch.options) do if option.key == key then return option end end
+end
+
+function Suite.NormalizeProfessionRoute(guide, choices)
+    local result
+    for _, branch in ipairs(guide.routes or {}) do
+        local option = SelectedOption(branch, choices)
+        if option then result = result or {}; result[branch.key] = option.key end
+    end
+    return result
+end
+
+function Suite.ProfessionRouteGuide(guide, choices)
+    if not guide or not Suite.IsReadable(choices) or type(choices) ~= "table" then return guide end
+    local recipes, labels = guide.estimates, {}
+    for _, branch in ipairs(guide.routes or {}) do
+        local option = SelectedOption(branch, choices)
+        if option then
+            local revised = {}
+            for _, recipe in ipairs(recipes) do if recipe[1] < branch.first then revised[#revised + 1] = recipe end end
+            for _, recipe in ipairs(option.recipes) do revised[#revised + 1] = recipe end
+            for _, recipe in ipairs(recipes) do if recipe[1] >= branch.last then revised[#revised + 1] = recipe end end
+            recipes = revised
+            labels[#labels + 1] = option.label
+        end
+    end
+    if #labels == 0 then return guide end
+    return setmetatable({ estimates = recipes, routeLabel = table.concat(labels, " + ") }, { __index = guide })
+end

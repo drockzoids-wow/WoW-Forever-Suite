@@ -69,6 +69,44 @@ function Leveling:InitializeCharacter(saved)
     self.skills = result
     return result
 end
+function Leveling:InitializeRoutes(saved)
+    self.routes = {}
+    for _, guide in ipairs(guides) do
+        self.routes[guide.name] = Suite.NormalizeProfessionRoute(guide, Field(saved, guide.name))
+    end
+    return self.routes
+end
+function Leveling:SelectedGuide()
+    local guide = guides[self.selected]
+    return guide and Suite.ProfessionRouteGuide(guide, self.routes and self.routes[guide.name])
+end
+function Leveling:RouteMenu()
+    local guide = guides[self.selected]
+    if not guide or not guide.routes or not self:Enabled() or not self.open or not Shown(self.frame) then return end
+    self:CloseGuideMenu()
+    Suite.Menus.CreateContextMenu(self.frame.route, function(_, root)
+        local function AddChoice(branch, label, key)
+            root:CreateRadio(label, function()
+                local choices = self.routes and self.routes[guide.name]
+                return (choices and choices[branch.key]) == key
+            end, function()
+                if InCombatLockdown() or not self.open or guides[self.selected] ~= guide then return end
+                if not self.routes then self:InitializeRoutes() end
+                local choices = Suite.NormalizeProfessionRoute(guide, self.routes[guide.name]) or {}
+                choices[branch.key] = key
+                self.routes[guide.name] = Suite.NormalizeProfessionRoute(guide, choices)
+                Suite.ProfessionRoutes:Reset()
+                self:Render(false)
+                self:AutoSelectRecipe()
+            end)
+        end
+        for _, branch in ipairs(guide.routes) do
+            root:CreateTitle(branch.first .. "–" .. branch.last)
+            AddChoice(branch, branch.fallback, nil)
+            for _, option in ipairs(branch.options) do AddChoice(branch, option.label, option.key) end
+        end
+    end)
+end
 function Leveling:RememberSkill(index, rank, maximum)
     if self.skills and guides[index] and ValidSkill(rank, maximum) then
         local previous = self.skills[guides[index].name]
@@ -77,6 +115,7 @@ function Leveling:RememberSkill(index, rank, maximum)
     end
 end
 function Leveling:CaptureSkills()
+    self.liveSkills = {}
     if not self.skills or not Read(GetProfessions, "function") or not Read(GetProfessionInfo, "function") then return end
     -- Same roster and return positions as the native Camelot profession book.
     local roster = { pcall(GetProfessions) }
@@ -88,7 +127,10 @@ function Leveling:CaptureSkills()
             if ok and Number(skillLine) and skillLine > 0 and skillLine <= 2147483647 and skillLine % 1 == 0 then
                 local info = Call(Field(C_TradeSkillUI, "GetProfessionInfoBySkillLineID"), skillLine)
                 local index = self:Resolve(info) or self:Resolve({ professionName = name })
-                self:RememberSkill(index, rank, maximum)
+                if index and ValidSkill(rank, maximum) then
+                    self.liveSkills[index] = { rank = rank, maximum = maximum }
+                    self:RememberSkill(index, rank, maximum)
+                end
             end
         end
     end
@@ -120,7 +162,8 @@ end
 function Leveling:ToggleView(key)
     if not self:Enabled() or InCombatLockdown() or not self.open then return end
     if key ~= "professionLevelingHideDone" and key ~= "professionLevelingAutoSteps" and key ~= "professionLevelingHideStocked"
-        and key ~= "professionLevelingMaterialsCollapsed" and key ~= "professionLevelingStepsCollapsed" then return end
+        and key ~= "professionLevelingMaterialsCollapsed" and key ~= "professionLevelingStepsCollapsed"
+        and key ~= "professionLevelingCurrentFirst" then return end
     Suite.db[key] = not self:ViewOption(key)
     if key == "professionLevelingAutoSteps" then self.stepOverrides = {} end
     self:Render(true)
@@ -212,11 +255,14 @@ local function WorldPosition(map, position)
     local x, y = Vector(vector)
     if x then return continent, x, y end
 end
-function Leveling:NearestTrainer(id)
+function Leveling:TrainerLocations(id)
     local reference = Suite.ProfessionRecipeSources[id]
     local faction = self:Faction()
     local candidates = reference and reference.kind == "Trainer" and reference.trainers
-    candidates = candidates and faction and candidates[faction]
+    return candidates and faction and candidates[faction]
+end
+function Leveling:NearestTrainer(id)
+    local candidates = self:TrainerLocations(id)
     if not candidates then return end
     local map = Call(Field(C_Map, "GetBestMapForUnit"), "player")
     if not Number(map) or map <= 0 or map % 1 ~= 0 then return end
@@ -248,7 +294,8 @@ function Leveling:RecipeSource(id)
     local trainer = self:NearestTrainer(id)
     if trainer then
         local reference = Suite.ProfessionRecipeSources[id]
-        return "Trainer: " .. trainer.name .. (reference.note and "\n" .. reference.note or "")
+        local note = trainer.note or reference.note
+        return "Trainer: " .. trainer.name .. (note and "\n" .. note or "")
     end
     -- Native source text includes trainer/vendor names and locations where provided.
     local source = Call(Field(C_TradeSkillUI, "GetRecipeSourceText"), id)
@@ -440,21 +487,206 @@ function Leveling:RecipeWaypoint(button)
     if InCombatLockdown() or not self:Enabled() or not self.open or not Shown(self.owner) or not Shown(self.frame)
         or not Shown(button) or not Shown(row) or Field(row, "expanded") ~= true
         or Field(button, "guideIndex") ~= self.selected or self:RecipeTraining(Field(button, "recipeID")) ~= false then return end
-    local location = self:RecipeLocation(button.recipeID, self:RecipeSource(button.recipeID))
+    local location = button.trainerLocation
+    if location then
+        local eligible
+        for _, trainer in ipairs(self:TrainerLocations(button.recipeID) or {}) do
+            if trainer == location then eligible = true; break end
+        end
+        if not eligible then return end
+    else
+        location = self:RecipeLocation(button.recipeID, self:RecipeSource(button.recipeID))
+    end
+    local reference = Suite.ProfessionRecipeSources[button.recipeID]
+    local verb = reference and waypointVerbs[reference.kind] or "Learn"
+    local name = Field(button, "recipeName")
+    self:PinLocation(location, Text(name) and verb .. " " .. name or nil)
+end
+function Leveling:PinLocation(location, label)
     if not location or Call(Field(C_Map, "CanSetUserWaypointOnMap"), location.map) ~= true then
-        return self:RecipeMessage("Waypoint unavailable for this recipe's source.")
+        return self:RecipeMessage("Waypoint unavailable for this location.")
     end
     local point = Call(Field(UiMapPoint, "CreateFromCoordinates"), location.map, location.x, location.y)
     local set = Field(C_Map, "SetUserWaypoint")
     if not point or not Read(set, "function") then return self:RecipeMessage("Waypoints are unavailable in this client.") end
     local ok, result = pcall(set, point)
-    if not ok or not Suite.IsReadable(result) or result == false then return self:RecipeMessage("Could not set the recipe waypoint.") end
+    if not ok or not Suite.IsReadable(result) or result == false then return self:RecipeMessage("Could not set the waypoint.") end
     Call(Field(C_SuperTrack, "SetSuperTrackedUserWaypoint"), true)
-    local reference = Suite.ProfessionRecipeSources[button.recipeID]
-    local verb = reference and waypointVerbs[reference.kind] or "Learn"
-    local name = Field(button, "recipeName")
-    self:StartWaypointArrow(location, point, Text(name) and verb .. " " .. name or location.name)
+    self:StartWaypointArrow(location, point, label or location.name)
     self:RecipeMessage("Waypoint: " .. location.name)
+end
+function Leveling:LocationButton(parent, pool, index, location, y, click)
+    local button = pool[index]
+    if not button then
+        button = CreateFrame("Button", nil, parent); button:EnableMouse(true); button:RegisterForClicks("LeftButtonUp")
+        button.label = Label(button, 12, 0, -3, CONTENT_WIDTH)
+        button.label:SetTextColor(0.41, 0.84, 0.75)
+        button:SetScript("OnClick", function() click(self, button) end)
+        pool[index] = button
+    end
+    button.trainerLocation = location
+    button.label:SetText("Pin " .. location.name .. (location.note and "\n" .. location.note or ""))
+    local height = math.max(23, button.label:GetStringHeight() + 6)
+    button:SetSize(CONTENT_WIDTH, height); button:ClearAllPoints(); button:SetPoint("TOPLEFT", 0, -y); button:Show()
+    return button, y + height
+end
+local rankNames = { [75] = "Journeyman", [150] = "Expert", [225] = "Artisan" }
+function Leveling:RankSource(guide, maximum)
+    local ranks = guide and Suite.ProfessionRankTraining[guide.name]
+    local training = ranks and Number(maximum) and ranks[maximum]
+    if not training then return end
+    local faction = self:Faction()
+    return training, rankNames[maximum] .. " " .. guide.name, faction and training.destinations[faction]
+end
+function Leveling:RankWaypoint(button)
+    if InCombatLockdown() or not self:Enabled() or not self.open or not Shown(self.owner)
+        or not Shown(self.frame) or not Shown(button) or button.guideIndex ~= self.selected then return end
+    local rank, cap = self:GuideSkill()
+    if button.step then
+        if not Shown(button.step) or not button.step.expanded then return end
+        cap = button.stepCap
+    elseif not Number(rank) then return end
+    local training, title, locations = self:RankSource(guides[self.selected], cap)
+    if training ~= button.training then return end
+    for _, location in ipairs(locations or {}) do
+        if location == button.trainerLocation then
+            return self:PinLocation(location, training.action or "Train " .. title)
+        end
+    end
+end
+function Leveling:RankTraining(guide, rank, maximum, y, panel, step)
+    panel = panel or self.frame.body
+    local owner = step and panel or self.frame
+    local choices = owner.rankChoices or {}
+    owner.rankChoices = choices
+    if owner.rankHint then owner.rankHint:Hide() end
+    if choices.toggle then choices.toggle:Hide() end
+    for _, button in ipairs(choices) do
+        button.training, button.trainerLocation = nil, nil
+        button:Hide()
+    end
+    if not step and not Number(rank) then return y end
+    local training, title, locations = self:RankSource(guide, maximum)
+    if not training then return y end
+    local playerLevel = Call(UnitLevel, "player")
+    local belowLevel = training.level and Number(playerLevel) and playerLevel > 0 and playerLevel < training.level
+    local due = step ~= nil or Number(rank) and rank >= training.skill and not belowLevel
+    local requirements = "Skill " .. training.skill .. (training.level and " · Level " .. training.level or "")
+    local hint = owner.rankHint or Label(panel, 13, 0, 0, CONTENT_WIDTH)
+    owner.rankHint = hint
+    local heading = (step and "Rank training · " or rank == maximum and "Skill cap reached · " or "Next rank · ") .. title
+    local detail = training.action or ("Train before going past " .. maximum)
+    if not step and belowLevel then
+        detail = detail .. " · Level too low"
+    elseif not step and rank < training.skill then
+        detail = detail .. " · Skill too low"
+    end
+    hint:SetText(heading .. "\n" .. requirements .. " · " .. detail)
+    hint:ClearAllPoints(); hint:SetPoint("TOPLEFT", 0, -y); hint:Show()
+    y = y + hint:GetStringHeight() + 8
+    if not locations then return y + 4 end
+    if choices.training ~= training or choices.locations ~= locations or choices.due ~= due then
+        choices.training, choices.locations, choices.due, choices.open = training, locations, due, due and #locations <= 2
+    end
+    if step and self.trainingJump == step.sectionIndex then choices.open = true end
+    if not choices.toggle then
+        choices.toggle = Button(panel, "", 180, function()
+            if not self.open or not Shown(self.frame) or not Shown(choices.toggle)
+                or step and not Shown(step) then return end
+            choices.open = not choices.open
+            self:Render(false)
+        end)
+    end
+    local toggle = choices.toggle
+    local destinationLabel = training.action and "rank destinations" or "rank trainers"
+    toggle:SetText(choices.open and "Hide " .. destinationLabel or "Show " .. destinationLabel)
+    toggle:ClearAllPoints(); toggle:SetPoint("TOPLEFT", 0, -y); toggle:Show()
+    y = y + 28
+    if choices.open then
+        for index, location in ipairs(locations) do
+            local button
+            button, y = self:LocationButton(panel, choices, index, location, y, self.RankWaypoint)
+            button.training, button.guideIndex = training, self.selected
+            button.step, button.stepCap = step, maximum
+        end
+    end
+    return y + 4
+end
+function Leveling:StepRankTraining(row, guide, section, y)
+    if not Suite.ProfessionRankTraining[guide.name] then return y end
+    row.rankPanels = row.rankPanels or {}
+    for _, cap in ipairs({75, 150, 225}) do
+        if cap >= section[1] and cap < section[2] then
+            local panel = row.rankPanels[cap]
+            if not panel then
+                panel = CreateFrame("Frame", nil, row)
+                panel:SetWidth(CONTENT_WIDTH)
+                row.rankPanels[cap] = panel
+            end
+            panel:ClearAllPoints(); panel:SetPoint("TOPLEFT", 0, -y)
+            local height = self:RankTraining(guide, nil, cap, 0, panel, row)
+            panel:SetHeight(height); panel:Show()
+            y = y + height
+        end
+    end
+    return y
+end
+function Leveling:TrainingOpportunity(guide)
+    local rank, cap
+    if self.selected == self.current and self.ownProfession then
+        rank, cap = self.rank, self.maximum
+    else
+        local live = self.liveSkills and self.liveSkills[self.selected]
+        if live then rank, cap = live.rank, live.maximum end
+    end
+    local training, title = self:RankSource(guide, cap)
+    if not training or training.action or not ValidSkill(rank, cap) or rank < training.skill then return end
+    local level = Call(UnitLevel, "player")
+    if training.level and (not Number(level) or level < training.level) then return end
+    for index, section in ipairs(guide.sections) do
+        if cap >= section[1] and cap < section[2] then return index, title end
+    end
+end
+function Leveling:JumpToTraining()
+    if not self:Enabled() or InCombatLockdown() or not self.open or not Shown(self.frame.trainingAlert) then return end
+    local index = self:TrainingOpportunity(guides[self.selected])
+    if not index then return end
+    Suite.db.professionLevelingStepsCollapsed = false
+    self.trainingJump = index
+    self:Render(false)
+    self.trainingJump = nil
+end
+function Leveling:TrainerChoices(parent, recipeID, recipeName, y)
+    local choices = parent.trainerChoices or {}
+    parent.trainerChoices = choices
+    if choices.toggle then choices.toggle:Hide() end
+    for _, button in ipairs(choices) do
+        button.recipeID, button.trainerLocation = nil, nil
+        button:Hide()
+    end
+    local locations = recipeID and self:TrainerLocations(recipeID)
+    if not locations or #locations < 2 then return y end
+    if not choices.toggle then
+        choices.toggle = Button(parent, "", 155, function()
+            if not Shown(choices.toggle) or not Shown(parent) then return end
+            choices.open = not choices.open
+            self:Render(false)
+        end)
+    end
+    if choices.recipeID ~= recipeID or choices.guideIndex ~= self.selected then choices.open = false end
+    choices.recipeID, choices.guideIndex = recipeID, self.selected
+    local toggle = choices.toggle
+    toggle:SetText(choices.open and "Hide trainer locations" or "Choose trainer location")
+    toggle:ClearAllPoints(); toggle:SetPoint("TOPLEFT", 0, -y); toggle:Show()
+    y = y + 28
+    if not choices.open then return y end
+    for index, location in ipairs(locations) do
+        local button
+        button, y = self:LocationButton(parent, choices, index, location, y, self.RecipeWaypoint)
+        button.recipeID, button.recipeName, button.guideIndex = recipeID, recipeName, self.selected
+        button.recipeRow = parent.recipeRow or parent
+    end
+    return y
 end
 function Leveling:SelectGuideRecipe(button)
     if InCombatLockdown() or not self:Enabled() or not self.open or not Shown(self.owner)
@@ -551,7 +783,7 @@ function Leveling:AutoSelectRecipe()
         end
     end
     local target
-    for _, recipe in ipairs(guides[index].estimates or {}) do
+    for _, recipe in ipairs(self:SelectedGuide().estimates or {}) do
         if rank >= recipe[1] and rank < recipe[2] and Number(recipe.recipeID) then target = recipe.recipeID; break end
     end
     local token = target and context .. ":" .. tostring(target)
@@ -571,13 +803,17 @@ function Leveling:RecipeIcon(id)
     icon = Call(Field(C_Spell, "GetSpellTexture"), id)
     return Number(icon) and icon > 0 and icon % 1 == 0 and icon or 134400
 end
-function Leveling:StepMaterials(row, estimates, y, expanded)
+function Leveling:StepMaterials(row, estimates, y, expanded, current)
     row.estimateLabels, row.estimateItems, row.recipeButtons = row.estimateLabels or {}, row.estimateItems or {}, row.recipeButtons or {}
     row.trainingButtons = row.trainingButtons or {}
     for _, label in ipairs(row.estimateLabels) do label:Hide() end
     for _, item in ipairs(row.estimateItems) do item.materialID = nil; item:Hide() end
     for _, button in ipairs(row.recipeButtons) do button.recipeID, button.guideIndex = nil, nil; button:Hide() end
-    for _, button in ipairs(row.trainingButtons) do button.recipeID, button.guideIndex = nil, nil; button:Hide() end
+    for _, button in ipairs(row.trainingButtons) do
+        button.recipeID, button.guideIndex = nil, nil
+        if button.trainerChoices then self:TrainerChoices(button) end
+        button:Hide()
+    end
     if row.estimateColumns then row.estimateColumns:Hide() end
     if not expanded or #estimates == 0 then return y end
     local labelIndex, itemIndex = 0, 0
@@ -588,7 +824,6 @@ function Leveling:StepMaterials(row, estimates, y, expanded)
         label:ClearAllPoints(); label:SetPoint("TOPLEFT", 0, -y); label:SetText(text); label:Show()
         y = y + label:GetStringHeight() + 8
     end
-    Note("Click a recipe to select it or a craftable material to open its recipe. Shift-click items for auction search or chat. Crafting stays manual. Estimates may vary; keep intermediate supplies.")
     if not row.estimateColumns then
         row.estimateColumns = CreateFrame("Frame", nil, row); row.estimateColumns:SetSize(CONTENT_WIDTH, 22)
         Label(row.estimateColumns, 11, 0, -3, 252):SetText("Required for this step")
@@ -597,7 +832,17 @@ function Leveling:StepMaterials(row, estimates, y, expanded)
     end
     row.estimateColumns:ClearAllPoints(); row.estimateColumns:SetPoint("TOPLEFT", 0, -y); row.estimateColumns:Show()
     y = y + 22
-    for recipeIndex, estimate in ipairs(estimates) do
+    local recipeOrder = {}
+    for index, estimate in ipairs(estimates) do
+        if not current or not estimate.done then recipeOrder[#recipeOrder + 1] = index end
+    end
+    if current then
+        for index, estimate in ipairs(estimates) do
+            if estimate.done then recipeOrder[#recipeOrder + 1] = index end
+        end
+    end
+    for position, recipeIndex in ipairs(recipeOrder) do
+        local estimate = estimates[recipeIndex]
         local button = row.recipeButtons[recipeIndex]
         if not button then
             button = CreateFrame("Button", nil, row); button:EnableMouse(true); button:RegisterForClicks("LeftButtonUp")
@@ -621,7 +866,9 @@ function Leveling:StepMaterials(row, estimates, y, expanded)
         local outputID = Field(output, "itemID") or Suite.ProfessionMaterialIDs[estimate.recipe]
         button.outputItemID = Number(outputID) and outputID > 0 and outputID <= 2147483647 and outputID % 1 == 0 and outputID or nil
         button.icon:SetTexture(self:RecipeIcon(estimate.recipeID))
-        button.label:SetText(estimate.recipe .. " · " .. (estimate.done and "Done · full-band reference" or "estimated " .. estimate.crafts .. " crafts to " .. estimate.target))
+        local nextRecipe = current and position == 1 and not estimate.done
+        button.label:SetText((nextRecipe and "Next recipe · " or "") .. estimate.recipe .. " · "
+            .. (estimate.done and "Done · full-band reference" or "estimated " .. estimate.crafts .. " crafts to " .. estimate.target))
         local available = self.selected == self.current and Number(estimate.recipeID)
             and Read(Field(C_TradeSkillUI, "GetRecipeInfo"), "function")
             and Read(Field(C_TradeSkillUI, "IsRecipeInSkillLine"), "function") and Read(Field(C_TradeSkillUI, "OpenRecipe"), "function")
@@ -661,11 +908,11 @@ function Leveling:StepMaterials(row, estimates, y, expanded)
             training.location = self:RecipeLocation(estimate.recipeID, training.source)
             local reference = Suite.ProfessionRecipeSources[estimate.recipeID]
             local kind = reference and reference.kind .. ": " or ""
-            training.label:SetText("Not trained · " .. (training.location and kind .. training.location.name .. " >"
-                or "Source details"))
+            training.label:SetText("Not trained · " .. (training.location and kind .. training.location.name .. " · Pin"
+                or training.source))
             local height = math.max(16, training.label:GetStringHeight() + 2)
             training:SetSize(CONTENT_WIDTH, height); training:ClearAllPoints(); training:SetPoint("TOPLEFT", 0, -y); training:Show()
-            y = y + height + 4
+            y = y + self:TrainerChoices(training, estimate.recipeID, estimate.recipe, height + 4)
         end
         for _, material in ipairs(estimate.materials) do
             itemIndex = itemIndex + 1
@@ -699,6 +946,7 @@ function Leveling:StepMaterials(row, estimates, y, expanded)
         end
         y = y + 8
     end
+    Note("Craft counts are estimates. Keep intermediate supplies. Shift-click items for auction search or chat.")
     return y
 end
 function Leveling:ToggleStep(index)
@@ -709,11 +957,12 @@ function Leveling:ToggleStep(index)
     self.stepOverrides[index] = not row.expanded
     self:Render(false)
 end
-function Leveling:Steps(guide, rank, offset)
+function Leveling:Steps(guide, rank, offset, currentFirst)
     local frame = self.frame
     frame.stepRows = frame.stepRows or {}
     for _, row in ipairs(frame.stepRows) do
         row.sectionIndex, row.expanded = nil, false; row:Hide()
+        for _, panel in pairs(row.rankPanels or {}) do panel:Hide() end
         self:StepMaterials(row, {}, 0, false)
     end
     frame.text:Hide()
@@ -725,11 +974,21 @@ function Leveling:Steps(guide, rank, offset)
     end
     local context = tostring(self.selected or 0) .. ":" .. active
     if self.stepContext ~= context then self.stepContext, self.stepOverrides = context, {} end
-    frame.text:ClearAllPoints(); frame.text:SetPoint("TOPLEFT", 0, -offset)
+    if self.trainingJump then self.stepOverrides[self.trainingJump] = true end
     frame.text:SetText(guide and guide.note or "No summary for this profession. Choose a guide above to browse the library.")
-    local y = offset + frame.text:GetStringHeight() + 14
-    if not guide then return y end
-    for index, section in ipairs(guide.sections) do
+    local y = offset
+    if not guide or not currentFirst then
+        frame.text:ClearAllPoints(); frame.text:SetPoint("TOPLEFT", 0, -y)
+        y = y + frame.text:GetStringHeight() + 14
+        if not guide then return y end
+    end
+    local order = {}
+    if currentFirst and active > 0 then order[1] = active end
+    for index in ipairs(guide.sections) do
+        if not currentFirst or index ~= active then order[#order + 1] = index end
+    end
+    for _, index in ipairs(order) do
+        local section = guide.sections[index]
         local row = frame.stepRows[index]
         if not row then
             row = CreateFrame("Frame", nil, frame.body); row:SetWidth(CONTENT_WIDTH)
@@ -755,15 +1014,24 @@ function Leveling:Steps(guide, rank, offset)
             row.detail:SetText(detail); row.detail:SetShown(expanded)
             local headerHeight = math.max(26, row.heading:GetStringHeight() + 8)
             row.header:SetHeight(headerHeight)
-            row.detail:ClearAllPoints(); row.detail:SetPoint("TOPLEFT", 0, -headerHeight - 6)
-            local height = headerHeight + (expanded and row.detail:GetStringHeight() + 18 or 4)
+            local height = headerHeight + 4
+            if expanded then
+                height = self:StepRankTraining(row, guide, section, height)
+                row.detail:ClearAllPoints(); row.detail:SetPoint("TOPLEFT", 0, -height - 2)
+                height = height + row.detail:GetStringHeight() + 14
+            end
             local estimates = expanded and self:StepEstimates(guide, section, rank) or {}
-            height = self:StepMaterials(row, estimates, height, expanded)
+            height = self:StepMaterials(row, estimates, height, expanded, currentFirst and current)
+            row.stepOffset = y
             row:SetHeight(height); row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y); row:Show()
             y = y + height + 4
         else
             row:Hide()
         end
+    end
+    if currentFirst then
+        frame.text:ClearAllPoints(); frame.text:SetPoint("TOPLEFT", 0, -y)
+        y = y + frame.text:GetStringHeight() + 14
     end
     return y
 end
@@ -870,7 +1138,8 @@ local function MaterialKey(item) return item[2] or item[3] end
 function Leveling:RemainingShopping(guide, rank)
     if not guide or not guide.estimates then return end
     local shopping, produced = {}, {}
-    shopping.note = "Estimates use the primary route and credit intermediate crafts. Working Overtime can reduce the number of crafts. Budget separately for quests and alternatives. Click a craftable material for its recipe or Shift-click for auction search or chat."
+    shopping.note = (guide.routeLabel and guide.routeLabel .. "\n" or "")
+        .. "Estimates credit intermediate crafts. Working Overtime can reduce the number of crafts. Budget separately for quests. Click a craftable material for its recipe or Shift-click for auction search or chat."
     for _, section in ipairs(guide.sections) do
         local group, merged, target = { rows = {}, endSkill = section[2] }, {}, section[1]
         for _, estimate in ipairs(self:StepEstimates(guide, section, rank)) do
@@ -1126,20 +1395,26 @@ local function TrackingRange(guide, rank)
 end
 function Leveling:TrackMaterials(sectionOnly)
     if not self:Enabled() or InCombatLockdown() or not self.open then return end
-    local guide, rank = guides[self.selected], self:GuideSkill()
+    local guide, rank = self:SelectedGuide(), self:GuideSkill()
     if not guide or not guide.estimates or not Number(rank) then Suite.Print("Choose a modeled guide with a known skill level first."); return end
     local limit, remaining = TrackingRange(guide, rank)
     if not remaining or sectionOnly and not limit then Suite.Print("There are no materials left to track here."); return end
-    Suite.ShoppingList:ToggleReview(guide.name, rank, sectionOnly and limit or nil, self.frame)
+    Suite.ShoppingList:ToggleReview(guide.name, rank, sectionOnly and limit or nil, self.frame,
+        self.routes and self.routes[guide.name])
 end
 function Leveling:CreatePanel()
     if self.frame or InCombatLockdown() then return end
     local frame = CreateFrame("Frame", nil, self.owner, "BackdropTemplate"); self.frame = frame
     frame:Hide(); frame:SetSize(WIDTH, 585); frame:SetClampedToScreen(true); frame:EnableMouse(true)
     frame:SetFrameStrata("HIGH"); frame:SetFrameLevel(520); Surface(frame)
-    frame.title = Label(frame, 16, 14, -14, WIDTH - 62)
+    frame.title = Label(frame, 16, 14, -14, WIDTH - 172)
     frame.status = Label(frame, 11, 14, -40, WIDTH - 30)
+    frame.route = Button(frame, "Route", 112, function() self:RouteMenu() end)
+    frame.route:SetPoint("TOPRIGHT", -14, -36)
+    Suite.Theme:DropdownIndicator(frame.route)
     local close = Button(frame, "", 24, function() self:Close() end); close:SetPoint("TOPRIGHT", -8, -8)
+    frame.order = Button(frame, "Materials first", 118, function() self:ToggleView("professionLevelingCurrentFirst") end)
+    frame.order:SetPoint("RIGHT", close, "LEFT", -6, 0)
     -- The compact text area can ellipsize an X; use font-independent strokes.
     for index = 1, 2 do
         local stroke = close:CreateLine(nil, "OVERLAY")
@@ -1157,10 +1432,23 @@ function Leveling:CreatePanel()
     frame.hideDone:HookScript("OnEnter", function(button) self:CompletedTooltip(button) end)
     local function LeaveCompleted(button) if self.hovered == button then self:HideTooltip() end end
     frame.hideDone:HookScript("OnLeave", LeaveCompleted); frame.hideDone:HookScript("OnHide", LeaveCompleted)
+    frame.trainingAlert = CreateFrame("Button", nil, frame, "BackdropTemplate")
+    frame.trainingAlert:SetPoint("TOPLEFT", 14, -98)
+    frame.trainingAlert:SetSize(CONTENT_WIDTH, 26)
+    frame.trainingAlert:EnableMouse(true)
+    Suite.Theme:ButtonFeedback(frame.trainingAlert)
+    Surface(frame.trainingAlert); frame.trainingAlert:SetBackdropColor(0.25, 0.07, 0.08, 1)
+    frame.trainingAlert.label = Label(frame.trainingAlert, 13, 8, -5, CONTENT_WIDTH - 16)
+    frame.trainingAlert.label:SetTextColor(1, 0.56, 0.56)
+    frame.trainingAlert:SetScript("OnClick", function() self:JumpToTraining() end)
+    frame.trainingAlert:Hide()
     frame.scroll = Suite.GUI:CreateSuiteScrollFrame(frame)
     frame.scroll:SetPoint("TOPLEFT", 14, -98); frame.scroll:SetSize(CONTENT_WIDTH, 350)
     frame.scroll:HookScript("OnVerticalScroll", function() self:HideTooltip() end)
-    frame:HookScript("OnHide", function() self:HideTooltip(); self:CloseGuideMenu() end)
+    frame:HookScript("OnHide", function()
+        self:HideTooltip(); self:CloseGuideMenu()
+        if Suite.Menus.owner == frame.route then Suite.Menus:Close() end
+    end)
     frame.body = CreateFrame("Frame", nil, frame.scroll); frame.body:SetWidth(CONTENT_WIDTH)
     frame.text = Label(frame.body, 13, 0, 0, CONTENT_WIDTH); frame.text:SetSpacing(4)
     frame.scroll:SetScrollChild(frame.body)
@@ -1211,20 +1499,44 @@ function Leveling:Render(reset)
     local frame = self.frame
     if not frame or InCombatLockdown() then return end
     self:CloseGuideMenu()
-    local guide = guides[self.selected]
+    local guide = self:SelectedGuide()
     local rank, maximum, snapshot = self:GuideSkill()
+    local currentFirst = self:ViewOption("professionLevelingCurrentFirst")
+    frame.order:SetText(currentFirst and "Current first" or "Materials first")
     frame.title:SetText(guide and guide.name .. " · Leveling" or "Profession Leveling")
+    local hasRoutes = guide and guide.routes ~= nil
+    frame.route:SetShown(hasRoutes == true)
+    frame.route:SetText(guide and guide.routeLabel and "Custom route" or "Route")
+    frame.status:SetWidth(hasRoutes and WIDTH - 150 or WIDTH - 30)
     frame.status:SetText(rank and string.format(snapshot and "Saved skill: %d / %d · last recorded" or "Your skill: %d / %d", rank, maximum)
         or self.context == "unavailable" and "Profession data unavailable · browse a guide"
         or "Browse guides · choose Current to follow your profession")
-    local offset = self:SectionHeader("materialsHeader", "Required materials", "professionLevelingMaterialsCollapsed", 0)
-    offset = self:Materials(guide, offset)
-    offset = Suite.ProfessionRoutes:Render(guide, rank, offset + 12)
-    offset = self:SectionHeader("stepsHeader", "Leveling steps", "professionLevelingStepsCollapsed", offset + 12)
-    local height = math.max(350, self:Steps(guide, rank, offset) + 12)
+    local _, trainingTitle = self:TrainingOpportunity(guide)
+    frame.trainingAlert:SetShown(trainingTitle ~= nil)
+    if trainingTitle then frame.trainingAlert.label:SetText("Training Available · " .. trainingTitle .. "  >") end
+    local alertHeight = trainingTitle and 30 or 0
+    frame.viewportHeight = 350 - alertHeight
+    frame.scroll:ClearAllPoints(); frame.scroll:SetPoint("TOPLEFT", 14, -98 - alertHeight)
+    frame.scroll:SetHeight(frame.viewportHeight)
+    local function Materials(offset)
+        offset = self:SectionHeader("materialsHeader", "Required materials", "professionLevelingMaterialsCollapsed", offset)
+        offset = self:Materials(guide, offset)
+        return Suite.ProfessionRoutes:Render(guide, rank, offset + 12)
+    end
+    local function Steps(offset)
+        offset = self:RankTraining(guide, rank, maximum, offset)
+        offset = self:SectionHeader("stepsHeader", "Leveling steps", "professionLevelingStepsCollapsed", offset)
+        return self:Steps(guide, rank, offset, currentFirst)
+    end
+    local offset
+    if currentFirst then offset = Materials(Steps(0) + 12)
+    else offset = Steps(Materials(0) + 12) end
+    local height = math.max(frame.viewportHeight, offset + 12)
     frame.body:SetHeight(height)
     if reset then frame.scroll.suiteOffset = 0; frame.scroll:SetVerticalScroll(0) end
-    Suite.GUI:SyncScrollBar(frame.scroll, math.max(0, height - 350))
+    local jumpRow = self.trainingJump and frame.stepRows[self.trainingJump]
+    if jumpRow and Shown(jumpRow) then frame.scroll.suiteOffset = jumpRow.stepOffset end
+    Suite.GUI:SyncScrollBar(frame.scroll, height - frame.viewportHeight)
     frame.scroll:SetVerticalScroll(frame.scroll.suiteOffset)
     Suite.ProfessionRoutes:AfterRender()
     frame.guideDropdown:SetText(guide and guide.name or "Choose profession")
@@ -1260,6 +1572,7 @@ function Leveling:Refresh(follow)
         if Read(fn, "function") and Call(fn) ~= false then own = false end
     end
     if own then self:RememberSkill(current, rank, maximum) end
+    self.ownProfession = own
     local changed = context ~= self.context
     self.current, self.rank, self.maximum, self.context = current, rank, maximum, context
     if changed or follow then
@@ -1330,7 +1643,7 @@ function Leveling:Apply()
             self.events:SetScript("OnEvent", function(_, event, unit)
                 if event == "USER_WAYPOINT_UPDATED" then self:UpdateWaypointArrow(true); return end
                 if (event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS"
-                    or event == "PLAYER_STOPPED_MOVING") and not self.open then return end
+                    or event == "PLAYER_STOPPED_MOVING" or event == "PLAYER_LEVEL_UP") and not self.open then return end
                 if event == "PLAYER_REGEN_DISABLED" then self:Cancel(); self:HideTooltip(); self:CloseGuideMenu(); self.open = nil; self.autoBlocked = true
                 else
                     if event == "UPDATE_TRADESKILL_CAST_STOPPED" or ((event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED")
@@ -1343,7 +1656,7 @@ function Leveling:Apply()
             for _, event in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE",
                 "NEW_RECIPE_LEARNED", "TRADE_SKILL_DETAILS_UPDATE",
                 "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_STOPPED_MOVING", "USER_WAYPOINT_UPDATED",
-                "TRADE_SKILL_DATA_SOURCE_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+                "TRADE_SKILL_DATA_SOURCE_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
                 "UPDATE_TRADESKILL_CAST_STOPPED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
                 self.events:RegisterEvent(event)
             end

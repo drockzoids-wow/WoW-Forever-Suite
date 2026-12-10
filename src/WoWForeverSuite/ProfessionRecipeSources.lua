@@ -201,6 +201,98 @@ local points = {
     ["stephen-ryback"] = { map = 1453, x = 0.782, y = 0.532, name = "Stephen Ryback, Stormwind City" },
     ["zamja"] = { map = 1454, x = 0.575, y = 0.539, name = "Zamja, Orgrimmar" },
 }
+-- Rank acquisition is independent of the recipes a trainer teaches.
+local function RankPoint(key, map, x, y, name, note)
+    points[key] = { map = map, x = x, y = y, name = name, note = note }
+end
+RankPoint("shurome", 1448, 0.515, 0.820, "Master Mycologist Shurome, Emerald Sanctuary, Felwood",
+    "Ask him for Alchemy training in dialogue")
+RankPoint("jarael", 2652, 0.426, 0.781, "Jarael, Shen'dralas", "Requires the Meeting the Magister quest chain")
+RankPoint("kaylaena", 2482, 0.602, 0.614, "Kaylaena Springwhisper, Mount Hyjal")
+RankPoint("melanori", 2652, 0.437, 0.776, "Melanori, Shen'dralas", "Requires the Meeting the Magister quest chain")
+RankPoint("uldaman", 1418, 0.446, 0.121, "Annora, Uldaman entrance in Badlands", "Trainer is inside the dungeon")
+RankPoint("brek", 1456, 0.345, 0.577, "Brek Stonehoof, Thunder Bluff")
+RankPoint("pikkle", 1446, 0.511, 0.281, "Pikkle, Tanaris")
+RankPoint("jandi", 1454, 0.555, 0.397, "Jandi, Orgrimmar")
+RankPoint("komin", 1456, 0.500, 0.401, "Komin Winterhoof, Thunder Bluff")
+RankPoint("martha", 1458, 0.541, 0.497, "Martha Alliestar, Undercity")
+RankPoint("malvor", 1450, 0.455, 0.470, "Malvor, Moonglade")
+RankPoint("firodren", 1457, 0.479, 0.686, "Firodren Mooncaller, Darnassus")
+RankPoint("reyna", 1455, 0.557, 0.590, "Reyna Stonebranch, Ironforge")
+RankPoint("shylamiir", 1453, 0.314, 0.630, "Shylamiir, Stormwind City")
+RankPoint("thuwd", 1454, 0.632, 0.454, "Thuwd, Orgrimmar")
+RankPoint("mooranta", 1456, 0.445, 0.428, "Mooranta, Thunder Bluff")
+RankPoint("killian", 1458, 0.702, 0.591, "Killian Hagey, Undercity")
+RankPoint("eladriel", 1457, 0.642, 0.221, "Eladriel, Darnassus")
+RankPoint("balthus", 1455, 0.397, 0.323, "Balthus Stoneflayer, Ironforge")
+RankPoint("maris", 1453, 0.721, 0.622, "Maris Granger, Stormwind City")
+RankPoint("wulan", 1443, 0.261, 0.697, "Wulan, Desolace")
+RankPoint("shandrina", 1440, 0.495, 0.671, "Shandrina, Ashenvale")
+RankPoint("dirge", 1446, 0.526, 0.281, "Dirge Quikcleave, Tanaris", "Bring 12 Giant Eggs, 10 Zesty Clam Meat and 20 Alterac Swiss")
+RankPoint("lumak", 1454, 0.698, 0.292, "Lumak, Orgrimmar")
+RankPoint("kah", 1456, 0.561, 0.469, "Kah Mistrunner, Thunder Bluff")
+RankPoint("armand", 1458, 0.807, 0.314, "Armand Cromwell, Undercity")
+RankPoint("astaia", 1457, 0.478, 0.567, "Astaia, Darnassus")
+RankPoint("grimnur", 1455, 0.481, 0.065, "Grimnur Stonebrand, Ironforge")
+RankPoint("arnold", 1453, 0.550, 0.696, "Arnold Leland, Stormwind City")
+RankPoint("heming", 1434, 0.275, 0.771, "Old Man Heming, Stranglethorn Vale")
+RankPoint("nat-pagle", 1445, 0.585, 0.599, "Nat Pagle, Dustwallow Marsh")
+
+local function Locations(keys)
+    local locations = {}
+    for key in keys:gmatch("%S+") do locations[#locations + 1] = assert(points[key], key) end
+    return locations
+end
+local function Rank(skill, level, alliance, horde, action)
+    local destinations = { Alliance = Locations(alliance), Horde = horde and Locations(horde) }
+    destinations.Horde = destinations.Horde or destinations.Alliance
+    return { skill = skill, level = level, destinations = destinations, action = action }
+end
+local function CraftRanks(a1, h1, a2, h2, a3, h3)
+    return { [75] = Rank(50, 10, a1, h1), [150] = Rank(125, 20, a2, h2), [225] = Rank(200, 35, a3, h3) }
+end
+local function GatheringRanks(alliance, horde)
+    return { [75] = Rank(50, nil, alliance, horde), [150] = Rank(125, nil, alliance, horde),
+        [225] = Rank(200, nil, alliance, horde) }
+end
+Suite.ProfessionRankTraining = {
+    Alchemy = CraftRanks("lilyssia-nightbreeze tally-berryfizz sylvanna-forestmoon jaxin-chong shurome",
+        "yelmak bena-winterhoof doctor-marsh jaxin-chong shurome", "ainethil linzy-blackbolt shurome", "doctor-herbert-halsey shurome",
+        "kylanna-windwhisper shurome", "rogvar shurome"),
+    Blacksmithing = CraftRanks("therum-deepforge rotgath-stonebeard alard-schmied daeann-steelwind",
+        "snarl karn-stonehoof james-van-brunt daeann-steelwind", "bengus-deepforge alard-schmied", "saru-steelfury",
+        "brikk-keencraft"),
+    Enchanting = CraftRanks("lucan-cordell gimble-thistlefuzz taladan vanessa-sellers",
+        "godan teg-dawnstrider lavinia-crowe", "kitta-firewind vanessa-sellers", "hgarth",
+        "uldaman"),
+    Engineering = CraftRanks("lilliam-sparkspindle trixie-quikswitch finbus-geargrind kaylaena",
+        "nogg franklin-lloyd kaylaena", "springspindle-fizzlegear kaylaena", "roxxik kaylaena",
+        "buzzek-bracketswing kaylaena"),
+    Leatherworking = CraftRanks("simon-tanner fimble-finespindle faldron aayndia-floralwind emerii-tallgust jarael",
+        "karolek tarn arthur-moore brawn krulmoo-fullmoon emerii-tallgust jarael", "telonis jarael", "una jarael",
+        "drakk-stonehand", "hahrana-ironhide"),
+    Tailoring = CraftRanks("sellandus jormund-stonebrow melynn charles-worth grarnik-goodstitch melanori",
+        "magar tepa rhiannon-davis grarnik-goodstitch melanori", "georgio-bolero charles-worth melanori",
+        "josef-gregorian melanori", "timothy-worthington", "daryl-stack"),
+    Mining = GatheringRanks("gelman-stonehand geofram-bouldertoe pikkle", "makaru brek brom-killian pikkle"),
+    Herbalism = GatheringRanks("shylamiir reyna firodren malvor", "jandi komin martha malvor"),
+    Skinning = GatheringRanks("maris balthus eladriel", "thuwd mooranta killian"),
+    Cooking = {
+        [75] = Rank(50, nil, "stephen-ryback daryl-riknussun", "zamja aska-mistrunner"),
+        [150] = Rank(125, nil, "shandrina", "wulan", "Buy and use the Expert Cookbook"),
+        [225] = Rank(225, 35, "dirge", nil, "Complete Clamlette Surprise"),
+    },
+    ["First Aid"] = {
+        [75] = Rank(50, nil, "shaina-fuller nissa-firestone dannelor", "arnok pand-stonebinder mary-edras"),
+        [150] = Rank(125, nil, "deneb-walker", "balai-lokwein", "Buy and use Expert First Aid - Under Wraps"),
+        [225] = Rank(225, 35, "doctor-gustaf-vanhowzen", "doctor-gregory-victor", "Complete Triage"),
+    },
+    Fishing = {
+        [75] = Rank(50, 10, "arnold grimnur astaia", "lumak kah armand"),
+        [150] = Rank(125, 20, "heming", nil, "Buy and use Expert Fishing - The Bass and You"),
+        [225] = Rank(225, 35, "nat-pagle", nil, "Complete Nat Pagle, Angler Extreme"),
+    },
+}
 local sources = {}
 Suite.ProfessionRecipeSources = sources
 local function Add(profession, ids, kind, alliance, horde, note)
@@ -216,23 +308,25 @@ Add("Blacksmithing", {3326, 2672, 3331, 3333, 3337, 2668}, "Trainer", "rotgath-s
 Add("Blacksmithing", {3501, 9918, 9920, 7223, 9993, 9931}, "Trainer", "bengus-deepforge", "saru-steelfury", nil)
 Add("Blacksmithing", {16641, 9968, 9961}, "Trainer", "brikk-keencraft", nil, "Train Artisan Blacksmithing if required.")
 Add("Blacksmithing", {16647, 16649, 16657, 16730}, "Quest", "derotain", nil, "Imperial Plate plan quests require Thorium Bars. Check native level and skill prerequisites.")
+Add("Blacksmithing", {16662, 16656, 16725}, "Drop", nil, nil, "Check the Auction House for the plans. Use Imperial Plate if the plans are unavailable.")
 
 -- Alchemy
 Add("Alchemy", {1245250, 7183, 2331}, "Trainer", "telathir", "whuut", nil)
 Add("Alchemy", {2334, 3171, 3173, 7837}, "Trainer", "lilyssia-nightbreeze", "yelmak", nil)
 Add("Alchemy", {7845, 3452}, "Trainer", "ainethil", "doctor-herbert-halsey", nil)
-Add("Alchemy", {11465, 17551}, "Trainer", "kylanna-windwhisper", "rogvar", "Train Artisan Alchemy if required.")
+Add("Alchemy", {11465, 11467, 17551}, "Trainer", "kylanna-windwhisper", "rogvar", "Train Artisan Alchemy if required.")
 Add("Alchemy", {7259}, "Vendor", "alchemist-pestlezugg", nil, "Buy Recipe: Nature Protection Potion on this alchemist; it binds on pickup.")
 
 Add("Alchemy", {17554}, "Vendor", nil, nil, "Buy Recipe: Elixir of Superior Defense from Soolie Berryfizz in Ironforge or Kor'geld in Orgrimmar.")
 
 -- Engineering
 Add("Engineering", {3918, 3922, 3923}, "Trainer", "jemma-quikswitch", "thund", nil)
-Add("Engineering", {7430, 3929, 3931, 3973, 3938, 3978}, "Trainer", "trixie-quikswitch", "nogg", nil)
-Add("Engineering", {3945, 3942, 3953, 3955, 3962, 12585, 12590, 12589}, "Trainer", "springspindle-fizzlegear", "roxxik", nil)
-Add("Engineering", {12591, 12599, 12619, 19788}, "Trainer", "buzzek-bracketswing", nil, "Train Artisan Engineering if required.")
+Add("Engineering", {7430, 3929, 3931, 3973, 3938}, "Trainer", "trixie-quikswitch", "nogg", nil)
+Add("Engineering", {3945, 3950, 3961, 12584, 12585, 12590, 12589}, "Trainer", "springspindle-fizzlegear", "roxxik", nil)
+Add("Engineering", {12591, 12599, 12619, 12621, 19788}, "Trainer", "buzzek-bracketswing", nil, "Train Artisan Engineering if required.")
 Add("Engineering", {19791}, "Vendor", "gearcutter-cogspinner", "sovik", "Buy and learn Schematic: Thorium Widget. Limited stock may need time to replenish.")
-Add("Engineering", {19795}, "Vendor", "xizzer-fizzbolt", nil, "Buy Schematic: Thorium Tube on this engineer; it binds on pickup.")
+Add("Engineering", {19795}, "Vendor", "xizzer-fizzbolt", nil, "Kor'gar in the Riverglades also sells the bind-on-pickup schematic.")
+Add("Engineering", {19800}, "Drop", nil, nil, "Check the Auction House for Schematic: Thorium Shells. Use Thorium Tubes if the schematic is unavailable.")
 
 -- Leatherworking
 Add("Leatherworking", {2881, 3756, 3816}, "Trainer", "randal-worth", "kamari", nil)
@@ -241,11 +335,15 @@ Add("Leatherworking", {20649, 3818, 3764, 7151, 7156, 10507, 6661}, "Trainer", "
 Add("Leatherworking", {10548}, "Trainer", "drakk-stonehand", "hahrana-ironhide", "Train Artisan Leatherworking if required.")
 Add("Leatherworking", {19049}, "Vendor", "leonard-porter", "werg-thickblade", "Buy and learn Pattern: Wicked Leather Gauntlets.")
 Add("Leatherworking", {19082}, "Vendor", "jase-farlane", nil, "Buy and learn Pattern: Runic Leather Headband.")
+Add("Leatherworking", {1255048, 1255022, 1255019, 1255026}, "Drop", nil, nil, "Check the Auction House for the pattern.")
+Add("Leatherworking", {19081}, "Drop", nil, nil, "Check the Auction House for Pattern: Chimeric Vest. Requires Tribal Leatherworking.")
+Add("Leatherworking", {1255017}, "Drop", nil, nil, "Check the Auction House for the pattern. Crafting requires a Sewing Machine placed by a Leatherworker with skill 300.")
 
 -- Tailoring
 Add("Tailoring", {2963, 8776}, "Trainer", "lawrence-schneider", "snang", nil)
 Add("Tailoring", {2964, 2402, 3848, 3839, 8760}, "Trainer", "sellandus", "magar", nil)
 Add("Tailoring", {3865, 8791, 8799, 12074, 3813, 12049}, "Trainer", "georgio-bolero", "josef-gregorian", nil)
+Add("Tailoring", {8786}, "Vendor", nil, nil, "Buy the bind-on-pickup pattern from Jun'ha in Hammerfall, Arathi Highlands, or Norvin Alderman in Dalaran, Alterac Mountains.")
 Add("Tailoring", {18402, 18401, 12079}, "Trainer", "timothy-worthington", "daryl-stack", "Train Artisan Tailoring if required.")
 Add("Tailoring", {18417}, "Vendor", "qia", nil, "Buy and learn Pattern: Runecloth Gloves. Limited stock may need time to replenish.")
 
@@ -307,21 +405,21 @@ Trainers({2334, 3171, 3173, 7837},
     { "jaxin-chong", "sylvanna-forestmoon", "tally-berryfizz", "lilyssia-nightbreeze", "kylanna", "linzy-blackbolt", "alchemist-narett" },
     { "yelmak", "bena-winterhoof", "doctor-marsh", "serge-hinott", "jaxin-chong" })
 Trainers({7845, 3452},
-    { "ainethil", "linzy-blackbolt" },
-    { "doctor-herbert-halsey" })
-Trainers({11465, 17551},
-    { "kylanna-windwhisper" },
-    { "rogvar" })
+    { "ainethil", "linzy-blackbolt", "shurome" },
+    { "doctor-herbert-halsey", "shurome" })
+Trainers({11465, 11467, 17551},
+    { "kylanna-windwhisper", "shurome" },
+    { "rogvar", "shurome" })
 Trainers({3918, 3922, 3923},
     { "twizwick-sprocketgrind", "tinkerwiz", "strange-hermit", "jemma-quikswitch", "sprite-jumpsprocket", "jenna-lemkenilli", "bronk-guzzlegear", "deek-fizzlebizz" },
     { "thund", "graham-van-talen", "mukdrak", "twizwick-sprocketgrind", "tinkerwiz", "strange-hermit" })
-Trainers({7430, 3929, 3931, 3973, 3938, 3978},
+Trainers({7430, 3929, 3931, 3973, 3938},
     { "trixie-quikswitch", "lilliam-sparkspindle", "finbus-geargrind" },
     { "nogg", "franklin-lloyd" })
-Trainers({3945, 3942, 3953, 3955, 12585, 12590, 12589},
+Trainers({3945, 3950, 3961, 12584, 12585, 12590, 12589},
     { "springspindle-fizzlegear" },
     { "roxxik" })
-Trainers({12591, 12599, 12619, 19788},
+Trainers({12591, 12599, 12619, 12621, 19788},
     { "buzzek-bracketswing" },
     { "buzzek-bracketswing" })
 Trainers({2881, 3756, 3816},

@@ -133,7 +133,8 @@ function Routes:Back()
         if entry.index ~= index or entry.context ~= context then self:Reset(); self:UpdateBack(); return false end
         if not leveling:RequestRecipe(entry.id, index, context, false) then return false end
         table.remove(self.history)
-        local offset = math.max(0, math.min(entry.scroll, math.max(0, leveling.frame.body:GetHeight() - 350)))
+        local offset = math.max(0, math.min(entry.scroll,
+            math.max(0, leveling.frame.body:GetHeight() - (leveling.frame.viewportHeight or 350))))
         leveling.frame.scroll.suiteOffset = offset
         leveling.frame.scroll:SetVerticalScroll(offset)
     end
@@ -154,7 +155,7 @@ function Routes:MaterialClick(row, button)
     if Suite.Items:ModifiedClick(id, button) then return true end
     if button ~= "LeftButton" or InCombatLockdown() or not Int(id, 1, 2147483647) then return false end
     local leveling = Suite.ProfessionLeveling
-    local guide = Suite.ProfessionGuides[leveling.selected]
+    local guide = leveling:SelectedGuide()
     local definitions = self:Definitions(guide)
     local choices = {}
     for _, entry in pairs(definitions) do if self:Output(entry.recipe) == id then choices[#choices + 1] = entry end end
@@ -237,6 +238,7 @@ function Routes:Render(guide, rank, y)
         local location = entry.learned == false and leveling:RecipeLocation(entry.id, leveling:RecipeSource(entry.id))
         widget.action:SetShown(location ~= nil and location ~= false)
         if location then widget.action:ClearAllPoints(); widget.action:SetPoint("TOPLEFT", 0, -height); height = height + 29 end
+        height = leveling:TrainerChoices(widget, entry.learned == false and entry.id, entry.name, height)
         widget:ClearAllPoints(); widget:SetPoint("TOPLEFT", 0, -y); widget:SetHeight(height); widget:Show()
         if self.focusID == entry.id then self.focusOffset = y; self.focusID = nil end
         y = y + height + 12
@@ -246,6 +248,6 @@ end
 function Routes:AfterRender()
     if self.focusOffset == nil then return end
     local frame = Suite.ProfessionLeveling.frame
-    local offset = math.max(0, math.min(self.focusOffset, math.max(0, frame.body:GetHeight() - 350)))
+    local offset = math.max(0, math.min(self.focusOffset, math.max(0, frame.body:GetHeight() - (frame.viewportHeight or 350))))
     self.focusOffset = nil; frame.scroll.suiteOffset = offset; frame.scroll:SetVerticalScroll(offset)
 end

@@ -2,6 +2,9 @@ local Suite, equal = ...
 -- Test the optional test-build file in isolation, without changing real CVars.
 if not Suite.TestDiagnostics then return end -- Release preparation removes the temporary file.
 local oldCVar, oldCreate = C_CVar, CreateFrame
+local oldSecure, oldBank, oldContainer, oldTime = issecurevariable, BankFrame, C_Container, GetServerTime
+local oldTrace, oldStack = WoWForeverSuiteTestDiagnosticsDB, debugstack
+issecurevariable = nil -- Keep the logging tests independent of the optional trace.
 local value, writes, messages, frame = "0", 0, {}, nil
 local fake = { IsReadable = Suite.IsReadable, Print = function(message) messages[#messages + 1] = message end }
 local function Load()
@@ -46,4 +49,57 @@ equal(fake.TestDiagnostics:EnableTaintLogging(), false, "failed readback cannot 
 C_CVar = nil
 Load(); frame.callback()
 equal(messages[#messages], "Test build: taint logging could not be enabled. Run /console taintLog 2 manually.", "missing capabilities give a manual fallback")
+
+local panel = {}
+local tainted = false
+BankFrame, C_Container = { BankPanel = panel }, {}
+GetServerTime = function() return 200 end
+issecurevariable = function(owner, key)
+    if owner == panel and key == "bankType" and tainted then return false, "WoWForeverSuite" end
+    return true
+end
+WoWForeverSuiteTestDiagnosticsDB = nil
+Load()
+fake.TestDiagnostics:StartBankTrace()
+frame.callback(frame, "BANKFRAME_OPENED")
+frame.callback(frame, "BANKFRAME_CLOSED")
+equal(WoWForeverSuiteTestDiagnosticsDB, nil, "ordinary bank actions only keep the trace in memory")
+tainted = true
+frame.callback(frame, "BAG_OPEN")
+for _ = 1, 30 do
+    frame.callback(frame, "BAG_CLOSED")
+    frame.callback(frame, "BAG_OPEN")
+end
+frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "PurchaseBankTab()")
+equal(WoWForeverSuiteTestDiagnosticsDB, nil, "unrelated blocked actions leave the diagnostic untouched")
+frame.callback(frame, "ADDON_ACTION_BLOCKED", "AnotherAddon", "UseContainerItem()")
+equal(WoWForeverSuiteTestDiagnosticsDB, nil, "other addons' bag blocks do not replace the diagnostic")
+frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UseContainerItem()")
+local captured = WoWForeverSuiteTestDiagnosticsDB
+equal(#captured.events, 24, "only the latest event observations are kept")
+equal(captured.events[#captured.events].reason, "ADDON_ACTION_FORBIDDEN", "the trace ends at the blocked bag click")
+equal(captured.firstTaint.field, "bankType", "the first detected field is preserved beyond the recent history")
+equal(captured.firstTaint.previous.reason, "BANKFRAME_CLOSED", "the trace preserves the preceding clean observation")
+equal(captured.firstTaint.observed.reason, "BAG_OPEN", "the trace identifies when the change was first observed")
+equal(captured.firstTaint.observed.bankType, "tainted: WoWForeverSuite", "the first tainted field retains its attribution")
+frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UseContainerItem()")
+equal(WoWForeverSuiteTestDiagnosticsDB, captured, "later blocked clicks retain the first capture in the session")
+WoWForeverSuiteTestDiagnosticsDB = nil
+Load()
+fake.TestDiagnostics:StartBankTrace()
+debugstack = function() return "[C]: in function 'PurchaseBankTab'" end
+frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UNKNOWN()")
+equal(WoWForeverSuiteTestDiagnosticsDB, nil, "an unnamed block outside the bag click is ignored")
+debugstack = function() return { secret = true } end
+frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UNKNOWN()")
+equal(WoWForeverSuiteTestDiagnosticsDB, nil, "a restricted stack does not produce a capture")
+debugstack = function()
+    return "[C]: in function 'UseContainerItem'\n[C]: in function 'ContainerFrameItemButton_OnClick'\n"
+end
+frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UNKNOWN()")
+captured = WoWForeverSuiteTestDiagnosticsDB
+equal(captured and captured.action, "UNKNOWN()", "an unnamed native bag block still saves a trace")
+equal(captured and captured.stack, nil, "the diagnostic does not retain the raw stack")
+issecurevariable, BankFrame, C_Container, GetServerTime = oldSecure, oldBank, oldContainer, oldTime
+WoWForeverSuiteTestDiagnosticsDB, debugstack = oldTrace, oldStack
 C_CVar, CreateFrame = oldCVar, oldCreate

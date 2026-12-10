@@ -141,6 +141,92 @@ SetProfession("Tailoring"); leveling:Refresh(true)
 warning = Warning(8776)
 warning:OnClick("LeftButton")
 equal(pins[#pins].map, 1455, "click pins the selected Ironforge trainer")
+warning.trainerChoices.toggle:OnClick()
+local alternative
+for _, button in ipairs(warning.trainerChoices) do
+    if button.trainerLocation.map == 1453 then alternative = button; break end
+end
+equal(alternative.label.text:find("Stormwind City", 1, true) ~= nil, true, "trainer choices show destination zones")
+alternative:OnClick()
+equal(pins[#pins].map, 1453, "an explicit trainer choice overrides the nearby trainer")
+warning.trainerChoices.toggle:OnClick()
+local pinCount = #pins
+alternative:OnClick()
+equal(#pins, pinCount, "a hidden trainer choice cannot set another pin")
+
+local oldLevel = UnitLevel
+UnitLevel = function() return 20 end
+SetProfession("Leatherworking", 124, 150); leveling:Refresh(true)
+local rankHint, rankChoices = leveling.frame.rankHint, leveling.frame.rankChoices
+equal(rankHint.text:find("Expert Leatherworking", 1, true) ~= nil, true, "skill cap identifies the actual next rank")
+equal(rankHint.text:find("Skill too low", 1, true) ~= nil, true, "rank reminder recognizes the skill gate")
+equal(leveling.frame.trainingAlert:IsShown(), false, "fixed alert hides below the required skill")
+SetProfession("Leatherworking", 125, 150); leveling:Refresh()
+UnitLevel = function() return 19 end
+leveling:Render(false)
+equal(leveling.frame.trainingAlert:IsShown(), false, "fixed alert hides below the required character level")
+UnitLevel = function() return 20 end
+leveling:Render(false)
+local alert = leveling.frame.trainingAlert
+equal(alert:IsShown(), true, "fixed alert appears when the next rank is eligible")
+equal(alert.label.text:find("Expert Leatherworking", 1, true) ~= nil, true, "fixed alert names the rank")
+local stepsCollapsed = Suite.db.professionLevelingStepsCollapsed
+Suite.db.professionLevelingStepsCollapsed = true
+leveling:Render(true)
+alert:OnClick()
+local jumpStep = leveling.frame.stepRows[3]
+equal(jumpStep.expanded, true, "alert expands the training step and the parent section")
+equal(jumpStep.rankPanels[150].rankChoices[1]:IsShown(), true, "alert opens the trainer choice list")
+equal(leveling.frame.scroll.suiteOffset, jumpStep.stepOffset, "alert scrolls to the start of the training step")
+Suite.db.professionLevelingStepsCollapsed = stepsCollapsed
+equal(rankChoices[1].label.text, "Pin Telonis, Darnassus", "Alliance Expert trainer includes the zone")
+equal(rankChoices[2].label.text:find("Meeting the Magister", 1, true) ~= nil, true, "quest-gated alternative shows its prerequisite")
+rankChoices[2]:OnClick()
+equal(pins[#pins].map, 2652, "rank pin honors the selected destination")
+side = "Horde"
+pinCount = #pins
+rankChoices[1]:OnClick()
+equal(#pins, pinCount, "stale rank pin cannot send the player to an opposing faction")
+leveling:Refresh()
+equal(rankChoices[1].label.text, "Pin Una, Thunder Bluff", "Horde Expert trainer includes the zone")
+rankChoices[1]:OnClick()
+equal(pins[#pins].map, 1456, "Horde rank training pins Thunder Bluff")
+SetProfession("Leatherworking", 125, 225); leveling:Refresh()
+equal(rankHint.text:find("Artisan Leatherworking", 1, true) ~= nil, true, "training Expert advances the reminder using the new cap")
+equal(rankChoices[1]:IsShown(), false, "old destinations hide once the cap increases")
+SetProfession("Cooking", 150, 150); leveling:Refresh(true)
+equal(rankHint.text:find("Buy and use the Expert Cookbook", 1, true) ~= nil, true, "book-based ranks show the purchase action")
+equal(alert:IsShown(), false, "a rank book does not display the trainer eligibility alert")
+side, UnitLevel = "Alliance", oldLevel
+SetProfession("Alchemy", 140, 150); leveling:Refresh(true)
+leveling.rank, leveling.maximum = nil, nil
+leveling:Render(false)
+local expertStep = leveling.frame.stepRows[3]
+local expert = expertStep.rankPanels[150]
+equal(rankHint:IsShown(), false, "unknown skill hides the personalized reminder")
+equal(alert:IsShown(), false, "unknown skill hides the eligibility alert")
+equal(expert.rankHint.text:find("Expert Alchemy", 1, true) ~= nil, true, "Expert step shows rank training without live skill")
+expert.rankChoices.toggle:OnClick()
+equal(expert.rankChoices[1].label.text, "Pin Ainethil, Darnassus", "step shows the named rank trainer and zone")
+expert.rankChoices[1]:OnClick()
+equal(pins[#pins].map, 1457, "inline Expert Alchemy destination is pinnable")
+equal(expert.rankChoices[3].label.text:find("Shurome", 1, true) ~= nil, true, "Shurome is listed in the inline trainer menu")
+expert.rankChoices[3]:OnClick()
+equal(pins[#pins].map, 1448, "the inline Shurome choice pins Felwood")
+for _, cap in ipairs({75, 150, 225}) do
+    for _, side in ipairs({"Alliance", "Horde"}) do
+        local shurome
+        for _, point in ipairs(Suite.ProfessionRankTraining.Alchemy[cap].destinations[side]) do
+            if point.name:find("Shurome", 1, true) then shurome = point end
+        end
+        equal(shurome and shurome.map, 1448, side .. " can choose Shurome for Alchemy")
+        equal(shurome.x, 0.515, "Shurome Felwood pin uses the reviewed x coordinate")
+        equal(shurome.y, 0.820, "Shurome Felwood pin uses the reviewed y coordinate")
+        equal(shurome.note:find("dialogue", 1, true) ~= nil, true, "Shurome choice explains how to open the trainer")
+    end
+end
+SetProfession("Tailoring"); leveling:Refresh(true)
+
 playerMap, playerX, playerY = 1453, 0.535, 0.817
 equal(leveling.events.registered.ZONE_CHANGED_NEW_AREA, true, "zone changes refresh an open guide")
 leveling.events:OnEvent("ZONE_CHANGED_NEW_AREA"); Flush()

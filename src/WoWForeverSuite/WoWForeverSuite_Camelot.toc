@@ -5,11 +5,12 @@
 ## IconTexture: Interface\AddOns\WoWForeverSuite\Media\ForeverSuiteIcon.tga
 ## Version: 1.0.36
 ## Bindings: Bindings.xml
-## SavedVariables: WoWForeverSuiteDB
+## SavedVariables: WoWForeverSuiteDB, WoWForeverSuiteTestDiagnosticsDB
 ## SavedVariablesPerCharacter: WoWForeverSuiteCharDB
 ## Category: Quality of Life
 
 Core.lua
+TestDiagnostics.lua
 VersionCheck.lua
 Shortcuts.lua
 WindowPlacement.lua
@@ -79,6 +80,7 @@ Character.lua
 EquipmentSets.lua
 Inventory.lua
 CharacterDashboard.lua
+ProfessionCooldowns.lua
 BagMoney.lua
 InventorySearch.lua
 InventoryBrowser.lua

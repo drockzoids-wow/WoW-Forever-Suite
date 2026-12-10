@@ -41,6 +41,7 @@ Add("bankDepositReagents", "Deposit Reagents button", "BankDeposit", { "C_Contai
 Add("itemInventory", "Inventory stock tooltips", "Inventory", bags, "inventory")
 Add("inventorySearch", "Inventory search", "InventorySearch", bags, "inventorySearchEnable")
 Add("characterDashboard", "Character records", "CharacterDashboard", {}, "dashboardEnable dashboardCapture dashboardView")
+Add("altProfessionCooldowns", "Alt profession cooldown alerts", "ProfessionCooldowns", {}, "professionCooldownEnable professionCooldownCapture")
 Add("itemLevels", "Item levels on icons", "Items", { "C_Item.GetItemInfo" }, "itemScan")
 Add("itemTooltipLevels", "Item levels in tooltips", "Tooltips", tooltip, "tooltipInitialize")
 Add("characterItemLevel", "Character item level", "Character", { "C_Item.GetItemInfo", "GetInventoryItemLink" }, "characterItemLevel")
@@ -150,6 +151,9 @@ function Support:State(entry, combat)
     local missing = {}
     for _, path in ipairs(entry.requires) do if not Present(path) then missing[#missing + 1] = path end end
     if #missing > 0 then return "Unavailable", "Missing or unreadable function: " .. table.concat(missing, ", ") end
+    if entry.key == "questTrackerRemember" then
+        return "Paused", "Automatic restoration is paused. Manual collapse choices are still saved."
+    end
     if entry.key == "damageMeters" then
         if not Read(Path(_G, "Enum.DamageMeterType"), "table") or not Read(Path(_G, "Enum.DamageMeterSessionType"), "table")
             or not Read(Path(_G, "Enum.DamageMeterSessionType.Current"), "number") or not Read(Path(_G, "Enum.DamageMeterSessionType.Overall"), "number") then

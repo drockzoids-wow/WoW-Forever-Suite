@@ -13,6 +13,7 @@ test('release guard requires removal of temporary logging and TOC references', (
     for (const [name, contents] of [
       ['TestDiagnostics.lua', '-- disabled test file still must be removed'],
       ['WoWForeverSuite.toc', 'Core.lua\nTestDiagnostics.lua\n'],
+      ['WoWForeverSuite.toc', '## SavedVariables: WoWForeverSuiteDB, WoWForeverSuiteTestDiagnosticsDB\n'],
       ['Other.lua', 'C_CVar.SetCVar("taintLog", "2")'],
       ['Other.xml', '<Script>SetCVar("TAINTLOG", "2")</Script>'],
     ]) {

@@ -1,5 +1,50 @@
 # Forever Suite in game testing
 
+## Profession routes and shopping plans — December 9, 2026
+
+1. In Engineering, open Leveling and confirm the default finish is Thorium Tubes. From Route choose Thorium Shells. Confirm the guide and Track remaining preview switch to the shell recipe and show 66 fewer Thorium Bars before skill 260. At 285, check that the shell plan requests 15 Dense Blasting Powder. Switch back and verify the tube recipe returns.
+2. Save a shell plan, switch the guide back to tubes, and check that the saved plan still lists the shell materials. Save a replacement from the tube route and verify the Shopping List and Supply Checklist both update. Reload and check that the chosen guide route and saved plan survive independently. Load an older plan and verify it still uses vendor tubes. Repeat with Track section.
+3. In Leatherworking, choose Blue Suede Shoes and a second option for 265–300. Check dye quantities, original fallback choices, and the Tribal or Sewing Machine requirements. Check the Route menu at a small UI scale and near a screen edge. Open a profession without choices and verify there is no Route button.
+4. Open Expert and Artisan Alchemy choices on both factions and pin Master Mycologist Shurome in Felwood. Speak to him through dialogue to verify the trainer screen. At skill 240 and 260, verify the guide selects Greater Agility when learned and no craft starts automatically.
+
+Native smoke tests are pending. Record the running build, Interface version, menu layout and waypoint results.
+
+## Profession guide order and rank training — December 9, 2026
+
+1. Open Blacksmithing at 173 with completed steps visible. Verify **Materials first** shows the shopping list and chronological ranges. Toggle **Current first** and verify the active range, Green Iron Bracers, and its remaining material counts appear before the other ranges and shopping list. Cross 175 and verify the next range takes its place. Toggle back, close and reopen the guide, and reload with Current first selected. Check both views at small UI scale and with long translated names.
+2. Inspect a missing trainer recipe in a step and Route recipes. Use the quick pin, then choose an alternate trainer. Confirm the map and Suite arrow target the chosen trainer. Check faction, a map that refuses pins, a collapsed parent, and combat. Confirm that vendor and manual recipe sources still use their own locations.
+3. In either layout, open Leatherworking below and at 125/150 and below and at level 20. **Training Available** should appear only when eligible. Collapse Leveling steps, click the alert, and confirm it expands the right step, opens trainer choices and scrolls there. Choose Telonis or Una by faction, and check Jarael's quest prerequisite. Train Expert and confirm the next rank changes to Artisan.
+4. Browse ranks without readable live skill. Expanded steps should list prerequisites and allow valid source pins. Check gathering trainers, Expert Cooking, First Aid and Fishing books, their Artisan quests, and the Artisan Enchanting pin for the Uldaman entrance. Record the client build, trainer access, map behavior, visual fit and any taint.
+
+Offline checks passed for 99 Lua 5.1 files, 57,900 behavior assertions and matching TOCs. The rank data audit found 36 rank steps with matching guide ranges and 181 faction-specific destination entries with valid map IDs and normalized coordinates. In-game layout, pins and actual trainer access remain pending.
+
+## Alt profession cooldown notifications and specializations — December 9, 2026
+
+Offline validation passed for 99 Lua 5.1 files, 57,467 behavior assertions and matching TOCs. The focused cases cover account records, the earliest expiry, same-time messages, disabled and restricted inputs, rearming, duplicate suppression across saved-data reloads and specialty lookup. Live warning timing, sound, layout and taint remain pending.
+
+1. Restart WoW to load the new TOC file. On Characters, turn on **Alt profession cooldown alerts**. Open your own Alchemy or Tailoring book on an alt with an active cooldown, then switch characters. Use an existing timer near its end or an independent metal transmute for a shorter test. Confirm one gold warning near the top of the screen, one raid-warning sound and one identical line in your local chat. Check both a transmute and Mooncloth. Check two simultaneous expirations, log in after an offline expiry and reload after an alert to confirm it does not repeat.
+2. Try two learned shared transmutes, a metal conversion and any recipe with a charge available. Compare the timing with the recipe tooltip. Check crafting with the book open and closing it after crafting, opening a linked or guild book, toggling the setting off ahead of a deadline and entering combat before an alt's deadline. Record actual running build, any Lua or taint errors and the banner's fit at your UI scale.
+3. With **Record character dashboard** enabled, log into a specialized Blacksmith, Engineer or Leatherworker. Switch alts and verify the saved specialty below the profession name and in the character tooltip. Search for the specialty. Try a Master Weaponsmith branch, a character with no learned specialty, a previously saved character and dashboard recording turned off. Profession ranks should stay aligned and readable even with long translated names.
+4. With **Record character dashboard** enabled and alerts off, open Alchemy and Tailoring on characters with a ready recipe, an active cooldown and a recipe they haven't learned. Return to Characters and compare the Ready, time left and Not recorded labels with the observations. Check a shared transmute cooling down while Iron to Gold is ready, and verify the two states separately in the row tooltip. Keep the roster open through a minute change and an expiry. Switch to Inventory, close and reopen settings, and check full pages, search and longer names at your UI scale. Check that no warning plays for an initially ready recipe.
+
+Roster follow-up passed 57,484 offline behavior assertions and matching TOCs. The new cases cover initially ready recipes, shared transmute priority, live countdown labels, hidden-roster timer cancellation and recording with warnings disabled. In-game layout and countdowns remain to be checked.
+
+## Bag right-click taint recurrence — December 4, 2026
+
+The flushed level-2 log records the blocked native bag action at 8:07:03 p.m. Central on the development installation. The executable reports build 71309, and the matching Blizzard UI source confirms that the blocked click receives the bank panel type. A snapshot was recorded at 8:02:25 p.m. Shift+B was used several times, and the last Esc likely closed the map or bags. The trace establishes the point of failure. The first operation that tainted the bank state remains unknown.
+
+After a fresh reload, the player ran `/run print("Bank type",issecurevariable(BankPanel,"bankType"))` at a live banker. It returned `true nil` while the bank was open and after closing with Shift+B. Closing with Esc produced the same result.
+
+Restart WoW once to load the development TOC declaration, then play normally. When a bag click fails again, exit normally before reloading as before. Read the bounded `WoWForeverSuiteTestDiagnosticsDB` capture alongside `Logs/taint.log`. Compare the failure sample and the preceding events with any first tainted observation. The trace reports when it first saw a field change. A native test of capture and logout persistence remains pending.
+
+The development build passed Lua 5.1 syntax, TOC, release guard and 57,402 behavior checks. A focused test covers event filtering, retained taint observations and capture on the first matching failure.
+
+## Bag right-click after walking away from the bank
+
+On December 5 the player walked out of banker range and then encountered the bag right-click failure. BugGrabber captured a Suite-attributed blocked action at 7:37:06 p.m. Central. The event reported `UNKNOWN()`, while the stack identified `UseContainerItem` from Blizzard's container item button handler. The game was running the installed 1.0.35 copy. It produced no new level-2 log or development trace. This shows the failure can occur without the player pressing Escape or Shift+B to close the live bank. It does not establish when the taint began.
+
+The development trace now recognizes an unnamed block when those two native calls appear on the stack. Test from the development junction after a full client restart. Walk out of range as usual and exit normally if the right-click fails. The trace captures the matching event automatically without saving the raw stack or requiring a chat command.
+
 ## Combat Missing Buffs tooltip and macro shortcuts — December 4, 2026
 
 1. Reload the development build and enter combat with Inner Fire missing and its macro on a visible, bound action-bar button. The icon should show the same key as the bar. Try an ordinary `/cast Inner Fire` and a self or mouseover target condition. Page away from the macro or change its binding and verify the icon updates. A macro with two different cast choices does not produce a spell shortcut.
@@ -10,6 +55,20 @@ The user confirmed the revised tooltip in game. The Ctrl+R Inner Fire action ret
 The user confirmed `CR` first appeared after leaving combat and stayed visible on subsequent pulls. The lone Inner Fire icon was horizontally offset. The player confirmed the separate centering fix in game. The exact running build and combat transitions in the centering retest were unreported. For broader coverage, let another buff expire during the fight and check that it appears in the prepared layout. After combat, the ordinary scan should center the new set of reminders. Lua 5.1, TOC and 57,387 behavior checks passed.
 
 The player reproduced the offset when Inner Fire expired during combat and confirmed after the fix that Inner Fire stayed centered when it expired in combat. The running build was unreported. To check multiple reserve rows, start with two buffs active and let them expire in the same fight. Confirm that both icons remain centered on separate rows and that hovering and the missing icon's shortcut still work. Lua 5.1, TOC and 57,392 behavior checks passed, including an expiry warning shown on a centered reserve row.
+
+## Objective tracker collapse taint — December 4, 2026
+
+The live isolation test returned `false WoWForeverSuite` with **Remember tracker collapse** enabled and `true none` after disabling only that setting and reloading. The tracker skin stayed enabled in both runs. The running build was not recorded.
+
+On the updated development build, enable both options, minimize All Objectives and `/reload` out of combat. WoW chooses the tracker state after reload. Check the field in chat and expect `Tracker collapse secure true none`:
+
+```lua
+/run local ok,source=issecurevariable(ObjectiveTrackerFrame,"isCollapsed"); print("Tracker collapse secure",ok,source or "none")
+```
+
+Use the All Objectives button to minimize and expand the tracker during combat. Record the running build, the field result and whether the native clicks worked. If the error returns, capture the stack and flush the development taint log at a safe stopping point. The field probe covers only the collapse state.
+
+The development build passed the Lua 5.1 syntax and TOC checks and 56,937 behavior checks. The tracker regression test rejects any addon call to the native collapse setter or layout and covers reloads, combat clicks and preserved choices. Live confirmation of the updated build is pending.
 
 ## Talent and profession data refresh — December 4, 2026
 
@@ -43,7 +102,7 @@ Hover the coins in your bags and at a live personal bank. Check that the current
 
 The user reported that the tracker looked right after `/reload`. The installed executable is 1.60.1.71139. The running build and Interface were unreported. Edit Mode, timer transitions and longer play remain to be checked.
 
-On the development build with the Suite tracker skin and **Remember tracker collapse** enabled, minimize All Objectives and enter Edit Mode. Check that Suite leaves the tracker in the state WoW chooses for editing. Move it, save the layout and close Edit Mode. Confirm it returns to the previous minimized state. Expand it, reload and check the position again. Track and untrack objectives and compare the border with the header when a timed objective appears or disappears. The top border should stay aligned with the header and the lower border should follow the list. Record any remaining shift of the heading separately from the panel edges.
+On the development build with the Suite tracker skin enabled, minimize All Objectives and enter Edit Mode. Check that Suite leaves the tracker in the state WoW chooses for editing. Move it, save the layout and close Edit Mode. Expand it, reload and check the position again. Track and untrack objectives and compare the border with the header when a timed objective appears or disappears. The top border should stay aligned with the header and the lower border should follow the list. Record any remaining shift of the heading separately from the panel edges.
 
 ## Restock and character roster polish — November 28, 2026
 
@@ -1418,6 +1477,10 @@ Offline: `node scripts/check-addon.cjs` passes with 79 Lua 5.1 files, matching T
 4. Disable after using aliases, then re-enable: owned aliases release/re-register, existing native/other-addon aliases remain. Reload/relog to check the saved preference. Enter combat and try namespaced shortcuts, especially kb/edit/rl: they must explain retrying after combat and must not open/reload automatically on leaving combat. Check unavailable native panels, native menu behavior, Lua errors, blocked actions and taint. Record actual results before marking verified.
 
 ## Automatic enchant replacement — November 6, 2026
+
+December 8 regression. With the updated build and the setting enabled, reopen Enchanting and use **Enchant Bracer - Minor Deflect** on expendable bracers that already have Defense +3. Check that the cast completes, exactly one craft's reagents are consumed, and no Yes/No prompt remains. Turn the setting off and repeat to check that the prompt stays available. Record the running build and any Lua or taint errors. The offline regression drives the profession popup through the native show hook and checks dispatch to its own API, dismissal and the off state.
+
+The player confirmed the reported profession-window issue was fixed in game. The follow-up did not supply a client-reported build, reagent count, off-state, trade or taint results.
 
 Offline: 78 Lua 5.1 files, identical TOCs and 29,916 substitute assertions pass. Added cases cover default-off hook behavior, independent enabling, combat deferral, disable, unreadable inputs, non-enchanters, unrelated/missing/protected dialogs, missing/failing APIs, reentrancy and distinct own-item/trade requests. Native behavior is pending; record actual build/Interface (last supplied 70790 / 16001).
 

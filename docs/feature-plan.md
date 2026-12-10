@@ -1,5 +1,19 @@
 # Forever Suite feature plan
 
+## Profession guide route choices
+
+Offer alternate crafting recipes and matching material totals from a compact Route menu. Keep existing routes available for characters missing rare patterns. Save guide choices per character and keep each shopping plan on its chosen route until the player replaces it. Include Master Mycologist Shurome in the Alchemy trainer choices for both factions.
+
+## Profession guide order and rank training
+
+Keep Required materials and Route recipes ahead of chronological leveling steps by default. Add a saved **Materials first / Current first** switch in the guide header. Current first moves the active range ahead of the other ranges and puts its next remaining recipe and materials first. Both views include rank requirements inside the relevant steps, trainer choices with map pins, rank books and quests, and a fixed Training Available button for ranks the character can train. [Pull request #1 by malkamius](https://github.com/drockzoids-wow/WoW-Forever-Suite/pull/1)
+
+## Alt profession cooldown notifications and specializations
+
+Add an independent, default-off **Alt profession cooldown alerts** setting on Characters. Record active cooldowns from a character's own Alchemy or Tailoring book, and show one on-screen warning with a raid-warning sound and one local chat line when a recorded cooldown finishes while playing another character. Catch pending expirations at the next login. Group shared transmutes into one notice and keep Iron to Gold, Mithril to Truesilver and Mooncloth separate. Characters shows learned Blacksmithing, Engineering and Leatherworking specializations below profession names and includes them in search.
+
+Show Transmute and Mooncloth on each roster row. Show Ready for an observed available recipe or a completed recorded cooldown, time left for an active cooldown, and Not recorded when the Suite has no readable observation. Prefer the shared Transmute timer and fall back to the first recorded metal transmute to become available. The row tooltip shows each recorded transmute separately. Dashboard recording also captures ready recipes when alerts are off.
+
 ## Combat Missing Buffs tooltips and macro shortcuts
 
 Keep the tooltip close to the icon and on screen. Use up to four columns for the affected names in larger groups. Blizzard's combat masks still decide which prepared names are visible. Match an action-bar macro's keybind when its cast commands identify a single spell. Generic spell macros use the spell's cooldown source.
@@ -18,7 +32,7 @@ Remember a comparison separately for each character's Primary and Secondary tale
 
 ## Objective tracker placement
 
-Align the Suite border and fill with the All Objectives header and the visible content. Leave native placement in Edit Mode and pause automatic collapse restoration while editing.
+Align the Suite border and fill with the All Objectives header and the visible content. Leave placement to native Edit Mode. Pause automatic collapse restoration after the December 4 taint isolation test. Keep per-character choices and record the result of the native All Objectives button while the option is enabled.
 
 ## Restock and character roster polish
 
@@ -801,6 +815,8 @@ Correct FS Bandage to plain `/use item:ID` instead of forcing `[@player]`. Both 
 Implemented default-off Tools → Chat Shortcuts with `/kb`, `/edit`, `/binds`, `/macros`, `/cal`, `/settings`, `/addons` and `/rl` for Blizzard's binding/layout/settings and common UI tools. `/wfs shortcuts` opens the switch and reference; `/wfs commands` prints help. Preserve existing alias owners, offer namespaced fallbacks and release owned aliases on disable. `/wfs macros` still opens the Suite builder; `/wfs mac` opens Blizzard macros. Commands require out-of-combat use and never replay later. Native save/cancel controls retain ownership of binding/layout changes. Offline: 79 Lua 5.1 files, identical TOCs and 30,126 assertions pass. Live behavior, visuals and taint remain pending.
 
 ## Optional automatic enchant replacement — November 6, 2026
+
+December 8 update. Include the Enchanting window's separate profession replacement prompt, even when the existing and selected enchants are identical. The existing setting covers profession, regular item and trade replacement outside combat. Keep native confirmation available when the matching API is unavailable.
 
 Add **Bags & Gear → Professions → Automatically replace existing enchants**, off by default. On an enchanter, accept only the normal own-item and trade enchant replacement prompts outside combat, after the player chooses an enchant and item. Old enchants are lost, as disclosed in help. Keep modifier Disenchant independent, other confirmations manual, and missing/failed capabilities on native confirmation. Search includes override/overwrite/replace/confirmation. Rename the Disenchant navigation entry to Professions. Pinned 70532 dialog source supports the API mapping; live 70790 compatibility, protection/taint and visuals remain pending. Offline Lua 5.1, TOCs and 29,916 substitute assertions pass; no deployment or release changes.
 

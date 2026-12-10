@@ -1767,6 +1767,7 @@ assert(loadfile("tests/missing_buffs_spec.lua"))(Suite, equal, Frame, function(v
 assert(loadfile("tests/combat_buffs_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/inventorysearch_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/dashboard_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
+assert(loadfile("tests/profession_cooldowns_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/bag_money_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/inventory_browser_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/scrollbars_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)

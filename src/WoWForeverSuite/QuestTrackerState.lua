@@ -1,5 +1,5 @@
 local _, Suite = ...
-local State = { watched = {}, buttons = {} }
+local State = { buttons = {} }
 Suite.QuestTrackerState = State
 table.insert(Suite.modules, State)
 
@@ -29,106 +29,46 @@ local function Editing()
     return Boolean(active) and active
 end
 
-function State:Cancel()
-    self.work = nil
-    if self.timer then self.timer:Cancel(); self.timer = nil end
-end
-
-function State:Watch(tracker)
-    if not Usable(tracker) or type(tracker.SetCollapsed) ~= "function"
-        or type(hooksecurefunc) ~= "function" then return false end
-    if not self.watched[tracker] then
-        self.watched[tracker] = true
-        local function Changed()
-            if self.writing or not Enabled() or tracker ~= ObjectiveTrackerFrame then return end
-            local db, current = Character(), Collapsed(tracker)
-            if db and Boolean(db.questTrackerCollapsed) and Boolean(current)
-                and current ~= db.questTrackerCollapsed then self:Queue() end
-        end
-        hooksecurefunc(tracker, "SetCollapsed", Changed)
-        if type(tracker.Update) == "function" then hooksecurefunc(tracker, "Update", Changed) end
-        if type(tracker.HookScript) == "function" then tracker:HookScript("OnShow", function() self:Queue() end) end
-    end
-    local header = tracker.Header
-    local button = Usable(header) and header.MinimizeButton
-    if Usable(button) and type(button.HookScript) == "function" and not self.buttons[button] then
-        self.buttons[button] = true
-        -- Observe the native click result; automatic expansions never replace the player's choice.
-        button:HookScript("OnClick", function()
-            if not Enabled() or tracker ~= ObjectiveTrackerFrame then return end
-            local db, current = Character(), Collapsed(tracker)
-            if db and Boolean(current) then
-                db.questTrackerCollapsed = current
-                self:Cancel()
-            end
-        end)
-    end
-    return true
-end
-
 function State:Refresh()
-    self:Cancel()
-    -- Blizzard temporarily expands the tracker so it can be moved in Edit Mode.
-    if not Enabled() or Editing() then return end
+    if not Enabled() then return end
     if InCombatLockdown() then
         Suite.AfterCombat("questTrackerState", function() self:Refresh() end)
         return
     end
     local tracker, db = ObjectiveTrackerFrame, Character()
-    if not db or not self:Watch(tracker) then return end
-    local current = Collapsed(tracker)
-    if not Boolean(current) then return end
-    if not Boolean(db.questTrackerCollapsed) then
-        db.questTrackerCollapsed = current
-    elseif current ~= db.questTrackerCollapsed then
-        self.writing = true
-        tracker:SetCollapsed(db.questTrackerCollapsed)
-        self.writing = nil
+    if not db or not Usable(tracker) then return end
+    local header = tracker.Header
+    local button = Usable(header) and header.MinimizeButton
+    if Usable(button) and type(button.HookScript) == "function" and not self.buttons[button] then
+        -- Calling the native collapse setter can taint the layout for later combat updates.
+        -- Only record the result of Blizzard's own click handler.
+        button:HookScript("OnClick", function()
+            if not Enabled() or tracker ~= ObjectiveTrackerFrame or Editing() then return end
+            local character, current = Character(), Collapsed(tracker)
+            if character and Boolean(current) then
+                character.questTrackerCollapsed = current
+            end
+        end)
+        self.buttons[button] = true
     end
-end
-
-function State:Queue()
-    if not Enabled() or self.writing or Editing() then return end
-    if InCombatLockdown() then
-        self:Cancel()
-        Suite.AfterCombat("questTrackerState", function() self:Refresh() end)
-        return
+    if not Boolean(db.questTrackerCollapsed) and not Editing() then
+        local current = Collapsed(tracker)
+        if Boolean(current) then db.questTrackerCollapsed = current end
     end
-    if self.timer then return end
-    if not C_Timer or type(C_Timer.NewTimer) ~= "function" then self:Refresh(); return end
-    local work = {}; self.work = work
-    self.timer = C_Timer.NewTimer(0, function()
-        if self.work ~= work then return end
-        self.timer, self.work = nil, nil
-        self:Refresh()
-    end)
 end
 
 function State:Apply()
-    self:Cancel()
     Suite.pending.questTrackerState = nil
     if self.events then self.events:UnregisterAllEvents() end
-    if not Enabled() then
-        if self.editModeRegistered then
-            EventRegistry:UnregisterCallback("EditMode.Exit", self)
-            self.editModeRegistered = nil
-        end
-        return
-    end
+    if not Enabled() then return end
     Suite.AfterCombat("questTrackerState", function()
         if not Enabled() then return end
         if not self.events then
             self.events = CreateFrame("Frame")
-            self.events:SetScript("OnEvent", function() self:Queue() end)
+            self.events:SetScript("OnEvent", function() self:Refresh() end)
         end
-        if not self.editModeRegistered and EventRegistry and type(EventRegistry.RegisterCallback) == "function"
-            and type(EventRegistry.UnregisterCallback) == "function" then
-            EventRegistry:RegisterCallback("EditMode.Exit", self.Queue, self)
-            self.editModeRegistered = true
-        end
-        for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
-            self.events:RegisterEvent(event)
-        end
+        self.events:RegisterEvent("ADDON_LOADED")
+        self.events:RegisterEvent("PLAYER_ENTERING_WORLD")
         self:Refresh()
     end)
 end

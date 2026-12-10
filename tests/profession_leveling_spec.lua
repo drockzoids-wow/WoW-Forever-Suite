@@ -154,8 +154,20 @@ leveling.frame.guideDropdown:OnClick(); leveling.frame.guideDropdown:OnClick()
 equal(leveling.guideMenu:IsShown(), false, "selector toggles guide list closed")
 leveling:Refresh()
 equal(leveling.frame.scroll:GetWidth(), 410, "readable content uses wider panel")
-equal(leveling.frame.text.point[3] < -500, true, "full shopping list precedes leveling prose")
-equal(leveling.frame.materialsHeader.label.text, "−  Required materials", "distinct materials heading appears first")
+equal(Suite.db.professionLevelingCurrentFirst, false, "existing profiles default to materials first")
+equal(leveling.frame.materialsHeader.point[3] > leveling.frame.stepsHeader.point[3], true, "default layout puts the shopping list first")
+equal(leveling.frame.stepRows[1].point[3] > leveling.frame.stepRows[4].point[3], true, "default layout keeps chronological ranges")
+equal(leveling.frame.order.label.text, "Materials first", "compact toggle names the default layout")
+leveling.frame.order:OnClick()
+equal(Suite.db.professionLevelingCurrentFirst, true, "layout toggle saves the current-first choice")
+equal(Suite.Profiles:Settings(Suite.db).professionLevelingCurrentFirst, true, "the choice is included in the settings profile")
+equal(leveling.frame.order.label.text, "Current first", "compact toggle names the active layout")
+equal(leveling.frame.stepsHeader.point[3] > leveling.frame.materialsHeader.point[3], true, "leveling steps precede the full shopping list")
+equal(leveling.frame.stepRows[4].point[3] > leveling.frame.stepRows[1].point[3], true, "current range precedes earlier ranges")
+equal(leveling.frame.stepRows[4].recipeButtons[1].label.text:find("Next recipe", 1, true) ~= nil, true, "current range identifies the next craft")
+leveling.frame.order:OnClick()
+equal(leveling.frame.materialsHeader.point[3] > leveling.frame.stepsHeader.point[3], true, "toggle returns to materials first")
+equal(leveling.frame.materialsHeader.label.text, "−  Required materials", "full shopping list still has its own heading")
 equal(leveling.frame.materialRows[1].materialID, 2835, "first shopping item uses Rough Stone item ID")
 local oldLinkClick, linkedMaterial = Suite.Items.ModifiedClick
 Suite.Items.ModifiedClick = function(_, id) linkedMaterial=id; return true end
@@ -734,7 +746,63 @@ equal(ProjectedCount(Guide("Cooking"), 100, "Raw Bristle Whisker Catfish"), 53, 
 equal(ProjectedCount(Guide("Cooking"), 150, "Tangy Clam Meat"), 28, "Cooking shopping follows the Goblin Deviled Clams step")
 equal(ProjectedCount(Guide("Cooking"), 150, "Raptor Egg"), 0, "the previous omelet route is absent from shopping")
 equal(ProjectedCount(Guide("Tailoring"), 120, "Blue Dye"), 10, "the Azure Silk Hood step contributes its vendor dye")
-equal(ProjectedCount(Guide("Engineering"), 280, "Thorium Bar"), 114, "the final Engineering estimate includes widgets and tubes")
+equal(ProjectedCount(Guide("Alchemy"), 235, "Goldthorn"), 19, "both new Greater Agility stretches contribute Goldthorn")
+equal(ProjectedCount(Guide("Alchemy"), 235, "Blindweed"), 5, "only the shorter Greater Intellect stretch needs Blindweed")
+local engineering = Guide("Engineering")
+local shells = Suite.ProfessionRouteGuide(engineering, { finish = "shells" })
+equal(ProjectedCount(engineering, 225, "Thorium Bar"), 177, "vendor tube fallback keeps the full Thorium budget")
+equal(ProjectedCount(shells, 225, "Thorium Bar"), 111, "the shell branch saves 66 Thorium Bars")
+equal(ProjectedCount(shells, 225, "Dense Blasting Powder"), 0, "planned powder supplies the later shells")
+equal(ProjectedCount(shells, 285, "Dense Blasting Powder"), 15, "shells count powder in stock after production is complete")
+equal(ProjectedCount(engineering, 1, "Silver Contact"), 0, "Silver Contact crafts yield enough for both bomb stretches")
+equal(ProjectedCount(engineering, 1, "Gold Power Core"), 0, "Gold Power Core crafts cover both Gyrochronatom steps")
+equal(ProjectedCount(engineering, 1, "Gold Bar"), 3, "engineering buys raw gold for the core step")
+local blacksmithing = Guide("Blacksmithing")
+equal(ProjectedCount(Suite.ProfessionRouteGuide(blacksmithing, { finish = "thorium" }), 270, "Red Power Crystal"), 108, "Thorium Leggings include crystals")
+equal(ProjectedCount(Suite.ProfessionRouteGuide(blacksmithing, { finish = "radiant" }), 270, "Heart of Fire"), 128, "both Radiant pieces include Hearts of Fire")
+local leatherworking = Guide("Leatherworking")
+local suede = Suite.ProfessionRouteGuide(leatherworking, { rugged = "shoes", finish = "chimeric" })
+equal(ProjectedCount(suede, 235, "Blue Dye"), 36, "Blue Suede Shoes use blue dye")
+equal(ProjectedCount(suede, 235, "Black Dye"), 0, "the older gauntlet recipe is replaced in the selected range")
+equal(ProjectedCount(suede, 235, "Chimera Leather"), 490, "independent leatherworking choices can be combined")
+for _, option in ipairs(leatherworking.routes[2].options) do
+    local route = Suite.ProfessionRouteGuide(leatherworking, { finish = option.key })
+    local targets, missing = Suite.ShoppingList:Targets({ Leatherworking = { rank = 265, route = { finish = option.key } } })
+    equal(#targets > 0 and not missing, true, option.label .. " has item IDs for every shopping ingredient")
+    equal(route.routeLabel, option.label, option.label .. " resolves to its matching route")
+end
+equal(ProjectedCount(Suite.ProfessionRouteGuide(Guide("Tailoring"), { silk = "cloak" }), 150, "Blue Dye"), 52, "Azure Silk Cloak uses vendor blue dye")
+
+local shop = Suite.ShoppingList
+local previousEngineering = leveling.skills and leveling.skills.Engineering
+if leveling.skills then leveling.skills.Engineering = nil end
+local selectedPlan = shop:Normalize({ Engineering = { rank = 225, route = { finish = "shells", removed = "old" } } })
+equal(selectedPlan.Engineering.route.finish, "shells", "shopping plans restore a recognized choice")
+equal(selectedPlan.Engineering.route.removed, nil, "shopping plans reject unknown ranges")
+local function TrackedThorium(plans)
+    for _, row in ipairs(shop:Targets(plans)) do if row.id == 12359 then return row.wanted end end
+end
+equal(TrackedThorium(selectedPlan), 111, "saved plans use their own route")
+equal(TrackedThorium(shop:Normalize({ Engineering = { rank = 225, route = { finish = "removed" } } })), 177, "invalid saved route falls back")
+equal(TrackedThorium(shop:Normalize({ Engineering = { rank = 225 } })), 177, "older plans retain the vendor route")
+if leveling.skills then leveling.skills.Engineering = previousEngineering end
+
+local previousRoutes, previousSelected = leveling.routes, leveling.selected
+local routeSettings = leveling:InitializeRoutes({ Leatherworking = { rugged = "shoes" } })
+leveling:Select(4)
+equal(leveling.frame.route:IsShown(), true, "the guide offers a route menu for Engineering")
+leveling.frame.route:OnClick()
+equal(Suite.Menus.rows[2].selected, true, "the alternate route menu starts on the fallback")
+Suite.Menus.rows[3]:OnClick()
+equal(routeSettings.Engineering.finish, "shells", "choosing shells saves the character's Engineering route")
+equal(leveling:SelectedGuide().routeLabel, "Thorium Shells", "the guide uses the saved option immediately")
+leveling.frame.route:OnClick()
+equal(Suite.Menus.rows[3].selected, true, "the menu remembers the chosen recipe")
+Suite.Menus.rows[2]:OnClick()
+equal(routeSettings.Engineering, nil, "choosing the fallback clears the alternate")
+equal(routeSettings.Leatherworking.rugged, "shoes", "changing Engineering leaves Leatherworking alone")
+leveling.routes = previousRoutes
+leveling:Select(previousSelected)
 equal(ProjectedCount(Guide("Mining"), 1, "Copper Ore"), 140, "Mining tracks raw copper for the full smelting route")
 equal(ProjectedCount(Guide("Mining"), 1, "Tin Ore"), 70, "Mining tracks the tin consumed by bronze")
 equal(ProjectedCount(Guide("Mining"), 1, "Copper Bar"), 0, "planned copper smelting supplies the bronze step")
@@ -982,7 +1050,17 @@ for guideIndex, guide in ipairs(guides) do
     end
 end
 equal(professionCount, 9, "all nine recipe guides exercised for both factions")
-for id in pairs(Suite.ProfessionRecipeSources) do equal(seenRecipes[id], true, "acquisition catalog has no orphan recipe IDs") end
+for _, guide in ipairs(guides) do
+    for _, branch in ipairs(guide.routes or {}) do
+        for _, option in ipairs(branch.options) do
+            for _, recipe in ipairs(option.recipes) do
+                equal(type(Suite.ProfessionRecipeSources[recipe.recipeID]), "table", option.label .. " has recipe acquisition details")
+                seenRecipes[recipe.recipeID] = true
+            end
+        end
+    end
+end
+for id in pairs(Suite.ProfessionRecipeSources) do equal(seenRecipes[id], true, "acquisition catalog has no orphan recipe ID " .. id) end
 -- Acquisition fixtures check meaningful source choices, not only table shape.
 faction = "Alliance"
 equal(leveling:RecipeLocation(3171, "").name, "Lilyssia Nightbreeze, Stormwind City", "Alchemy uses its own journeyman trainer")
@@ -1004,8 +1082,8 @@ equal(leveling:RecipeLocation(9000000, "|Hworldmap:1455:5250:4150|h[A]|h |Hworld
 equal(leveling:RecipeLocation(9000000, "|Hworldmap:1455:99999:4150|h[Invalid]|h"), nil, "malformed source coordinates are rejected")
 faction = "Horde"
 equal(leveling:RecipeLocation(9920, "|Hworldmap:1455:5250:4150|h[A]|h |Hworldmap:1454:8200:2300|h[H]|h").map, 1454, "catalog picks current faction when native source lists multiple factions")
-assert(loadfile("tests/profession_trainer_spec.lua"))(Suite, equal, function(name)
-    info = { professionName = name, professionID = 197, skillLevel = 30, maxSkillLevel = 75 }
+assert(loadfile("tests/profession_trainer_spec.lua"))(Suite, equal, function(name, rank, maximum)
+    info = { professionName = name, professionID = 197, skillLevel = rank or 30, maxSkillLevel = maximum or 75 }
     allLearned = false
 end, Flush)
 C_TradeSkillUI.OpenRecipe, C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.IsRecipeInSkillLine = nil, nil, nil

@@ -44,6 +44,9 @@ function Shopping:Normalize(saved)
                         end
                     end
                 end
+                if plans[guide.name] then
+                    plans[guide.name].route = Suite.NormalizeProfessionRoute(guide, plan.route)
+                end
             end
         end
     end
@@ -64,7 +67,8 @@ function Shopping:Targets(plans)
     for _, guide in ipairs(Suite.ProfessionGuides) do
         local plan = plans[guide.name]
         if plan then
-            local done, _, groups = Suite.ProfessionLeveling:MaterialPlan(guide, self:Rank(guide.name, plan))
+            local route = Suite.ProfessionRouteGuide(guide, plan.route)
+            local done, _, groups = Suite.ProfessionLeveling:MaterialPlan(route, self:Rank(guide.name, plan))
             for _, group in ipairs(groups or {}) do
                 if not plan.endSkill or group.endSkill == plan.endSkill then
                     for _, row in ipairs(group.rows) do
@@ -126,19 +130,30 @@ function Shopping:QuantityCells(row)
         or (row.incomplete and "Up to " or "") .. row.need
     return tostring(row.wanted), stock, buy, row.need == nil and tones.unknown or row.need == 0 and tones.stocked or tones.shortage
 end
-function Shopping:ToggleReview(name, rank, endSkill, owner)
+local function SameRoute(first, second)
+    if not Suite.IsReadable(second) or second ~= nil and type(second) ~= "table" then return false end
+    for key, choice in pairs(first or {}) do
+        if not second or not Suite.IsReadable(second[key]) or second[key] ~= choice then return false end
+    end
+    for key, choice in pairs(second or {}) do
+        if not Suite.IsReadable(key) or not Suite.IsReadable(choice) or not first or first[key] ~= choice then return false end
+    end
+    return true
+end
+function Shopping:ToggleReview(name, rank, endSkill, owner, route)
     local draft = self.pending
     if not InCombatLockdown() and self.frame and self.frame:IsShown() and draft
         and Suite.IsReadable(name) and Suite.IsReadable(rank) and Suite.IsReadable(endSkill)
-        and draft.name == name and draft.plan.rank == rank and draft.plan.endSkill == endSkill then
+        and draft.name == name and draft.plan.rank == rank and draft.plan.endSkill == endSkill
+        and SameRoute(draft.plan.route, route) then
         self.frame:Hide()
         return
     end
-    return self:Review(name, rank, endSkill, owner)
+    return self:Review(name, rank, endSkill, owner, route)
 end
-function Shopping:Review(name, rank, endSkill, owner)
+function Shopping:Review(name, rank, endSkill, owner, route)
     if InCombatLockdown() or not Text(name) or not Int(rank, 0, 300) then Suite.Print("Open a guide with a known skill level first."); return false end
-    local normalized = self:Normalize({ [name] = { rank = rank, endSkill = endSkill } })
+    local normalized = self:Normalize({ [name] = { rank = rank, endSkill = endSkill, route = route } })
     if not normalized[name] then Suite.Print("This guide has no supported material plan."); return false end
     self.pending = { name = name, plan = normalized[name] }; self.page, self.confirmRemove = 1, nil
     self:Open(owner); return true
@@ -205,8 +220,14 @@ function Shopping:Refresh()
         undated = undated or row.undated
     end
     local stamp = oldest and Call(date, "%b %d, %H:%M", oldest)
+    local routeLabel
+    if self.pending and self.pending.plan.route then
+        for _, guide in ipairs(Suite.ProfessionGuides) do
+            if guide.name == self.pending.name then routeLabel = Suite.ProfessionRouteGuide(guide, self.pending.plan.route).routeLabel; break end
+        end
+    end
     frame.context:SetText(self.pending and ("Review " .. self.pending.name .. (self.pending.plan.endSkill and " section" or " remaining materials")
-        .. ". Save replaces this profession's plan.\nSave & track enables bag/bank recording; manual supply targets stay separate.")
+        .. (routeLabel and " · " .. routeLabel or "") .. "\nSave & track replaces this plan and enables bag/bank recording.")
         or "All saved profession plans combined. Recorded stock may be stale.\nLog into alts with shopping tracking enabled and visit banks to refresh them.")
     if #rows == 0 and not self.pending then
         frame.context:SetText("No unfinished materials in saved plans.\nOpen a profession's Leveling guide and choose Track section or Track remaining.")

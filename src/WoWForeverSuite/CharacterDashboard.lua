@@ -2,7 +2,7 @@ local _, Suite = ...
 local Dashboard = { page = 1, query = "", sort = "name" }
 Suite.CharacterDashboard = Dashboard
 table.insert(Suite.modules, Dashboard)
-local PAGE_SIZE, LIMIT = 5, 200
+local PAGE_SIZE, LIMIT, ROW_HEIGHT, ROW_GAP = 5, 200, 68, 4
 local WELL_RESTED_SPELL, WELL_RESTED_MAX_RANK = 1225478, 5
 local REST_XP_CAP, REST_XP_PER_RANK = 1.5, 0.04
 local REST_XP_SECONDS_PER_LEVEL = 8 * 60 * 60 / 0.05
@@ -18,6 +18,17 @@ local LEVEL_XP = {
     153900, 160400, 167100, 173900, 180800, 187900, 195000, 202300, 209800,
 }
 local teal, muted, white = { 0.41, 0.84, 0.75 }, { 0.55, 0.65, 0.7 }, { 0.88, 0.91, 0.93 }
+local amber = { 1, 0.73, 0.35 }
+local cooldownDetails = {
+    { "transmute", "Shared transmutes" }, { "ironToGold", "Iron to Gold" },
+    { "mithrilToTruesilver", "Mithril to Truesilver" }, { "mooncloth", "Mooncloth" },
+}
+local specializations = {
+    [164] = { { 17041, "Master Axesmith" }, { 17040, "Master Hammersmith" }, { 17039, "Master Swordsmith" },
+        { 9788, "Armorsmith" }, { 9787, "Weaponsmith" } },
+    [165] = { { 10656, "Dragonscale Leatherworking" }, { 10658, "Elemental Leatherworking" }, { 10660, "Tribal Leatherworking" } },
+    [202] = { { 20219, "Gnomish Engineering" }, { 20222, "Goblin Engineering" } },
+}
 local function Table(value) return Suite.IsReadable(value) and type(value) == "table" end
 local function Text(value, limit)
     return Suite.IsReadable(value) and type(value) == "string" and #value > 0 and #value <= (limit or 128)
@@ -33,6 +44,22 @@ local function Call(fn, ...)
 end
 local function At(value) return Integer(value, 1, 10000000000) and value or nil end
 local function SnapshotAt(value) return Table(value) and At(value.at) or nil end
+local function CooldownLabel(remaining)
+    if remaining == nil then return "Not recorded", muted end
+    if remaining == 0 then return "Ready", teal end
+    local minutes = math.ceil(remaining / 60)
+    if minutes >= 1440 then
+        return ("%dd %dh %dm left"):format(math.floor(minutes / 1440), math.floor(minutes / 60) % 24, minutes % 60), amber
+    end
+    if minutes >= 60 then return ("%dh %dm left"):format(math.floor(minutes / 60), minutes % 60), amber end
+    return ("%dm left"):format(minutes), amber
+end
+local function TransmuteRemaining(readiness)
+    if readiness.transmute ~= nil then return readiness.transmute end
+    local gold, truesilver = readiness.ironToGold, readiness.mithrilToTruesilver
+    if gold ~= nil and truesilver ~= nil then return math.min(gold, truesilver) end
+    return gold or truesilver
+end
 local function RestedCap(xpMax, rank)
     if Integer(xpMax, 1, 2147483647) and Integer(rank, 0, WELL_RESTED_MAX_RANK) then
         return xpMax * REST_XP_CAP * (1 + rank * REST_XP_PER_RANK)
@@ -173,6 +200,25 @@ function Dashboard:Stamp(value)
     local label = Call(date, "%b %d, %H:%M", value)
     return Text(label) and label or "Date unavailable"
 end
+local function ReadSpecialization(skillLine)
+    local choices = specializations[skillLine]
+    if not choices then return end
+    for _, choice in ipairs(choices) do
+        local known = Call(C_SpellBook and C_SpellBook.IsSpellKnown, choice[1])
+        if known == nil then return end
+        if known == true then
+            local label = Call(C_Spell and C_Spell.GetSpellName, choice[1])
+            return Text(label) and label or choice[2]
+        end
+        if known ~= false then return end
+    end
+    return false
+end
+local function SpecializationLabel(skill)
+    if Text(skill.specialization) then return skill.specialization end
+    if skill.specialization == false then return "No specialization learned" end
+    if skill.skillLine and specializations[skill.skillLine] then return "Specialization not recorded" end
+end
 local function Professions(value)
     if not Table(value) or #value > 7 then return end
     local count = 0
@@ -185,7 +231,11 @@ local function Professions(value)
     for _, skill in ipairs(value) do
         if not Table(skill) or not Text(skill.name) or not Integer(skill.rank, 0, 1000000)
             or not Integer(skill.maxRank, 0, 1000000) or skill.rank > skill.maxRank then return end
-        result[#result + 1] = { name = skill.name, rank = skill.rank, maxRank = skill.maxRank }
+        local skillLine = Integer(skill.skillLine, 1, 1000000) and skill.skillLine or nil
+        local specialization = skill.specialization
+        if not Text(specialization) and (not Suite.IsReadable(specialization) or specialization ~= false) then specialization = nil end
+        result[#result + 1] = { name = skill.name, rank = skill.rank, maxRank = skill.maxRank,
+            skillLine = skillLine, specialization = specialization }
     end
     return result
 end
@@ -201,10 +251,12 @@ function Dashboard:ReadProfessions()
         if skill ~= nil then
             if not Integer(skill, 1, 1000) or seen[skill] then return end
             seen[skill] = true
-            local ok, name, _, rank, maximum = pcall(GetProfessionInfo, skill)
+            local ok, name, _, rank, maximum, _, _, skillLine = pcall(GetProfessionInfo, skill)
             if not ok or not Text(name) or not Integer(rank, 0, 1000000)
                 or not Integer(maximum, 0, 1000000) or rank > maximum then return end
-            result[#result + 1] = { name = name, rank = rank, maxRank = maximum }
+            skillLine = Integer(skillLine, 1, 1000000) and skillLine or nil
+            result[#result + 1] = { name = name, rank = rank, maxRank = maximum, skillLine = skillLine,
+                specialization = ReadSpecialization(skillLine) }
         end
     end
     return result
@@ -242,7 +294,20 @@ function Dashboard:Capture()
         profile.restedXP.offline = nil
     end
     local professions = self:ReadProfessions()
-    if professions then profile.professions, profile.professionsAt = professions, at end
+    if professions then
+        local previous = Professions(profile.professions)
+        for _, skill in ipairs(professions) do
+            if skill.specialization == nil then
+                for _, old in ipairs(previous or {}) do
+                    if old.name == skill.name and (not skill.skillLine or old.skillLine == skill.skillLine) then
+                        skill.skillLine, skill.specialization = skill.skillLine or old.skillLine, old.specialization
+                        break
+                    end
+                end
+            end
+        end
+        profile.professions, profile.professionsAt = professions, at
+    end
     local ruleset = Call(Suite.Mail.CurrentRuleset, Suite.Mail)
     if Text(ruleset) then profile.ruleset = ruleset end
     profile.at = at
@@ -272,13 +337,16 @@ function Dashboard:Rows(query, sort)
                 money = Integer(profile.money, 0, 1000000000000) and profile.money or nil,
                 restedXP = RestedSnapshot(profile.restedXP, guid ~= current and now or nil, profile.level, profile.levelAt),
                 professions = Professions(profile.professions),
+                cooldowns = Table(character.professionCooldowns) and character.professionCooldowns or nil,
                 at = At(profile.at), levelAt = At(profile.levelAt),
                 moneyAt = At(profile.moneyAt), professionsAt = At(profile.professionsAt),
                 bagsAt = SnapshotAt(character.bags), bankAt = SnapshotAt(character.bank) or SnapshotAt(character.bankView),
                 mailExpiry = Suite.MailExpiry:Validate(character.mailExpiry) }
             if row.money then gold, known = gold + row.money, known + 1 end
             local words = (row.name .. " " .. row.realm .. " " .. row.ruleset .. " " .. (row.class or ""))
-            if row.professions then for _, skill in ipairs(row.professions) do words = words .. " " .. skill.name end end
+            for _, skill in ipairs(row.professions or {}) do
+                words = words .. " " .. skill.name .. (Text(skill.specialization) and (" " .. skill.specialization) or "")
+            end
             words = words:lower()
             local matches = true
             for _, token in ipairs(tokens) do if not words:find(token, 1, true) then matches = false; break end end
@@ -330,10 +398,22 @@ function Dashboard:Tooltip(button)
         GameTooltip:AddLine("Rested XP recorded: " .. self:Stamp(rested.at), unpack(muted))
     end
     if row.professions then
-        for _, skill in ipairs(row.professions) do GameTooltip:AddLine(skill.name .. ": " .. skill.rank .. "/" .. skill.maxRank) end
+        for _, skill in ipairs(row.professions) do
+            GameTooltip:AddLine(skill.name .. ": " .. skill.rank .. "/" .. skill.maxRank)
+            local specialization = SpecializationLabel(skill)
+            if specialization then GameTooltip:AddLine("  " .. specialization, unpack(muted)) end
+        end
         if #row.professions == 0 then GameTooltip:AddLine("No professions") end
     else GameTooltip:AddLine("Professions not recorded") end
     GameTooltip:AddLine("Professions recorded: " .. self:Stamp(row.professionsAt), unpack(muted))
+    local readiness = Suite.ProfessionCooldowns:Readiness(row.cooldowns, At(Call(GetServerTime)))
+    for _, entry in ipairs(cooldownDetails) do
+        local remaining = readiness[entry[1]]
+        if remaining ~= nil then
+            local label, color = CooldownLabel(remaining)
+            GameTooltip:AddLine(entry[2] .. ": " .. label, unpack(color))
+        end
+    end
     GameTooltip:AddLine("Bags recorded: " .. self:Stamp(row.bagsAt), unpack(muted))
     GameTooltip:AddLine("Bank recorded: " .. self:Stamp(row.bankAt), unpack(muted))
     GameTooltip:AddLine(Suite.MailExpiry:Summary(row.mailExpiry, Call(GetServerTime)), unpack(muted))
@@ -400,16 +480,18 @@ function Dashboard:Build(parent)
     for index = 1, PAGE_SIZE do
         local row = CreateFrame("Button", nil, panel, "BackdropTemplate"); self.buttons[index] = row
         Suite.Theme:ButtonFeedback(row)
-        row:SetSize(780, 52); row:SetPoint("TOPLEFT", 0, -108 - (index - 1) * 56)
+        row:SetSize(780, ROW_HEIGHT); row:SetPoint("TOPLEFT", 0, -108 - (index - 1) * (ROW_HEIGHT + ROW_GAP))
         row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" }); row:SetBackdropColor(0.07, 0.095, 0.11)
         row.accent = row:CreateTexture(nil, "ARTWORK"); row.accent:SetPoint("TOPLEFT", 0, -5)
-        row.accent:SetSize(3, 42)
+        row.accent:SetSize(3, ROW_HEIGHT - 10)
         row.name = Label(row, 14, teal, 12, -8, 414)
         row.level = Label(row, 14, white, 442, -18, 48); row.level:SetJustifyH("CENTER")
         row.restedXP = Label(row, 12, white, 510, -8, 128); row.restedXP:SetJustifyH("RIGHT")
         row.restedAt = Label(row, 10, muted, 510, -30, 128); row.restedAt:SetJustifyH("RIGHT")
         row.money = Label(row, 12, white, 645, -19, 123); row.money:SetJustifyH("RIGHT")
         row.context = Label(row, 11, muted, 12, -30, 414)
+        row.transmute = Label(row, 11, muted, 12, -49, 201)
+        row.mooncloth = Label(row, 11, muted, 228, -49, 201)
         row:SetScript("OnClick", function()
             if row.entry then self.selected = row.entry.guid; self:RefreshView() end
         end)
@@ -426,7 +508,8 @@ function Dashboard:Build(parent)
     for index = 1, 7 do
         local x, y = 12 + ((index - 1) % 2) * 383, -64 - math.floor((index - 1) / 2) * 26
         self.skills[index] = { name = Label(self.details, 12, white, x, y, 288),
-            rank = Label(self.details, 12, teal, x + 294, y, 78) }
+            rank = Label(self.details, 12, teal, x + 294, y, 78),
+            specialization = Label(self.details, 10, muted, x, y - 14, 288) }
         self.skills[index].rank:SetJustifyH("RIGHT")
     end
     self.freshness = Label(self.details, 10, muted, 12, -56, 756)
@@ -437,13 +520,14 @@ function Dashboard:Build(parent)
         local x, y = 12 + ((index - 1) % 2) * 383, -122 - math.floor((index - 1) / 2) * 26
         labels.name:ClearAllPoints(); labels.name:SetPoint("TOPLEFT", x, y)
         labels.rank:ClearAllPoints(); labels.rank:SetPoint("TOPLEFT", x + 294, y)
+        labels.specialization:ClearAllPoints(); labels.specialization:SetPoint("TOPLEFT", x, y - 14)
     end
     self.skillEmpty = Label(self.details, 12, muted, 12, -122, 756)
     self.previous = Button(0, -100, 85, "Previous", function() self.page = math.max(1, self.page - 1); self:RefreshView() end)
     self.next = Button(695, -100, 85, "Next", function() self.page = self.page + 1; self:RefreshView() end)
     self.wheelArea = Suite.Theme:PageWheel(panel, self.buttons, self.previous, self.next)
     self.pageLabel = Label(panel, 11, muted, 100, -108, 580); self.pageLabel:SetJustifyH("CENTER")
-    panel:SetScript("OnHide", function() self:HideTooltip(); search:ClearFocus() end)
+    panel:SetScript("OnHide", function() self:StopCooldownRefresh(); self:HideTooltip(); search:ClearFocus() end)
     self:Render(); return root
 end
 function Dashboard:SetView(view)
@@ -476,12 +560,15 @@ function Dashboard:Render()
         browser.panel:SetShown(inventory)
     end
     browser:SetVisible(inventory and Suite.GUI.frame and Suite.GUI.frame:IsShown() == true or false)
-    if inventory then browser:Refresh(); self.panel:SetHeight(tabHeight + browser.panel:GetHeight()); return end
+    if inventory then
+        self:StopCooldownRefresh()
+        browser:Refresh(); self.panel:SetHeight(tabHeight + browser.panel:GetHeight()); return
+    end
     local rows, total, gold, known, limited, scoped = self:Rows(self.query, self.sort)
     self.rows = rows
     local pages = math.max(1, math.ceil(#rows / PAGE_SIZE)); self.page = math.max(1, math.min(pages, self.page))
     local count = math.min(PAGE_SIZE, #rows - (self.page - 1) * PAGE_SIZE)
-    local bottom = 108 + math.max(count, 1) * 56
+    local bottom = 108 + math.max(count, 1) * (ROW_HEIGHT + ROW_GAP)
     self.placeholder:SetShown(self.query == "")
     self.sortButton.label:SetText("Sort: " .. (sortLabels[self.sort] or sortLabels.name))
     self.summary:SetText("Recorded gold: " .. self:Money(known > 0 and gold or nil))
@@ -509,6 +596,7 @@ function Dashboard:Render()
         end
         button:SetShown(row ~= nil)
     end
+    self:RefreshCooldownLabels()
     self.empty:SetText(not scoped and "Character region unavailable." or total == 0
         and "No character records yet. Enable recording and log into your characters." or "No matching characters.")
     self.empty:SetShown(count == 0)
@@ -542,9 +630,45 @@ function Dashboard:Render()
         local skill = skills and skills[index]
         labels.name:SetShown(skill ~= nil); labels.rank:SetShown(skill ~= nil)
         if skill then labels.name:SetText(skill.name); labels.rank:SetText(skill.rank .. "/" .. skill.maxRank) end
+        local specialization = skill and SpecializationLabel(skill)
+        labels.specialization:SetShown(specialization ~= nil)
+        if specialization then labels.specialization:SetText(specialization) end
     end
     local height = bottom + (pages > 1 and 38 or 8) + (selected and detailHeight or 0)
     self.rosterPanel:SetHeight(height); self.panel:SetHeight(tabHeight + height)
+end
+function Dashboard:StopCooldownRefresh()
+    if self.cooldownTimer then self.cooldownTimer:Cancel(); self.cooldownTimer = nil end
+end
+function Dashboard:RefreshCooldownLabels()
+    self:StopCooldownRefresh()
+    if self.view == "inventory" then return end
+    local now = At(Call(GetServerTime))
+    local nextChange
+    local function Update(label, name, remaining)
+        local status, color = CooldownLabel(remaining)
+        label:SetText(name .. ": " .. status)
+        label:SetTextColor(unpack(color))
+        if remaining and remaining > 0 then
+            local delay = (remaining - 1) % 60 + 1
+            if not nextChange or delay < nextChange then nextChange = delay end
+        end
+    end
+    for _, button in ipairs(self.buttons) do
+        if button.entry then
+            local readiness = Suite.ProfessionCooldowns:Readiness(button.entry.cooldowns, now)
+            Update(button.transmute, "Transmute", TransmuteRemaining(readiness))
+            Update(button.mooncloth, "Mooncloth", readiness.mooncloth)
+        end
+    end
+    local gui = Suite.GUI
+    if nextChange and gui.page == "characters" and gui.frame and Call(gui.frame.IsShown, gui.frame) == true
+        and Call(self.rosterPanel.IsVisible, self.rosterPanel) == true and C_Timer and type(C_Timer.NewTimer) == "function" then
+        self.cooldownTimer = C_Timer.NewTimer(nextChange + 0.1, function()
+            self.cooldownTimer = nil
+            self:RefreshCooldownLabels()
+        end)
+    end
 end
 function Dashboard:RefreshView()
     local gui = Suite.GUI
@@ -593,7 +717,7 @@ function Dashboard:Apply()
         for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_MONEY", "PLAYER_LEVEL_UP", "PLAYER_XP_UPDATE",
             "UPDATE_EXHAUSTION", "PLAYER_UPDATE_RESTING", "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED",
             "TRAIT_NODE_CHANGED_PARTIAL", "TRAIT_CONFIG_LIST_UPDATED", "TRAIT_TREE_CHANGED",
-            "SKILL_LINES_CHANGED", "TRADE_SKILL_LIST_UPDATE", "PLAYER_LOGOUT" }) do
+            "SKILL_LINES_CHANGED", "SPELLS_CHANGED", "TRADE_SKILL_LIST_UPDATE", "PLAYER_LOGOUT" }) do
             local valid = true
             if Table(C_EventUtils) and type(C_EventUtils.IsEventValid) == "function" then valid = Call(C_EventUtils.IsEventValid, event) == true end
             if valid then pcall(self.events.RegisterEvent, self.events, event) end

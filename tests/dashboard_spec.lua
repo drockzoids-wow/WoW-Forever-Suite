@@ -241,6 +241,41 @@ dashboard.buttons[1].OnEnter()
 equal(GameTooltip.lines[6][1], "Money recorded: Time 900", "hover exposes the balance's own recording date")
 GameTooltip.owner = gui.frame; GameTooltip:Show(); dashboard:HideTooltip()
 equal(GameTooltip:IsShown(), true, "dashboard cleanup preserves a tooltip now owned elsewhere")
+do
+    local start = now
+    local button = dashboard.buttons[1]
+    local alt = characters[button.entry.guid]
+    equal(button.transmute:GetText(), "Transmute: Not recorded", "old character data cannot appear ready without a cooldown record")
+    alt.professionCooldowns = { transmute = { readyAt = start + 192 }, ironToGold = { readyAt = 0 },
+        mooncloth = { readyAt = start + 61, alerted = true } }
+    dashboard:Render()
+    equal(button.transmute:GetText(), "Transmute: 4m left", "a ready metal conversion cannot hide the shared transmute timer")
+    equal(button.mooncloth:GetText(), "Mooncloth: 2m left", "the alt row displays time left on its own cooldown")
+    button.OnEnter()
+    local tooltip = {}
+    for _, line in ipairs(GameTooltip.lines) do tooltip[line[1]] = true end
+    equal(tooltip["Shared transmutes: 4m left"], true, "the row tooltip exposes the shared cooldown independently")
+    equal(tooltip["Iron to Gold: Ready"], true, "the row tooltip explains the ready transmute")
+    local timer = dashboard.cooldownTimer
+    equal(type(timer), "table", "visible active cooldowns schedule a display refresh")
+    timer:Cancel(); now = start + 1; timer.callback()
+    equal(button.mooncloth:GetText(), "Mooncloth: 1m left", "visible countdowns refresh in place")
+    timer = dashboard.cooldownTimer
+    timer:Cancel(); now = start + 61; timer.callback()
+    equal(button.mooncloth:GetText(), "Mooncloth: Ready", "expiry displays as ready regardless of warning delivery")
+    timer = dashboard.cooldownTimer
+    timer:Cancel(); now = start + 192; timer.callback()
+    equal(button.transmute:GetText(), "Transmute: Ready", "the shared transmute countdown reaches ready")
+    equal(dashboard.cooldownTimer, nil, "ready rows need no display timer")
+    now = start
+    alt.professionCooldowns.transmute = nil
+    dashboard:Render()
+    equal(button.transmute:GetText(), "Transmute: Ready", "a recorded metal conversion supplies the status when shared transmutes are unknown")
+    timer = dashboard.cooldownTimer
+    dashboard.rosterPanel.OnHide(dashboard.rosterPanel)
+    equal(timer.cancelled, true, "hiding the roster cancels its countdown refresh")
+    alt.professionCooldowns = nil
+end
 dashboard.search.OnEscapePressed(dashboard.search)
 equal(dashboard.query, "", "local Escape resets dashboard search")
 local initialHeight = dashboard.panel:GetHeight()

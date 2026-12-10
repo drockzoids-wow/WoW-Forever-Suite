@@ -31,13 +31,15 @@ Suite.defaults = {
     professionLevelingAutoRecipe = true, professionLevelingAutoRecipeVersion = 1,
     professionLevelingHideStocked = true,
     professionLevelingMaterialsCollapsed = false, professionLevelingStepsCollapsed = false,
+    professionLevelingCurrentFirst = false,
     bagSpaceAlert = false, bagSpaceBlacklist = {}, bagSpacePosition = {},
     itemKeepRulesEnabled = false, itemKeepRules = {}, professionUsage = false,
     mailHelper = false, mailRememberRecipient = false, mailExpiry = false, supplyChecklist = false, professionShopping = false, merchantRestock = false,
     mailContacts = { schema = 2, entries = {}, removed = {} }, coordinateTellHistory = {},
     chatHistory = false, chatStyle = false, chatFontSize = 14, chatOpacity = 0.5, audioSync = false, chatShortcuts = false,
     itemLevels = false, itemTooltipLevels = false, characterItemLevel = false, equipmentSetToggle = false,
-    itemInventory = false, inventorySearch = false, characterDashboard = false, bagMoney = false, inventory = { schema = 1, characters = {}, accountBanks = {} },
+    itemInventory = false, inventorySearch = false, characterDashboard = false, altProfessionCooldowns = false,
+    bagMoney = false, inventory = { schema = 1, characters = {}, accountBanks = {} },
     inventoryBrowser = { schema = 1, favorites = {} },
     playerItemLevel = false, classNames = false, unitLevelColors = false,
     macroUpdates = false, macroOwnership = {},
@@ -197,6 +199,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
         WoWForeverSuiteCharDB.talentGuide = talentGuide
         WoWForeverSuiteCharDB.windowPositions = windowPositions
         WoWForeverSuiteCharDB.professionSkills = Suite.ProfessionLeveling:InitializeCharacter(character.professionSkills)
+        WoWForeverSuiteCharDB.professionRoutes = Suite.ProfessionLeveling:InitializeRoutes(character.professionRoutes)
         local trackerCollapsed = character.questTrackerCollapsed
         if Suite.IsReadable(trackerCollapsed) and type(trackerCollapsed) == "boolean" then
             WoWForeverSuiteCharDB.questTrackerCollapsed = trackerCollapsed
