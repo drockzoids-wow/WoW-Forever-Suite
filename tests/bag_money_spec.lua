@@ -11,7 +11,7 @@ local oldEvents, oldHooked, oldOwner, oldShutdown = feature.events, feature.hook
 Suite.db, Suite.pending = Suite.InitializeDB(nil), {}
 feature.events, feature.hooked, feature.owner = nil, {}, nil
 feature.shuttingDown = nil
-equal(Suite.db.bagMoney, false, "money hover defaults off")
+equal(Suite.db.bagMoney, true, "money hover starts on")
 local balance, realm, now = 123456, "ForeverPvE", 1000
 GetMoney = function() return balance end
 GetServerTime = function() return now end
@@ -42,9 +42,6 @@ local clicks = 0
 moneyFrame.GoldButton:SetScript("OnClick", function() clicks = clicks + 1 end)
 ContainerFrame1, ContainerFrameContainer = nil, nil
 BankFrame = nil
-feature:Apply()
-equal(feature.events, nil, "disabled money feature creates no events")
-Suite.db.bagMoney = true
 feature:Apply()
 equal(Suite.db.inventory.characters["Player-Money"].profile.money, balance, "money captured independently of dashboard")
 local characters = Suite.db.inventory.characters

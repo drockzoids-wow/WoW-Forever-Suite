@@ -1,19 +1,20 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.37"
+Suite.version = "1.0.38"
 Suite.modules = {}
 Suite.pending = {}
+Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
 Suite.defaults = {
     schema = 1,
     updateNotifications = false,
     borderColorMode = "default", customBorderColor = { r = 0.41, g = 0.84, b = 0.75 },
     setupGuide = { version = 2, seen = false, completed = false },
     squareMinimap = false, minimapStats = false,
-    revealWorldMap = false, mapRevealOpacity = 0.6,
+    revealWorldMap = false, mapRevealOpacity = 0.6, mapExploreOutlines = false,
     minimapButton = true, minimapButtonAngle = 225,
     minimapDrawer = false, minimapDrawerAngle = 225, minimapDrawerMoved = false,
     showFPS = true, showLatency = true, showCoordinates = true, showClock = true,
-    windowTools = false, guiPosition = {}, navigationPreview = false, offlineBank = false, bankDepositReagents = false,
+    windowTools = false, guiPosition = {}, navigationPreview = false, bankDepositReagents = false,
     fullButtonRange = false, actionBarSkin = false, hideMacroNames = false, classHealthBars = false, targetThreat = false,
     customNameplates = false, nameplateDebuffs = "all", nameplateCastHeight = 12,
     combatIndicator = false, combatIndicatorPersistent = false, combatIndicatorLocked = false, combatIndicatorPosition = {},
@@ -37,12 +38,12 @@ Suite.defaults = {
     mailHelper = false, mailRememberRecipient = false, mailExpiry = false, supplyChecklist = false, professionShopping = false, merchantRestock = false,
     mailContacts = { schema = 2, entries = {}, removed = {} }, coordinateTellHistory = {},
     chatHistory = false, chatStyle = false, chatFontSize = 14, chatOpacity = 0.5, audioSync = false, chatShortcuts = false,
-    itemLevels = false, itemTooltipLevels = false, characterItemLevel = false, equipmentSetToggle = false,
-    itemInventory = false, inventorySearch = false, characterDashboard = false, altProfessionCooldowns = false,
-    bagMoney = false, inventory = { schema = 1, characters = {}, accountBanks = {} },
+    itemLevels = true, itemTooltipLevels = true, characterItemLevel = true, equipmentSetToggle = false,
+    characterDashboard = false, altProfessionCooldowns = false,
+    inventory = { schema = 1, characters = {}, accountBanks = {} },
     inventoryBrowser = { schema = 1, favorites = {} },
     playerItemLevel = false, classNames = false, unitLevelColors = false,
-    macroUpdates = false, macroOwnership = {},
+    macroOwnership = {},
     campingBar = false, campingPose = "sit", campingPosition = {},
     levelingBar = false, trainingPlanner = false, trainingAuto = true, trainingLevelUp = true, trainingSpellbook = true,
     talentPlanner = false, talentPlannerRules = false, talentPlannerFullBuild = false, talentBuilds = { schema = 1, classes = {} },
@@ -110,6 +111,7 @@ function Suite.InitializeDB(saved)
     for key, value in pairs(Suite.defaults) do
         if not Suite.IsReadable(db[key]) or type(db[key]) ~= type(value) then db[key] = Suite.Copy(value) end
     end
+    for key in pairs(Suite.alwaysEnabled) do db[key] = true end
     -- Retire saved fields from the removed quest map, catalog and nameplate modules.
     db.questLocations, db.questNameplates, db.questRecordLocations = nil, nil, nil
     db.questLocationHidden, db.questKnowledge = nil, nil
@@ -162,6 +164,7 @@ function Suite.Apply()
 end
 
 function Suite.Set(key, value)
+    if Suite.alwaysEnabled[key] then return end
     Suite.db[key] = value
     Suite.Apply()
 end
@@ -213,6 +216,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
         Suite.Macros:CheckAtLogin()
     elseif event == "ADDON_LOADED" and Suite.db then
         Suite.GUI:RegisterSettings()
+        if name == "Blizzard_WorldMap" then Suite.WorldMap:Apply() end
     elseif event == "PLAYER_ENTERING_WORLD" then
         Suite.Leveling:OnWorld(name, second)
         Suite.Setup:OnLogin()

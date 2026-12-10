@@ -98,7 +98,6 @@ local extras = {
     { page = "chat", key = "chatStyle", label = "Suite chat style", target = "chatApply", words = "enable disable restore copy text messages" },
     { page = "chat", key = "chatFontSize", label = "Chat text size", target = "chatFields.chatFontSize.slider", words = "font" },
     { page = "chat", key = "chatOpacity", label = "Chat background opacity", target = "chatFields.chatOpacity.slider", words = "transparency" },
-    { page = "macros", key = "macroUpdates", label = "Keep class spell macros current", target = "macroUpdates", words = "supplies food drink bandage poison coatings after use automatic" },
     { page = "macros", key = "macroCreate", label = "Create or edit macros", target = "macroSave", words = "food health drink mana bandage poison weapon oil stone class hunter misdirection mend feed revive pet druid innervate rebirth mage counterspell polymorph paladin freedom justice priest shield dispel rogue kick blind shaman earth shock chain heal warlock recall drain life warrior heroic strike taunt prowl cat form rejuvenation entangling roots concussive auto shot blink remove lesser curse flash light protection flash heal shackle undead sap vanish healing wave purge fear banish pummel sunder armor leveling pvp healing touch mark wild hibernate hunters mark pet pull raptor strike wing clip arcane intellect missiles frost nova might holy light repentance renew shadow pain psychic scream sinister strike eviscerate gouge lightning bolt shield frost shock corruption drain soul spell lock rend hamstring disarm charge intercept interrupt overpower battle berserker stance shield bash" },
     { page = "setup", key = "setupGuide", label = "Run the setup guide", words = "welcome installer auto loot first login" },
 }
@@ -120,7 +119,6 @@ local synonyms = { characterDashboard = "recorded characters dashboard alts mone
     professionLevelingAutoRecipe = "profession leveling levelling auto automatic select recipe current step skill up manual crafting",
     chatShortcuts = "slash commands hotkeys kb quick keybinding edit mode binds macros cal calendar settings addons rl reload",
     autoReplaceEnchant = "profession enchanting enchanter override overwrite replace existing enchant confirmation yes trade",
-    inventorySearch = "search items alts characters owners bags bank", itemInventory = "inventory counts alts characters bags bank",
     minimapStats = "performance fps ping latency", showLatency = "ping connection", windowTools = "move drag position resize scale",
     vendorKnownItems = "vendor merchant already known owned collected green highlight recipe pet mount cosmetic",
     autoVendor = "auto talk gossip vendor merchant shop browse goods dialogue skip click",
@@ -159,23 +157,15 @@ function Catalog:Configure(pages)
     pages.windows.rows = { old[1], old[2] }
     pages.windows.description = "Move supported windows, save their layout and restore it when needed."
     pages.bags = { title = "Bags & bank", description = "Bag tools and recorded inventory, together in one place.", rows = {
-        old[6], old[7], pages.tooltips.rows[2], old[3], old[4], old[5],
+        old[5], old[3], old[4],
         { key = "bagSpaceAlert", label = "Low bag space alert", help = "At two free regular bag slots or fewer, offer the cheapest gray or white stack.\nUses vendor value; left-click to confirm discarding, right-click to blacklist." },
         { action = "bagSpaceReset", label = "Clear trash blacklist", help = "Allow blacklisted item types to be suggested again on every character.\nQuest items and items with no vendor sale value are always skipped." },
         { key = "autoOpenContainers", label = "Auto-open bag containers", help = "Open loot containers, including clams, one at a time with a free regular bag slot.\nPauses in combat and at vendors, banks or mail. Uses your normal loot settings." },
         { key = "reverseCombinedBags", label = "Reverse combined bag order", help = "Show equipped bags first and the backpack last in the combined bag.\nKeeps each bag's slot order. Changing this choice waits until combat ends." },
         { key = "reverseBagSlots", label = "Reverse slots within each bag", help = "Display each bag's first slot at its bottom-right end. Items stay in the same bag.\nCombine with reversed bag order to put the backpack's first slot at the bottom right." },
         { key = "bankDepositReagents", label = "Deposit Reagents button", help = "Add a button beside Purchase at your personal bank.\nClick to move carried crafting reagents that fit. Stops on combat or closing the bank." },
-        { key = "bagMoney", label = "Account money on coin hover", help = "Hover over player coins in bags or the bank for character balances and a total.\nOnly your current server type and region are included. Log into each alt with this enabled to record its balance." },
-    }, note = "Log into alts and visit their banks to update records. Saved counts can be stale; saved views cannot move items." }
-    pages.bags.rows[3].label = "Inventory in tooltips"
-    pages.bags.rows[3].help = "Show recorded bag and bank counts in item tooltips.\nUnknown locations are omitted."
-    old[3].help = "Record bank contents when you visit a bank.\nBrowse the last saved view from anywhere."
-    old[4].help = "Open your saved bank. Browsing cannot move items."
-    old[5].help = "Assign a shortcut in Blizzard's Keybindings settings."
-    -- Retain original setting keys and row identities; no saved choice is migrated.
-    -- Feature pages use inline sections rather than another layer of tabs.
-    self.sections.bags = { [1] = "Bag tools", [2] = "Recorded inventory", [4] = "Bank snapshots", [7] = "Bag space & organization", [12] = "Bank deposits", [13] = "Account money" }
+    }, note = "Log into alts and visit their banks to update records. Hover over player coins for recorded balances." }
+    self.sections.bags = { [1] = "Bag tools", [2] = "Saved bank", [4] = "Bag space & organization", [9] = "Bank deposits" }
     self.sections.items = { [1] = "Item levels", [4] = "Equipment sets" }
     self.sections.actionbars = { [1] = "Action buttons", [4] = "Proc popups" }
     pages.buffs.rows[#pages.buffs.rows + 1] = { key = "missingBuffSmart", label = "Class-aware buff targets",

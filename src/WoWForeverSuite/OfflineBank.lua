@@ -558,8 +558,8 @@ function View:Refresh()
         button:SetShown(row ~= nil)
         if Suite.Items and Suite.db.itemLevels then Suite.Items:Track(button, button.itemLink, true) end
     end
-    self.empty:SetText(snapshot and "No slots recorded." or (self.bagMode and "Log into this character with inventory recording enabled to save its bags."
-        or "Visit a bank with Bank snapshots enabled to save this view."))
+    self.empty:SetText(snapshot and "No slots recorded." or (self.bagMode and "Log into this character to record its bags."
+        or "Visit a bank on this character to record its contents."))
     self.empty:SetShown(#slots == 0)
     local timestamp = snapshot and Integer(snapshot.at, 1, 10000000000) and date and date("%b %d, %H:%M", snapshot.at)
     self.status:SetText((self.bagMode and "Saved bags · " or "Saved bank · ") .. (timestamp or "Not recorded") .. " · View only")
@@ -697,7 +697,7 @@ end
 
 function Bank:Toggle()
     if not Suite.db or not Suite.db.offlineBank then
-        Suite.Print("Enable Bank snapshots in /wfs → Windows first."); return
+        Suite.Print("The saved bank is unavailable."); return
     end
     if InCombatLockdown() then
         if Suite.pending.bankViewToggle then Suite.pending.bankViewToggle = nil

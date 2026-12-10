@@ -19,6 +19,7 @@ C_Item = {
 }
 local tooltip = Frame(); tooltip.GetItem, tooltip.GetUnit = nil, nil
 tooltip.IsForbidden = function() return false end
+Suite.db.itemTooltipLevels = false
 Suite.Tooltips:Item(tooltip, { id = 100 })
 equal(#tooltip.lines, 0, "stale upgrade flag adds no tooltip information")
 Suite.db.itemTooltipLevels = true

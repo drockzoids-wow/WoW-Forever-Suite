@@ -141,7 +141,8 @@ Suite.Print = function(message) messages[#messages + 1] = message end
 Suite.Windows = { positions = {}, Track = function() end }
 Suite.Items = { Track = function() end }
 
-equal(Suite.db.offlineBank, false, "offline bank defaults off")
+equal(Suite.db.offlineBank, true, "offline bank starts on")
+Suite.db.offlineBank = false
 bank:Apply()
 equal(bank.events, nil, "disabled bank does not register feature events")
 equal(calls, 0, "disabled bank does not query containers")
@@ -151,7 +152,7 @@ equal(_G["BINDING_NAME_CLICK WoWForeverSuiteBankToggleButton:LeftButton"], "Open
 bank.bindingButton:Click(); equal(bank.frame, nil, "disabled key does not create the viewer")
 Suite.db.offlineBank = true; bank:Apply()
 equal(bank.active, true, "bank recording enabled independently of inventory tooltips")
-equal(Suite.db.itemInventory, false, "offline bank does not enable inventory tooltips")
+equal(Suite.db.itemInventory, true, "inventory tooltips start on alongside the saved bank")
 equal(calls, 0, "enabling away from banker does not scan inaccessible bank")
 Suite.db.windowTools = true
 Suite.Windows.positions.WoWForeverSuiteBankView = { x = 0.1, y = 0.1, scale = 1 }
@@ -299,7 +300,7 @@ for _, box in ipairs({ BagItemSearchBox, BankItemSearchBox }) do
     end
 end
 bank:WatchSearch()
-equal(Suite.db.inventorySearch, false, "linked filtering does not require cross-character popup")
+equal(Suite.db.inventorySearch, true, "cross-character search starts on alongside bank filtering")
 bank.search:SetText("fang"); bank.search.OnTextChanged(bank.search)
 equal(BagItemSearchBox:GetText(), "fang", "saved bank search also fills live bag search")
 equal(BankItemSearchBox:GetText(), "fang", "native handler still synchronizes live bank")
@@ -845,10 +846,10 @@ savedBags:Open("Player-alt")
 Suite.Set("offlineBank", true)
 equal(savedBags.frame:IsShown(), true, "bank recording enabled preserves saved bags")
 Suite.Set("offlineBank", false)
-equal(savedBags.frame:IsShown(), true, "disabling bank recording preserves independently enabled saved bags")
-equal(next(bank.events.registered), nil, "preserving saved bags still unregisters bank recording events")
+equal(savedBags.frame:IsShown(), true, "the obsolete bank switch leaves saved bags open")
+equal(Suite.db.offlineBank, true, "the obsolete bank switch cannot stop recording")
 Suite.Set("chatOpacity", 0.6)
-equal(savedBags.frame:IsShown(), true, "unrelated setting preserves saved bags with bank snapshots off")
+equal(savedBags.frame:IsShown(), true, "unrelated setting preserves saved bags with bank snapshots active")
 equal(savedBags.viewGUID, "Player-alt", "unrelated setting preserves saved bag owner")
 local bagPoint, bagScans = savedBags.frame.point, calls
 SetCombat(true)
@@ -856,7 +857,7 @@ savedBags:Refresh()
 local bagRefresh = Suite.pending.bagViewRefresh
 Suite.Set("chatOpacity", 0.7)
 equal(savedBags.frame:IsShown(), true, "combat settings refresh preserves enabled saved bags")
-equal(Suite.pending.bagViewRefresh, bagRefresh, "bank disable cleanup retains pending bag rendering")
+equal(Suite.pending.bagViewRefresh, bagRefresh, "ordinary settings refresh retains pending bag rendering")
 equal(savedBags.frame.point, bagPoint, "combat settings refresh leaves bag geometry untouched")
 equal(calls, bagScans, "combat settings refresh performs no container scans")
 SetCombat(false)
@@ -864,12 +865,12 @@ pending = Suite.pending; Suite.pending = {}; for _, callback in pairs(pending) d
 equal(savedBags.frame:IsShown(), true, "saved bags remain open after deferred refresh")
 equal(savedBags.buttons[1].bankItem.id, 999, "deferred refresh preserves selected bag contents")
 Suite.Set("itemInventory", false)
-equal(savedBags.frame:IsShown(), false, "disabling bag recording still closes the saved bag view")
+equal(savedBags.frame:IsShown(), true, "the obsolete inventory switch leaves saved bags open")
 Suite.Set("itemInventory", true)
 Suite.Set("offlineBank", true)
 bank:OpenFor("Player-alt", 0)
 Suite.Set("offlineBank", false)
-equal(bank.frame:IsShown(), false, "disabling bank recording still closes a saved bank view")
+equal(bank.frame:IsShown(), true, "the obsolete bank switch leaves the saved bank open")
 Suite.modules = oldModules
 ContainerFrameCombinedBags, InputUtil, Suite.Menus = oldCombined, oldInput, oldMenu
 

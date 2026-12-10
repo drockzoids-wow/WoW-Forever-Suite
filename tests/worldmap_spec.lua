@@ -142,13 +142,14 @@ end
 local function AllHidden(message) equal(Shown(), 0, message); equal(Covered(), 0, message .. " (area cover)") end
 
 equal(Suite.db.revealWorldMap, false, "map reveal starts off")
+equal(Suite.db.mapExploreOutlines, false, "map outlines also start off")
 equal(Suite.db.mapRevealOpacity, 0.6, "revealed terrain starts at sixty percent")
 reveal:Apply()
 equal(hooks, 0, "disabled map feature installs no hooks")
 equal(controllers, 0, "disabled map feature creates no controller")
 equal(queries, 0, "disabled map feature queries no map data")
 equal(textures, 0, "disabled map feature creates no textures")
-local artCount, overlayCount, fileCount = 0, 0, 0
+local artCount, overlayCount, fileCount, outlineCount = 0, 0, 0, 0
 for id, source in pairs(Suite.MapRevealData) do
     assert(id > 0 and id % 1 == 0)
     artCount = artCount + 1
@@ -156,11 +157,36 @@ for id, source in pairs(Suite.MapRevealData) do
         assert(overlay[1] > 0 and overlay[2] > 0)
         assert(#overlay[5] == math.ceil(overlay[1] / source.tileWidth) * math.ceil(overlay[2] / source.tileHeight))
         overlayCount, fileCount = overlayCount + 1, fileCount + #overlay[5]
+        if overlay[6] then
+            local left, top, right, bottom = unpack(overlay[6])
+            assert(0 <= left and left < right and right <= source.width)
+            assert(0 <= top and top < bottom and bottom <= source.height)
+            outlineCount = outlineCount + 1
+        end
     end
 end
 equal(artCount, 84, "exact-build export covers all eighty-four art IDs with usable overlays")
 equal(overlayCount, 1073, "only complete terrain records are shipped")
 equal(fileCount, 1739, "all exported usable terrain file IDs are represented")
+equal(outlineCount, 1054, "only overlays with usable Blizzard rectangles have outlines")
+local polygonMaps, polygonAreas = 0, 0
+for id, areas in pairs(Suite.MapExploreSegments) do
+    local source = Suite.MapRevealData[id]
+    assert(source, "every traced map uses known terrain art")
+    polygonMaps = polygonMaps + 1
+    for index, segments in pairs(areas) do
+        assert(source.overlays[index] and #segments > 0 and #segments % 4 == 0)
+        for i = 1, #segments, 4 do
+            local x1, y1, x2, y2 = unpack(segments, i, i + 3)
+            assert(0 <= x1 and x1 <= x2 and x2 <= source.width * 10)
+            assert(0 <= y1 and y1 <= y2 and y2 <= source.height * 10)
+            assert((x1 == x2) ~= (y1 == y2), "terrain boundary is a nonzero horizontal or vertical segment")
+        end
+        polygonAreas = polygonAreas + 1
+    end
+end
+equal(polygonMaps, 45, "terrain polygons cover the matched Forever map layouts")
+equal(polygonAreas, 563, "the installed client contributes 563 traced terrain overlays")
 for _, value in ipairs({ secret, "0.4", math.huge, -math.huge, 0/0 }) do
     equal(reveal:Opacity({ mapRevealOpacity = value }), 0.6, "invalid opacity uses the default")
 end
@@ -480,6 +506,76 @@ gui:Select("overview"); equal(panel:IsShown(), false, "map controls hide on othe
 gui:Select("worldmap"); equal(gui.mapPanel, panel, "map page reuses its controls")
 equal(gui.tabs.chat:IsShown(), false, "chat uses the category directory rather than another sidebar row")
 equal(-panel.point[3] + panel.height < gui.content.height - 35, true, "map controls clear the footer")
+
+local function Outlined()
+    local count = 0
+    for _, edge in ipairs(record.outlines) do if edge.shown then count = count + 1 end end
+    return count
+end
+map.BorderFrame = Widget()
+map.ScrollContainer = container
+explored = nil
+reveal:Apply()
+local outlineButton = reveal.outlineButton
+equal(outlineButton.text, "Outlines: Off", "the map shows a clickable off state with terrain disabled")
+equal(outlineButton.point[2], container, "outline toggle sits directly on the fixed map viewport")
+equal(#record.outlines, 0, "outlines allocate no textures before first use")
+outlineButton:OnClick()
+equal(outlineButton.text, "Outlines: On", "map toggle reflects the saved selection")
+equal(Suite.InitializeDB({ mapExploreOutlines = Suite.db.mapExploreOutlines }).mapExploreOutlines, true, "enabled outlines survive saved options initialization")
+equal(Suite.InitializeDB({ mapExploreOutlines = secret }).mapExploreOutlines, false, "unreadable outline options start off")
+AllHidden("outlines can show while reveal terrain and cover are disabled")
+equal(Outlined(), #data.overlays * 4, "each unexplored area on the sample map has four edges")
+local edges = record.outlines
+equal(edges[1].parent, pin, "outline follows the native canvas during pan and zoom")
+equal(edges[1].masked, true, "outline is clipped with native map masking")
+equal(edges[1].drawLayer, "ARTWORK", "outline draws above terrain")
+equal(edges[1].point[4], 395, "outline starts at Blizzard's left hit bound")
+equal(edges[1].point[5], -395, "outline uses map-space top, distinct from terrain tile origin")
+equal(edges[1].width, 100, "outline spans the whole hit rectangle")
+equal(edges[2].point[5], -498, "bottom edge stays inside the hit rectangle")
+equal(edges[3].height, 105, "side edge spans the hit rectangle height")
+equal(edges[4].point[4], 493, "right edge stays inside the hit rectangle")
+local outlineTextures = textures
+explored = { { textureWidth = first[1], textureHeight = first[2], offsetX = first[3], offsetY = first[4], fileDataIDs = first[5] } }
+pin:RefreshOverlays()
+equal(Outlined(), (#data.overlays - 1) * 4, "discovering an area removes its outline immediately")
+equal(edges[1].point[4], data.overlays[2][6][1], "the just-explored bounds are replaced by the next unexplored area")
+equal(textures, outlineTextures, "outline refresh reuses masked textures")
+explored = secret; pin:RefreshOverlays()
+equal(Outlined(), 0, "restricted explored area data hides outlines")
+explored = nil; pin:RefreshOverlays()
+Combat(true)
+pin:RefreshOverlays()
+equal(Outlined(), #data.overlays * 4, "prepared outlines can refresh in combat")
+equal(textures, outlineTextures, "combat outlines allocate no textures")
+LeaveCombat()
+Suite.db.revealWorldMap = true
+reveal:Apply()
+equal(Shown(), firstCount, "terrain and outlines can show together")
+outlineButton:OnClick()
+equal(outlineButton.text, "Outlines: Off", "the map button switches outlines off")
+equal(Outlined(), 0, "turning outlines off hides their edges")
+equal(Shown(), firstCount, "turning outlines off leaves revealed terrain visible")
+
+local previousMapID, previousArtID = mapID, artID
+mapID, artID = 1412, 1200
+local mulgore = Suite.MapRevealData[artID]
+local traced = Suite.MapExploreSegments[artID][1]
+explored = nil
+outlineButton:OnClick()
+assert(#traced > 16, "the first Mulgore outline is more than a rectangle")
+equal(edges[1].point[4], traced[1] / 10 - 1, "Mulgore uses the terrain boundary's first x coordinate")
+equal(edges[1].point[5], -traced[2] / 10, "Mulgore uses the terrain boundary's first y coordinate")
+equal(edges[1].height, (traced[4] - traced[2]) / 10, "Mulgore's vertical line has the projected length")
+local polygonEdges = Outlined()
+local section = mulgore.overlays[1]
+explored = { { textureWidth = section[1], textureHeight = section[2], offsetX = section[3], offsetY = section[4], fileDataIDs = section[5] } }
+pin:RefreshOverlays()
+equal(Outlined(), polygonEdges - #traced / 4, "discovering Mulgore removes the whole traced polygon for that overlay")
+outlineButton:OnClick()
+equal(Outlined(), 0, "the on-map button clears polygons immediately")
+mapID, artID, explored = previousMapID, previousArtID, nil
 
 Suite.db.revealWorldMap = false; reveal:Apply()
 Suite.db, Suite.pending, Suite.Apply = saved.db, saved.pending, saved.apply

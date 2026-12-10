@@ -119,17 +119,16 @@ local pages = {
         { key = "showCoordinates", label = "Clickable coordinates", help = "Match the stats row and replace Blizzard's coordinate text while Stats row is enabled.\nChoose a channel to send coordinates and an available map pin immediately." },
         { key = "showClock", label = "Fallback local clock", help = "Show local time here when the native clock is hidden." },
     }, note = "The drawer includes Suite settings. Turn it off to return addon buttons to the map." },
-    worldmap = { title = "See the road ahead.", description = "Reveal unexplored terrain on the world map.", rows = {
+    worldmap = { title = "See the road ahead.", description = "Reveal unexplored terrain and see area bounds on the world map.", rows = {
         { key = "revealWorldMap", label = "Reveal unexplored areas", help = "Show unvisited terrain over a dark, translucent area cover.\nExplored areas and surrounding map artwork keep their normal appearance." },
-    }, note = "This changes the map view. Discoveries and exploration credit still require visiting each area." },
+        { key = "mapExploreOutlines", label = "Exploration outlines", help = "Mark approximate bounds of undiscovered areas. Also available through Outlines on the world map." },
+    }, note = "Discoveries and exploration credit still require visiting each area." },
     windows = { title = "Put things where you want them.", description = "Window movement, bag sorting and bank snapshots have independent switches.", rows = {
         { key = "windowTools", label = "Move and remember windows", help = "Save positions and sizes separately for each character.\nDrag a header to move. Ctrl+scroll to resize. Ctrl+right-click to reset." },
         { action = "reset", label = "Reset all windows", help = "Clear this character's saved window positions and sizes.\nBags return to Blizzard's default arrangement." },
-        { key = "offlineBank", label = "Bank snapshots", help = "Save bank items and slot positions during bank visits.\nChoose a recorded character from the bank dropdown to view its saved bank." },
         { action = "bankView", label = "Open bank view", help = "Browse saved character and account bank pages.\nMoving items and buying bank slots require a bank visit." },
         { action = "bankBindings", label = "Bank keybind", help = "Assign Open bank view under Forever Suite in Keybindings.\nYou can also open the saved view with /wfs bank." },
         { key = "sortBagsOnOpen", label = "Sort bags on opening", help = "Use the game's cleanup and bag exclusions once per opening.\nWaits through combat; skips sorting while you hold an item." },
-        { key = "inventorySearch", label = "Search across characters", help = "Show recorded item owners beside the bag or bank.\nLog into alts and visit their banks to record counts; hover for dates." },
         { action = "keepRulesOpen", label = "Keep rules and reagent reserves", help = "Protect selected items from Suite sales and trash suggestions.\nReserves retain carried stock during Suite reagent deposits." },
     }, note = "Move and resize outside combat. Layouts save automatically. Bag title clicks open their menus; dragging moves the bag." },
     items = { title = "Know what you picked up.", description = "Item levels for equipment, plus equipment-set tools.", rows = {
@@ -140,7 +139,6 @@ local pages = {
     }, note = "Show item levels without scoring or upgrade recommendations." },
     tooltips = { title = "Useful details, right on hover.", description = "A few additions to the tooltips you already use.", rows = {
         { key = "itemTooltipLevels", label = "Item level", help = "Show item levels for equipment and weapons, including comparisons." },
-        { key = "itemInventory", label = "Item inventory", help = "Record bag slots and bag/bank counts for characters you play with this on.\nUse the bag character dropdown to view saved bags. Log into each alt after updating to record its slots; visit banks to record bank contents." },
         { key = "playerItemLevel", label = "Player equipment level", help = "Inspect nearby players when possible; recent results are cached." },
         { key = "classNames", label = "Class color names", help = "Use each player's class color for their tooltip name." },
         { key = "unitLevelColors", label = "Level difficulty colors", help = "Color the level number in unit tooltips by difficulty relative to your level.\nAdd a black outline to target and focus level numbers." },
@@ -2762,7 +2760,7 @@ function GUI:BuildMacros()
     local panel = CreateFrame("Frame", nil, self.content)
     self.macroPanel = panel
     panel:SetPoint("TOPLEFT", 0, -88)
-    panel:SetSize(780, 425)
+    panel:SetSize(780, 390)
     panel:Show()
     self.macroSelected = Suite.Macros:Entries()[1]
     local list = self:CreateSuiteScrollFrame(panel)
@@ -2874,14 +2872,9 @@ function GUI:BuildMacros()
     end)
     preview:SetScript("OnEscapePressed", function(box) box:ClearFocus(); self.frame:Hide() end)
     self.macroSave = MacroButton(panel, 288, -357, 492, "Create macro", function() Suite.Macros:Save(self.macroSelected) end)
-    self.macroUpdates = MacroButton(panel, 0, -393, 780, "", function()
-        Suite.Set("macroUpdates", not Suite.db.macroUpdates)
-        self:RefreshMacros()
-    end)
     -- Multiline edit boxes can receive input beyond their scroll viewport.
-    -- Keep both actions above the copyable preview's entire input frame.
+    -- Keep the save action above the copyable preview's entire input frame.
     self.macroSave:SetFrameLevel(preview:GetFrameLevel() + 1)
-    self.macroUpdates:SetFrameLevel(preview:GetFrameLevel() + 1)
     self:RefreshMacros()
 end
 
@@ -2990,12 +2983,11 @@ function GUI:RefreshMacros()
     self.macroCombat.label:SetText(entry.recipe == "food" and "Combat: Healthstone + healing potion\nBoth are attempted when pressed." or "Combat: mana potion")
     self.macroPreviewBody = body or "#showtooltip"
     self.macroPreview:SetText(self.macroPreviewBody)
-    self.macroStatus:SetText(paused and "Changes are paused until combat ends." or macros.statuses[entry] or detail or "")
-    local statusError = paused or pending or (macros.statuses[entry] and macros.statusErrors[entry])
-    local statusColor = statusError and palette.error
-        or (macros.statuses[entry] and macros.statusErrors[entry] == false and palette.accent) or palette.muted
+    local status, statusError = macros:PreviewStatus(entry, body, detail, pending)
+    self.macroStatus:SetText(paused and "Changes are paused until combat ends." or status or "")
+    local statusColor = (paused or statusError) and palette.error
+        or (statusError == false and palette.accent) or palette.muted
     self.macroStatus:SetTextColor(unpack(statusColor))
     self.macroSave.label:SetText(entry.created and "Update macro" or (not pending and not ready and recipe.slot and "Create placeholder" or "Create macro"))
     self.macroSave:SetEnabled(macros:CanSave(entry, body, pending, ready))
-    self.macroUpdates.label:SetText("Keep class spell macros current: " .. (Suite.db.macroUpdates and "On" or "Off") .. " · items check on login/reload and use")
 end

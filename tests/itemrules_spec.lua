@@ -231,10 +231,24 @@ rules:Select(100); rules.frame.remove.OnClick()
 equal(rules:Reserve(100), 20, "removal requires confirmation")
 rules.frame.reserve:SetText("21"); rules.frame.reserve.OnTextChanged()
 equal(rules.confirmRemove, nil, "editing cancels removal confirmation")
+for _, button in ipairs(rules.frame.rows) do
+    if button.itemID == 100 then equal(button.remove.pending, false, "editing clears inline keep-rule removal feedback") end
+end
 Combat(true); rules.frame.OnEvent()
 equal(rules.frame.save:IsEnabled(), false, "combat disables editor actions")
 equal(rules:Save(100, {}, 0), false, "model edits reject combat too")
-Combat(false); rules.frame.OnEvent(); rules.frame:Hide()
+Combat(false); rules.frame.OnEvent()
+Suite.db.itemKeepRulesEnabled = false
+local keepRow
+for _, button in ipairs(rules.frame.rows) do if button.itemID == 999 then keepRow = button end end
+equal(keepRow.remove:IsShown(), true, "saved keep rules have an inline remove button")
+keepRow.remove.OnClick()
+equal(rules:Reserve(999), 3, "inline keep-rule removal requires confirmation")
+keepRow.remove.OnClick()
+equal(rules:Reserve(999), 0, "inline removal clears that item's carried reserve")
+equal(rules:Reserve(100), 20, "inline removal leaves a different item's rules alone")
+equal(Suite.db.itemKeepRulesEnabled, false, "removal does not enable the keep-rule automation")
+rules.frame:Hide()
 for index = #methods, 1, -1 do local entry = methods[index]; entry[1][entry[2]] = entry[3] end
 for key in pairs(deposit) do deposit[key] = nil end; for key, value in pairs(originalDeposit) do deposit[key] = value end
 for key in pairs(sorter) do sorter[key] = nil end; for key, value in pairs(originalSort) do sorter[key] = value end

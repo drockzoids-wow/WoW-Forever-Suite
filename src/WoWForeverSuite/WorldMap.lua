@@ -34,6 +34,52 @@ function Map:Enabled()
     return Suite.db and Suite.IsReadable(Suite.db.revealWorldMap) and Suite.db.revealWorldMap == true
 end
 
+function Map:OutlinesEnabled()
+    return Suite.db and Suite.IsReadable(Suite.db.mapExploreOutlines) and Suite.db.mapExploreOutlines == true
+end
+
+function Map:Active()
+    return self:Enabled() or self:OutlinesEnabled()
+end
+
+function Map:UpdateOutlineButton()
+    local map = WorldMapFrame
+    local border = Widget(map) and map.BorderFrame
+    local viewport = Widget(map) and map.ScrollContainer
+    if not Widget(border) or not Widget(viewport) then return end
+    Suite.AfterCombat("worldMapOutlineButton", function()
+        local button = self.outlineButton
+        if self.outlineButtonParent ~= border then
+            if button then button:Hide() end
+            button = Suite.Theme:ActionButton(border, "", 116, 20, function()
+                if InCombatLockdown() or not Suite.db then return end
+                Suite.db.mapExploreOutlines = not self:OutlinesEnabled()
+                self:Apply()
+                local gui = Suite.GUI
+                if gui.page == "worldmap" and gui.frame and gui.frame:IsShown() then gui:Select("worldmap") end
+            end)
+            button:SetPoint("TOPRIGHT", viewport, "TOPRIGHT", -50, -12)
+            button:SetFrameLevel(border:GetFrameLevel() + 2)
+            button:HookScript("OnEnter", function(control)
+                if not Widget(GameTooltip) then return end
+                GameTooltip:SetOwner(control, "ANCHOR_BOTTOM")
+                GameTooltip:SetText("Exploration outlines")
+                GameTooltip:AddLine("Follow terrain subzone outlines for undiscovered areas. Some areas show a map rectangle where terrain data is unavailable.", 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            local function HideTooltip(control)
+                if Widget(GameTooltip) and GameTooltip.IsOwned and GameTooltip:IsOwned(control) then GameTooltip:Hide() end
+            end
+            button:HookScript("OnLeave", HideTooltip)
+            button:HookScript("OnHide", HideTooltip)
+            self.outlineButton, self.outlineButtonParent = button, border
+        end
+        button.selected = self:OutlinesEnabled()
+        button:SetText(button.selected and "Outlines: On" or "Outlines: Off")
+        button.paint()
+    end)
+end
+
 function Map:Opacity(db)
     local value = (db or Suite.db or {}).mapRevealOpacity
     if not Number(value) then return 0.6 end
@@ -50,7 +96,7 @@ function Map:Hide(pin)
     local record = self.pins[pin]
     if not record then return end
     local deferred = false
-    for _, pool in ipairs({ record.textures, record.coverTextures }) do
+    for _, pool in ipairs({ record.textures, record.coverTextures, record.outlines }) do
         for _, texture in ipairs(pool) do
             if Writable(texture) then texture:Hide() else deferred = true end
         end
@@ -58,7 +104,7 @@ function Map:Hide(pin)
     if deferred and InCombatLockdown() then Suite.AfterCombat("worldMap", function() self:Apply() end) end
 end
 
-function Map:Prepare(pin, map, record)
+function Map:Prepare(pin, map, record, terrain, edgeCount)
     if InCombatLockdown() then return end
     if not self.capacity then
         self.capacity = 0
@@ -69,7 +115,7 @@ function Map:Prepare(pin, map, record)
         end
     end
     -- Prepare a bounded pool for every supported zone so map navigation needs no combat construction/masking.
-    for i = #record.textures + 1, self.capacity do
+    for i = #record.textures + 1, terrain and self.capacity or 0 do
         for _, layer in ipairs({ { record.textures, -1 }, { record.coverTextures, -2 } }) do
             local texture = pin:CreateTexture(nil, "BACKGROUND", nil, layer[2])
             layer[1][i] = texture
@@ -77,6 +123,13 @@ function Map:Prepare(pin, map, record)
             texture:Hide()
             map:AddMaskableTexture(texture)
         end
+    end
+    for i = #record.outlines + 1, edgeCount do
+        local edge = pin:CreateTexture(nil, "ARTWORK", nil, 3)
+        edge:SetColorTexture(1, 0.79, 0.3, 0.95)
+        edge:Hide()
+        map:AddMaskableTexture(edge)
+        record.outlines[i] = edge
     end
 end
 
@@ -102,9 +155,41 @@ local function FileSize(pixels, tileSize)
     return size
 end
 
+local function DrawEdge(pin, edge, x, y, width, height)
+    edge:ClearAllPoints()
+    edge:SetPoint("TOPLEFT", pin, "TOPLEFT", x, -y)
+    edge:SetSize(width, height)
+    edge:Show()
+end
+
+local function DrawOutline(pin, pool, used, bounds)
+    local left, top, right, bottom = unpack(bounds)
+    local width, height = right - left, bottom - top
+    local thickness = math.min(2, width / 2, height / 2)
+    for i, rect in ipairs({
+        { left, top, width, thickness }, { left, bottom - thickness, width, thickness },
+        { left, top, thickness, height }, { right - thickness, top, thickness, height },
+    }) do
+        DrawEdge(pin, pool[used + i], unpack(rect))
+    end
+end
+
+local function DrawTerrainEdges(pin, pool, used, segments)
+    for i = 1, #segments, 4 do
+        local x, y, width, height = segments[i] / 10, segments[i + 1] / 10,
+            (segments[i + 2] - segments[i]) / 10, (segments[i + 3] - segments[i + 1]) / 10
+        -- ADT borders run along terrain cell edges. Center the two-pixel stroke on each edge.
+        if width == 0 then x, width = x - 1, 2 else y, height = y - 1, 2 end
+        used = used + 1
+        DrawEdge(pin, pool[used], x, y, width, height)
+    end
+    return used
+end
+
 function Map:Render(pin)
     self:Hide(pin)
-    if not self:Enabled() then return end
+    local terrain, outlines = self:Enabled(), self:OutlinesEnabled()
+    if not terrain and not outlines then return end
     if InCombatLockdown() then Suite.AfterCombat("worldMap", function() self:Apply() end) end
     if not Widget(pin) or not pin.GetMap or not pin.CreateTexture or not C_Map
         or not C_Map.GetMapArtID or not C_Map.GetMapArtLayers or not C_MapExplorationInfo
@@ -151,37 +236,59 @@ function Map:Render(pin)
     end
     local record = self.pins[pin]
     if not record then return end
-    self:Prepare(pin, map, record)
-    -- Each underlay uses the same asset alpha as its area, including holes and feathered edges.
-    -- No canvas-sized rectangle or native base-tile suppression: sea, coast art and parchment stay native.
-    for _, pool in ipairs({ record.textures, record.coverTextures }) do
-        if #pool ~= self.capacity then return end
-        for _, texture in ipairs(pool) do
-            if not Writable(texture) then Suite.AfterCombat("worldMap", function() self:Apply() end); return end
+    local segments = Suite.MapExploreSegments[artID] or {}
+    local edgeCount = 0
+    if outlines then
+        for index, overlay in ipairs(data.overlays) do
+            local area = segments[index]
+            edgeCount = edgeCount + (area and #area / 4 or overlay[6] and 4 or 0)
         end
     end
+    self:Prepare(pin, map, record, terrain, edgeCount)
+    -- Each underlay uses the same asset alpha as its area, including holes and feathered edges.
+    -- No canvas-sized rectangle or native base-tile suppression: sea, coast art and parchment stay native.
+    local function Ready(pool, capacity)
+        if #pool < capacity then return false end
+        for i = 1, capacity do
+            if not Writable(pool[i]) then Suite.AfterCombat("worldMap", function() self:Apply() end); return false end
+        end
+        return true
+    end
+    terrain = terrain and Ready(record.textures, self.capacity) and Ready(record.coverTextures, self.capacity)
+    outlines = outlines and edgeCount > 0 and Ready(record.outlines, edgeCount)
+    if not terrain and not outlines then return end
     local opacity = self:Opacity()
-    local used = 0
-    for _, overlay in ipairs(data.overlays) do
-        local width, height, x, y, files = unpack(overlay)
+    local used, edges = 0, 0
+    for index, overlay in ipairs(data.overlays) do
+        local width, height, x, y, files, bounds = unpack(overlay)
         local key = ExplorationKey({ textureWidth = width, textureHeight = height, offsetX = x, offsetY = y, fileDataIDs = files })
         if not existing[key] then
-            local columns = math.ceil(width / data.tileWidth)
-            for i, file in ipairs(files) do
-                local column, row = (i - 1) % columns, math.floor((i - 1) / columns)
-                local pixelWidth = math.min(data.tileWidth, width - column * data.tileWidth)
-                local pixelHeight = math.min(data.tileHeight, height - row * data.tileHeight)
-                used = used + 1
-                for _, layer in ipairs({ { record.coverTextures[used], 0.65 }, { record.textures[used], opacity } }) do
-                    local texture, alpha = layer[1], layer[2]
-                    if alpha > 0 then
-                        texture:ClearAllPoints()
-                        texture:SetPoint("TOPLEFT", pin, "TOPLEFT", x + column * data.tileWidth, -(y + row * data.tileHeight))
-                        texture:SetSize(pixelWidth, pixelHeight)
-                        texture:SetTexCoord(0, pixelWidth / FileSize(pixelWidth, data.tileWidth), 0, pixelHeight / FileSize(pixelHeight, data.tileHeight))
-                        texture:SetTexture(file, nil, nil, "TRILINEAR")
-                        texture:SetAlpha(alpha)
-                        texture:Show()
+            if outlines then
+                if segments[index] then
+                    edges = DrawTerrainEdges(pin, record.outlines, edges, segments[index])
+                elseif bounds then
+                    DrawOutline(pin, record.outlines, edges, bounds)
+                    edges = edges + 4
+                end
+            end
+            if terrain then
+                local columns = math.ceil(width / data.tileWidth)
+                for i, file in ipairs(files) do
+                    local column, row = (i - 1) % columns, math.floor((i - 1) / columns)
+                    local pixelWidth = math.min(data.tileWidth, width - column * data.tileWidth)
+                    local pixelHeight = math.min(data.tileHeight, height - row * data.tileHeight)
+                    used = used + 1
+                    for _, layer in ipairs({ { record.coverTextures[used], 0.65 }, { record.textures[used], opacity } }) do
+                        local texture, alpha = layer[1], layer[2]
+                        if alpha > 0 then
+                            texture:ClearAllPoints()
+                            texture:SetPoint("TOPLEFT", pin, "TOPLEFT", x + column * data.tileWidth, -(y + row * data.tileHeight))
+                            texture:SetSize(pixelWidth, pixelHeight)
+                            texture:SetTexCoord(0, pixelWidth / FileSize(pixelWidth, data.tileWidth), 0, pixelHeight / FileSize(pixelHeight, data.tileHeight))
+                            texture:SetTexture(file, nil, nil, "TRILINEAR")
+                            texture:SetAlpha(alpha)
+                            texture:Show()
+                        end
                     end
                 end
             end
@@ -196,14 +303,14 @@ function Map:Cancel()
 end
 
 function Map:Schedule()
-    if not self:Enabled() then return end
+    if not self:Active() then return end
     if self.timer then return end
     if not C_Timer or not C_Timer.NewTimer then self:Refresh(); return end
     local token = self.token
     self.timer = C_Timer.NewTimer(0.05, function()
         if self.token ~= token then return end
         self.timer = nil
-        if self:Enabled() then self:Refresh() end
+        if self:Active() then self:Refresh() end
     end)
 end
 
@@ -243,13 +350,13 @@ function Map:Refresh()
             active[pin] = true
             if not self.pins[pin] then
                 if InCombatLockdown() then Suite.AfterCombat("worldMap", function() self:Apply() end); break end
-                self.pins[pin] = { textures = {}, coverTextures = {} }
+                self.pins[pin] = { textures = {}, coverTextures = {}, outlines = {} }
                 hooksecurefunc(pin, "RefreshOverlays", function()
-                    if self:Enabled() then self:Render(pin) end
+                    if self:Active() then self:Render(pin) end
                 end)
                 if pin.RemoveAllData then
                     hooksecurefunc(pin, "RemoveAllData", function()
-                        if self:Enabled() then self:Hide(pin) end
+                        if self:Active() then self:Hide(pin) end
                     end)
                 end
             end
@@ -260,9 +367,10 @@ function Map:Refresh()
 end
 
 function Map:Apply()
+    self:UpdateOutlineButton()
     self:Cancel()
     Suite.pending.worldMap = nil
-    if not self:Enabled() then
+    if not self:Active() then
         for pin in pairs(self.pins) do self:Hide(pin) end
         if self.events then self.events:UnregisterAllEvents() end
         return
@@ -273,7 +381,7 @@ function Map:Apply()
         return
     end
     Suite.AfterCombat("worldMap", function()
-        if not self:Enabled() then return end
+        if not self:Active() then return end
         if not self.events then
             self.events = CreateFrame("Frame")
             self.events:SetScript("OnEvent", function(_, event)

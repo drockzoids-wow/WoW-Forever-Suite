@@ -171,7 +171,7 @@ equal(Suite.db.windowTools, false, "sorting works with window movement disabled"
 Suite.Apply = function() sorter:Apply() end
 Suite.GUI.rows[1].OnClick(); equal(Suite.db.sortBagsOnOpen, false, "bag-sort toggle saves disabling")
 equal(Suite.db.windowTools, false, "bag-sort toggle leaves window movement unchanged")
-equal(Suite.db.offlineBank, false, "bag-sort toggle leaves bank snapshots unchanged")
+equal(Suite.db.offlineBank, true, "bag-sort toggle leaves bank snapshots active")
 SlashCmdList.WOWFOREVERSUITE("bags"); equal(Suite.GUI.page, "bags", "slash bags opens the correct settings page")
 Suite.Apply = oldApply
 Suite.db.sortBagsOnOpen = false; sorter:Apply()

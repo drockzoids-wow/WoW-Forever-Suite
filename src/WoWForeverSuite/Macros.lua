@@ -425,7 +425,7 @@ function Macros:Generate(entry, snapshot, currentItem)
         return nil, "Combat supply data is loading. Existing text is kept.", true
     end
     local item, note, pending
-    local preferred = entry.item or not recipe.slot and currentItem
+    local preferred = entry.item or not recipe.slot and entry.recipe ~= "bandage" and currentItem
     if preferred then
         if snapshot.pendingByID and snapshot.pendingByID[preferred] then
             return nil, "Chosen item data is loading. Existing text is kept.", true
@@ -439,7 +439,7 @@ function Macros:Generate(entry, snapshot, currentItem)
         local best = snapshot.best.food
         if best and (best.experienceBonus or 0) > (item and item.experienceBonus or 0) then item = best end
     end
-    if not item and recipe.slot then item, note, pending = Items:WeaponStone(snapshot, recipe.slot)
+    if recipe.slot and (not item or item.family) then item, note, pending = Items:WeaponStone(snapshot, recipe.slot, item)
     elseif not item and entry.recipe == "item" then
         if not entry.item then return nil, "Choose a carried item first.", true end
         note = "Chosen item is not carried. Restock it or choose another item."
@@ -571,6 +571,22 @@ function Macros:Owned(entry, replaceEdited)
     end
     return index, nil, old
 end
+function Macros:PreviewStatus(entry, body, detail, pending)
+    if pending then return detail, true end
+    local status, failed = self.statuses[entry], self.statusErrors[entry]
+    if entry.created and body then
+        if EditorOpen() then return "Close Blizzard's Macros window before updating.", true end
+        local index, problem, saved = self:Owned(entry)
+        if problem then return problem, true end
+        if not index then return "Macro missing. Click Update macro to make it again.", true end
+        if not SameBody(saved, body) then
+            if failed then return status or detail, true end
+            return "Preview differs from the saved General macro."
+        end
+        if not failed then return status or "Current in General macros.", false end
+    end
+    return status or detail, failed
+end
 function Macros:Write(entry, body, explicit, replaceEdited)
     if InCombatLockdown() then return false, "Create or update after combat." end
     if not self:Applicable(entry) then return false, "This recipe is for another class." end
@@ -601,6 +617,7 @@ function Macros:Write(entry, body, explicit, replaceEdited)
     if not readable or name ~= entry.name or not SameBody(saved, body) then return false, "The client did not confirm the saved macro." end
     Suite.db.macroOwnership[name], entry.created = saved, true
     self:WatchUses()
+    if index then return true, "Saved in General macros." end
     return true, "Saved in General macros. Drag it from Blizzard's Macros window to an action bar."
 end
 
@@ -717,10 +734,10 @@ function Macros:Refresh(refreshItems)
 end
 function Macros:Status()
     self:SyncGeneral()
-    Suite.Print("Class spell updates: " .. (Suite.db.macroUpdates and "On" or "Off") .. " · item macros: login/reload and after use"
+    Suite.Print("Class spells update automatically · supplies: bag changes · coatings: weapon swaps"
         .. " · completed refreshes: " .. (self.refreshes or 0) .. " · item checks: " .. (self.useChecks or 0))
     Suite.Print("Last macro event: " .. (self.lastEvent or "none since reload")
-        .. (self.timer and " · refresh queued" or " · no refresh queued"))
+        .. ((self.timer or self.useTimer) and " · refresh queued" or " · no refresh queued"))
     local snapshot, count = Items:Scan(), 0
     for _, entry in ipairs(Suite.macroDB.entries) do
         if entry.created and self:Applicable(entry) then
@@ -734,6 +751,8 @@ function Macros:Status()
                     if problem then note = problem
                     elseif not index then note = "Macro missing. Click Create to make it again."
                     elseif SameBody(old, body) then note = "Current in General macros."
+                    elseif entry.recipe == "food" or entry.recipe == "water" or entry.recipe == "bandage"
+                        or self.byRecipe[entry.recipe].slot then note = "Preview differs from the saved General macro."
                     elseif self:ItemRecipe(entry) then note = "Item macros are checked after use."
                     elseif not Suite.db.macroUpdates then note = "Class spell updates are Off."
                     else note = "Supplies changed. Last update: " .. (self.statuses[entry] or "awaiting an event.") end
@@ -800,7 +819,9 @@ end
 function Macros:QueueUsed(delay)
     if self.useTimer then self.useTimer:Cancel(); self.useTimer = nil end
     if self.useExpiry then self.useExpiry:Cancel(); self.useExpiry = nil end
-    if not self.used or InCombatLockdown() or EditorOpen() then return end
+    if not self.used or InCombatLockdown() then return end
+    self:WatchEditor()
+    if EditorOpen() then return end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
     self.useTimer = C_Timer.NewTimer(delay, function() self.useTimer = nil; self:CheckUsed() end)
 end
@@ -816,6 +837,7 @@ function Macros:CheckUsed()
     if EditorOpen() then return end
     self.useChecks = (self.useChecks or 0) + 1
     local snapshot = Items:Scan()
+    if self.visible then self.snapshot = snapshot end
     self.useWaiting = {}
     self.useBagWaiting = snapshot.incomplete == true
     for entry in pairs(self.used) do
@@ -844,6 +866,17 @@ function Macros:CheckUsed()
     if not next(self.used) then self:FinishUsed() end
     self:Notify()
 end
+function Macros:TrackItemCheck(entry)
+    if not self.useEvents then return false end -- Prepared outside combat by WatchUses.
+    if not self.used then
+        self.used = {}
+        for _, event in ipairs({ "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
+            "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT" }) do self.useEvents:RegisterEvent(event) end
+    end
+    self.used[entry] = true
+    self.useWaiting, self.useBagWaiting = nil, nil
+    return true
+end
 function Macros:Used(macro)
     if not Suite.IsReadable(macro) then return end
     local name = macro
@@ -853,27 +886,28 @@ function Macros:Used(macro)
     if not ValidName(name) then return end
     for _, entry in ipairs(Suite.macroDB and Suite.macroDB.entries or {}) do
         if entry.name == name and entry.created and self:ItemRecipe(entry) then
-            if not self.useEvents then return end -- Prepared outside combat by WatchUses.
-            self.used = self.used or {}; self.used[entry] = true
-            self.lastEvent = "Item macro: " .. name
-            self.useWaiting = nil
-            self.useBagWaiting = nil
-            if self.useExpiry then self.useExpiry:Cancel(); self.useExpiry = nil end
-            for _, event in ipairs({ "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
-                "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT" }) do self.useEvents:RegisterEvent(event) end
-            self:QueueUsed(1) -- One fallback check if an attempted use produces no bag event.
+            if self:TrackItemCheck(entry) then
+                self.lastEvent = "Item macro: " .. name
+                self:QueueUsed(1) -- One fallback check if an attempted use produces no bag event.
+            end
             return
         end
     end
 end
-function Macros:CheckFood(reason)
+function Macros:CheckSupplies(reason, slot)
+    if reason == "PLAYER_EQUIPMENT_CHANGED" and (not Number(slot) or slot ~= 16 and slot ~= 17) then return end
+    local queued
     for _, entry in ipairs(Suite.macroDB and Suite.macroDB.entries or {}) do
-        if entry.recipe == "food" and entry.created then
-            self:Used(entry.name)
-            self.lastEvent = reason
-            self:QueueUsed(0.15)
-            return
+        if entry.created then
+            local hand = self.byRecipe[entry.recipe].slot
+            local affected = slot and hand == slot
+                or not slot and (hand or entry.recipe == "food" or entry.recipe == "water" or entry.recipe == "bandage")
+            if affected and self:TrackItemCheck(entry) then queued = true end
         end
+    end
+    if queued then
+        self.lastEvent = reason
+        self:QueueUsed(0.15)
     end
 end
 function Macros:WatchUses()
@@ -894,7 +928,7 @@ function Macros:WatchUses()
         frame:HookScript("OnShow", function(owner)
             local id = owner.GetID and owner:GetID()
             if not Number(id) or id < 0 or id > 5 or id % 1 ~= 0 then return end
-            self:CheckFood("Bags opened")
+            self:CheckSupplies("Bags opened")
         end)
     end
     Watch(ContainerFrameCombinedBags)
@@ -913,13 +947,16 @@ function Macros:WatchUses()
             elseif not self.useWaiting or self.useBagWaiting or event == "PLAYER_REGEN_ENABLED" then self:QueueUsed(0.15) end
         end)
     end
-    -- Keep food inventory observation separate from the temporary data/use wait:
-    -- FinishUsed releases that wait, but new stock must still prepare FS Food.
-    if not self.foodEvents then
-        self.foodEvents = CreateFrame("Frame")
-        self.foodEvents:SetScript("OnEvent", function(_, event) self:CheckFood(event) end)
-        self.foodEvents:RegisterEvent("BAG_UPDATE_DELAYED")
-        self.foodEvents:RegisterEvent("PLAYER_LEVEL_UP")
+    -- Keep inventory observation active after the temporary data/use wait ends.
+    if not self.supplyEvents then
+        self.supplyEvents = CreateFrame("Frame")
+        self.supplyEvents:SetScript("OnEvent", function(_, event, slot)
+            if event == "PLAYER_EQUIPMENT_CHANGED" then self:CheckSupplies(event, slot)
+            else self:CheckSupplies(event) end
+        end)
+        self.supplyEvents:RegisterEvent("BAG_UPDATE_DELAYED")
+        self.supplyEvents:RegisterEvent("PLAYER_LEVEL_UP")
+        self.supplyEvents:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     end
     if not self.runHook and type(RunMacro) == "function" then
         hooksecurefunc("RunMacro", function(macro) self:Used(macro) end); self.runHook = true

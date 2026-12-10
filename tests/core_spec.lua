@@ -5,6 +5,14 @@ local hidden = setmetatable({ secret = true }, {
 local db = Suite.InitializeDB(hidden)
 equal(db.squareMinimap, false, "restricted saved root uses independent defaults")
 equal(db.minimapButton, true, "restricted saved root preserves the visible launcher default")
+for _, key in ipairs({ "itemLevels", "itemTooltipLevels", "characterItemLevel" }) do
+    equal(db[key], true, "new settings show " .. key)
+    equal(Suite.InitializeDB({ [key] = false })[key], false, "a saved opt-out survives for " .. key)
+end
+for _, key in ipairs({ "macroUpdates", "inventorySearch", "itemInventory", "offlineBank", "bagMoney" }) do
+    equal(Suite.InitializeDB({ [key] = false })[key], true, "legacy opt-out adopts always-on " .. key)
+    equal(Suite.Profiles:Settings({ [key] = false }, true)[key], nil, "profile overrides cannot disable " .. key)
+end
 
 db = Suite.InitializeDB({ inventory = hidden, windowPositions = hidden, macroOwnership = hidden, scorePreset = hidden })
 local priorPositions = Suite.Windows.positions

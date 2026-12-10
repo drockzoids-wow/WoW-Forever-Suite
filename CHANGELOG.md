@@ -1,5 +1,13 @@
 # Forever Suite
 
+## 1.0.38 — December 10, 2026
+
+- Drink, bandage, and weapon-coating macros refresh when you restock. Coating macros also follow weapon swaps, and automatic bandages choose the strongest usable bandage you carry.
+- Macro Builder checks that its preview matches the saved General macro before showing it as current. Custom item macros stay tied to the chosen item.
+- Class spell macros, cross-character item search, inventory counts in tooltips, bank snapshots, and coin-hover balances work without setup switches. The three equipment item-level displays default to on for new settings.
+- Use **Outlines** on the world map to see undiscovered terrain borders, with a map rectangle where a terrain outline is unavailable.
+- Remove saved targets directly from Restock, Supply Checklist, and Item Keep Rules using the row's trash button and confirmation.
+
 ## 1.0.37 — December 9, 2026
 
 - Automatically replace existing enchants now skips the confirmation when you reapply an enchant from the Enchanting window.

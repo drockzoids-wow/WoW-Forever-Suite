@@ -290,7 +290,7 @@ function Items:Scan()
     return snapshot
 end
 
-function Items:WeaponStone(snapshot, slot)
+function Items:WeaponStone(snapshot, slot, preferred)
     if type(GetInventoryItemID) ~= "function" or not C_Item or type(C_Item.GetItemInfoInstant) ~= "function" then
         return nil, "Weapon data is unavailable.", true
     end
@@ -299,9 +299,16 @@ function Items:WeaponStone(snapshot, slot)
     if id == nil then return nil, "No weapon equipped in this hand." end
     if not Number(id) or id < 1 then return nil, "Weapon data is unavailable.", true end
     local read, _, _, _, _, _, class, subclass = pcall(C_Item.GetItemInfoInstant, id)
-    if not read or not Number(class) or not Number(subclass) then return nil, "Weapon data is loading.", true end
+    if not read or not Number(class) or not Number(subclass) then
+        if snapshot.pendingByID then
+            snapshot.pendingByID[id] = true
+            self:Request(id)
+        end
+        return nil, "Weapon data is loading.", true
+    end
     local family = class == 2 and families[subclass]
     if not family then return nil, "This hand has no weapon that takes an ordinary stone." end
+    if preferred and preferred.family == family then return preferred end
     if snapshot.pending and snapshot.pending[family] then return nil, "Matching stone data is loading. Existing text is kept.", true end
     local chosen
     for _, item in ipairs(snapshot.list) do

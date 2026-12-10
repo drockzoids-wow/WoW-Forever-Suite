@@ -1,5 +1,29 @@
 # Forever Suite in game testing
 
+## Automatic supply macros and built-in features — December 10, 2026
+
+1. With an existing FS Bandage on a bar and Macro Builder closed, buy a stronger bandage while still carrying a weaker one. Confirm the icon and first use follow the stronger bandage. Repeat with an explicit preference and exhaust the preferred supply, then restock it. Verify that the same macro slot is retained.
+2. Equip a sharp main hand and a blunt off hand with matching stones carried, then replace each weapon in turn. Check that its existing coating macro is ready before the first press and the other hand stays correct. Test an explicit preferred stone, combat deferral, an open macro editor, and reload. A custom item macro should keep its chosen item through bag and weapon changes.
+3. Load a new profile and a legacy profile with the old switches off. Check class macro maintenance after learning a spell, item search, bag/bank tooltip counts, saved banks, and coin-hover balances. Confirm the removed controls are absent from Setup and settings search. Toggle each item-level display off, reload and switch profiles to check that existing choices persist. Record client build, Interface, native results and taint.
+
+## Drink macro refresh after restocking — December 10, 2026
+
+1. Put an existing automatic FS Drink with Ice Cold Milk on an action bar. Close Macro Builder and Blizzard's macro editor. Sell all the milk and buy Melon Juice while staying at the vendor. Confirm the same button switches to Melon Juice and uses it on the first out-of-combat press without clicking Update macro.
+2. Repeat with Macro Builder open. Check the preview against the native General macro body. With Blizzard's macro editor open or in combat, verify the saved body waits and updates when safe. Reload and verify the existing slot and saved body still match. An externally edited macro should report its pause reason and retain the edit.
+3. If the icon and saved text disagree, capture the action-button tooltip and native General macro body along with `/wfs macrostatus`, actual build and Interface. Native results and taint checks are pending.
+
+## Inline item list removal — December 10, 2026
+
+1. Open a vendor and Restock. Check that the trash icon sits between Item and Carried and stays distinct from long names and the quantity and automatic-purchase controls. Click it once to confirm the row remains and the icon changes color, then again to remove the target without closing the vendor. Check that the item's purchase selection disappears, other items stay selected, and the Supply Checklist updates.
+2. Remove a saved target in standalone Restock and a manual target in Supply Checklist. Check pagination, cancellation on a page change or combat, and that a profession material row has no manual target removal control.
+3. Remove a row in Item Keep Rules with the feature off. Confirm only that item's saved rule and current character's reserve are cleared. Check that removal stays unavailable during combat and that the editor does not enable the feature. Native appearance and input are pending.
+
+## World map exploration outlines — December 9, 2026
+
+1. Open a partly discovered Mulgore map and confirm **Outlines: Off** appears inside the upper-right map viewport. Toggle it on with terrain reveal disabled. Check the stepped terrain polygons and compare them with the native player marker. Zoom and pan near the edges, and repeat in maximized and minimized modes and at a small UI scale. The control should stay fixed while the polygons follow the map.
+2. Compare a terrain outline with nearby terrain as you walk into a new area. Record where discovery occurs relative to the outline and check that the entire outline disappears. Switch zones, revisit a fully explored zone, and close, reopen and reload. Check that a map rectangle appears where there is no matching terrain data.
+3. Check outlines with terrain reveal on at 0% and 60%, then turn outlines off. Check native map pins, zoom and window controls. Verify combat uses the prepared texture pool and a larger map that needs more edges waits until combat ends. Record the actual client build, Interface version, appearance and any taint errors.
+
 ## Profession routes and shopping plans — December 9, 2026
 
 1. In Engineering, open Leveling and confirm the default finish is Thorium Tubes. From Route choose Thorium Shells. Confirm the guide and Track remaining preview switch to the shell recipe and show 66 fewer Thorium Bars before skill 260. At 285, check that the shell plan requests 15 Dense Blasting Powder. Switch back and verify the tube recipe returns.

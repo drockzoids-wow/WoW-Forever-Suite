@@ -151,10 +151,11 @@ for index, page in ipairs(setup.pages) do
     end
 end
 equal(total > 60, true, "guide includes newer tools beyond the original 36 choices")
+for key in pairs(Suite.alwaysEnabled) do equal(keys[key], nil, "guide omits built-in feature " .. key) end
 for _, key in ipairs({ "autoOpenContainers", "questItemButton", "levelingBar", "zoneReputation", "playerBuffBorders", "targetThreat",
     "missingBuffs", "missingBuffSelf", "missingBuffOutgoing", "missingBuffIncoming", "missingBuffClass", "progressBarSegments",
-    "borderColorMode", "bagSpaceAlert", "reverseCombinedBags", "reverseBagSlots", "inventorySearch", "characterDashboard",
-    "classNames", "modifierDisenchant", "disenchantModifier", "macroUpdates", "audioSync" }) do
+    "borderColorMode", "bagSpaceAlert", "reverseCombinedBags", "reverseBagSlots", "characterDashboard",
+    "classNames", "modifierDisenchant", "disenchantModifier", "audioSync" }) do
     equal(keys[key], true, "guide includes supported newer choice: " .. key)
 end
 for _, key in ipairs({ "trainingPlanner", "trainingAuto", "trainingLevelUp", "trainingSpellbook", "chatHistory",

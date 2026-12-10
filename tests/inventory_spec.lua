@@ -74,7 +74,8 @@ bags[5] = { slots = 1, Item(100, 3) }
 bags[6] = { slots = 2, Item(100, 10), Item(6948, 1) }
 bags[7] = { slots = 1, Item(100, 20) }
 bags[13] = { slots = 1, Item(100, 50) }
-equal(Suite.db.itemInventory, false, "inventory starts off independently")
+equal(Suite.db.itemInventory, true, "recorded inventory starts on")
+Suite.db.itemInventory, Suite.db.inventorySearch = false, false
 inventory:Apply()
 equal(frames, 0, "disabled inventory constructs no frames")
 equal(calls, 0, "disabled inventory does not scan bags")
@@ -340,8 +341,9 @@ Fire("BAG_UPDATE_DELAYED"); Flush()
 equal(lastOwner.bagView, lastSlots, "late bag updates after logout cannot overwrite the snapshot")
 bags[0][1] = lastItem
 Fire("PLAYER_ENTERING_WORLD")
-Suite.db.itemInventory = false; inventory:Apply()
-equal(TimerCount(), 0, "disable cancels pending work")
+Suite.db.itemInventory, Suite.db.inventorySearch = false, false
+inventory:Apply()
+equal(TimerCount(), 0, "tearing down inventory consumers cancels pending work")
 equal(next(inventory.events.registered), nil, "disable removes every feature event")
 local callsBefore = calls
 Fire("BAG_UPDATE_DELAYED"); Flush()

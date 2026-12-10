@@ -250,19 +250,22 @@ end
 
 -- Suite-owned dismiss/remove controls: a font-independent cross with a quiet,
 -- borderless hit target. Callers retain their own placement and action guards.
-function Theme:IconButton(parent, caption, callback, destructive)
+function Theme:IconButton(parent, caption, callback, destructive, symbol)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(24, 24)
     button:EnableMouse(true); button:RegisterForClicks("LeftButtonUp")
     local wash = button:CreateTexture(nil, "BACKGROUND")
     wash:SetAllPoints(); wash:SetColorTexture(0.41, 0.84, 0.75, 0)
     local strokes = {}
-    for index = 1, 2 do
+    local icon = symbol == "trash" and {
+        { -6, 4, 6, 4 }, { -2, 6, 2, 6 }, { -4, 2, -3, -5 },
+        { 4, 2, 3, -5 }, { -3, -5, 3, -5 }, { 0, 2, 0, -3 },
+    } or { { -4, 4, 4, -4 }, { -4, -4, 4, 4 } }
+    for index, line in ipairs(icon) do
         local stroke = button:CreateLine(nil, "ARTWORK")
-        local y = index == 1 and 4 or -4
         stroke:SetThickness(1.5)
-        stroke:SetStartPoint("CENTER", button, -4, y)
-        stroke:SetEndPoint("CENTER", button, 4, -y)
+        stroke:SetStartPoint("CENTER", button, line[1], line[2])
+        stroke:SetEndPoint("CENTER", button, line[3], line[4])
         strokes[index] = stroke
     end
     local hovered, pressed = false, false
@@ -270,7 +273,7 @@ function Theme:IconButton(parent, caption, callback, destructive)
         return not button.IsEnabled or button:IsEnabled()
     end
     local function Paint()
-        local active = hovered and Enabled()
+        local active = (hovered or button.pending) and Enabled()
         local r, g, b = 0.55, 0.65, 0.7
         if active then
             if destructive then r, g, b = 1, 0.48, 0.44
@@ -284,11 +287,15 @@ function Theme:IconButton(parent, caption, callback, destructive)
     local function HideTooltip()
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
     end
-    button:SetScript("OnEnter", function()
-        hovered = true; Paint()
+    local function ShowTooltip()
         if Enabled() and GameTooltip and GameTooltip.SetOwner and GameTooltip.SetText then
-            GameTooltip:SetOwner(button, "ANCHOR_RIGHT"); GameTooltip:SetText(caption); GameTooltip:Show()
+            GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+            GameTooltip:SetText(button.pending and "Click again to confirm removal" or caption)
+            GameTooltip:Show()
         end
+    end
+    button:SetScript("OnEnter", function()
+        hovered = true; Paint(); ShowTooltip()
     end)
     button:SetScript("OnLeave", function() hovered, pressed = false, false; Paint(); HideTooltip() end)
     button:SetScript("OnMouseDown", function(_, mouse) if mouse == "LeftButton" then pressed = true; Paint() end end)
@@ -298,7 +305,18 @@ function Theme:IconButton(parent, caption, callback, destructive)
     button:SetScript("OnEnable", Paint)
     button:SetScript("OnClick", callback)
     Paint()
+    if symbol == "trash" then
+        function button:SetPending(pending)
+            if self.pending == pending then return end
+            self.pending = pending; Paint()
+            if hovered then ShowTooltip() end
+        end
+    end
     return button
+end
+
+function Theme:RemoveButton(parent, caption, callback)
+    return self:IconButton(parent, caption, callback, true, "trash")
 end
 
 function Theme:Refresh()

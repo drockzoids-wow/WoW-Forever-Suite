@@ -355,10 +355,7 @@ GameTooltip.SetItemByID = function(self, id)
 end
 thorium:OnEnter()
 equal(tooltipIDs[#tooltipIDs], 12359, "hover uses exact native item ID")
-equal(#GameTooltip.lines, 0, "hover preserves disabled inventory setting")
-equal(Suite.db.itemInventory, false, "hover never enables recording or counts")
-Suite.db.itemInventory = true
-thorium:OnEnter()
+equal(Suite.db.itemInventory, true, "profession hover leaves built-in inventory active")
 local tooltipText = {}
 for _, line in ipairs(GameTooltip.lines) do tooltipText[#tooltipText + 1] = table.concat(line, " ") end
 tooltipText = table.concat(tooltipText, "\n")

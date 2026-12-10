@@ -316,14 +316,16 @@ function Items:Refresh()
 end
 
 function Items:Initialize()
+    if not self.qualityHook and type(SetItemButtonQuality) == "function" then
+        hooksecurefunc("SetItemButtonQuality", function(button, _, item) self:Track(button, item, true) end)
+        self.qualityHook = true
+    end
+    if ItemButtonMixin and self.qualityMixin ~= ItemButtonMixin and type(ItemButtonMixin.SetItemButtonQuality) == "function" then
+        hooksecurefunc(ItemButtonMixin, "SetItemButtonQuality", function(button, _, item) self:Track(button, item, true) end)
+        self.qualityMixin = ItemButtonMixin
+    end
     if self.initialized then return end
     self.initialized = true
-    if SetItemButtonQuality then hooksecurefunc("SetItemButtonQuality", function(button, _, item)
-        self:Track(button, item, true)
-    end) end
-    if ItemButtonMixin and ItemButtonMixin.SetItemButtonQuality then
-        hooksecurefunc(ItemButtonMixin, "SetItemButtonQuality", function(button, _, item) self:Track(button, item, true) end)
-    end
     self.events = CreateFrame("Frame")
     self.events:SetScript("OnEvent", function(_, event, itemID)
         if event == "GET_ITEM_INFO_RECEIVED" and Suite.IsReadable(itemID) and itemID then self.requested[itemID] = nil end
@@ -333,7 +335,7 @@ function Items:Initialize()
             self.refreshTimer = nil
             if self.scanQueued then
                 self.scanQueued = nil
-                Suite.AfterCombat("itemScan", function() self:ScanVisible() end)
+                Suite.AfterCombat("itemScan", function() self:Initialize(); self:ScanVisible() end)
             else self:ScanContainers() end
             self:Refresh()
         end)

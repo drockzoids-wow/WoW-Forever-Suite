@@ -102,7 +102,11 @@ end
 function Supplies:Remove(id)
     if InCombatLockdown() or not Integer(id, 1, 2147483647) or not self.db then return false end
     for index, entry in ipairs(self.db.entries) do
-        if entry.id == id then table.remove(self.db.entries, index); return true end
+        if entry.id == id then
+            table.remove(self.db.entries, index)
+            if self.confirmRemove == id then self.confirmRemove = nil end
+            return true
+        end
     end
     return false
 end
@@ -173,28 +177,60 @@ function Supplies:ItemTooltip(row)
     if not OwnsTooltip(tip, row) or not pcall(tip.SetItemByID, tip, row.supplyID) or not OwnsTooltip(tip, row) then self:HideTooltip(); return end
     if not pcall(tip.Show, tip) then self:HideTooltip() end
 end
+local function ItemInput(value)
+    if not Read(value, "string") or #value > 512 then return end
+    local id = value:match("^%s*(%d+)%s*$") or value:match("|Hitem:(%d+):") or value:match("^item:(%d+)")
+    id = id and tonumber(id); return Integer(id, 1, 2147483647) and id or nil
+end
 function Supplies:Refresh()
     self:CancelRefresh()
     local hovered = self.hovered
     self:HideTooltip()
     if not self.frame or not self.frame:IsShown() then return end
     self.rows = self:Rows(self:Counts()); Paging(self, self.rows)
+    local combat = InCombatLockdown()
+    if combat then self.confirmRemove = nil end
     for index, widget in ipairs(self.frame.rows) do
         local row = self.rows[index + (self.page - 1) * 8]
         widget.supplyID = row and row.id or nil
+        widget.manualTargetID = row and not row.profession and row.id or nil
+        widget.remove:SetShown(widget.manualTargetID ~= nil)
+        widget.remove:SetEnabled(not combat and widget.manualTargetID ~= nil)
+        widget.remove:SetPending(widget.manualTargetID ~= nil and self.confirmRemove == widget.manualTargetID)
         if row then Suite.Items:SetListIcon(widget.icon, row.id) end
     end
     if not InCombatLockdown() and hovered and Call(MouseIsOver, hovered) == true then self:ItemTooltip(hovered) end
     self.frame.context:SetText("Manual targets count carried bags. Profession plans count all recorded characters and banks.\nClick a profession row to open its shopping list. Targets belong to this character.")
-    self.frame.status:SetText(InCombatLockdown() and "Paused in combat. Retry after combat."
+    self.frame.status:SetText(combat and "Paused in combat. Retry after combat."
+        or self.confirmRemove and "Click the remove control again to confirm."
         or not self:Enabled() and "Tracking is off. Enable it in Supply Checklist settings to count carried items."
-        or #self.rows == 0 and "Your checklist is empty. Add an item below." or "Select an item to change its target or remove it. No items are bought or used.")
+        or #self.rows == 0 and "Your checklist is empty. Add an item below." or "Select an item to change its target. Use the trash icon to remove a manual target.")
     for _, widget in ipairs({ self.frame.save, self.frame.remove }) do widget:SetEnabled(not InCombatLockdown()) end
+    self.frame.remove.label:SetText(self.confirmRemove and self.confirmRemove == ItemInput(self.frame.item:GetText())
+        and "Confirm remove" or "Remove item")
 end
-local function ItemInput(value)
-    if not Read(value, "string") or #value > 512 then return end
-    local id = value:match("^%s*(%d+)%s*$") or value:match("|Hitem:(%d+):") or value:match("^item:(%d+)")
-    id = id and tonumber(id); return Integer(id, 1, 2147483647) and id or nil
+function Supplies:ConfirmRemoveTarget(id)
+    local frame = self.frame
+    if InCombatLockdown() or not frame or not frame:IsShown() then return end
+    local found
+    for _, entry in ipairs(self.db.entries) do if entry.id == id then found = true; break end end
+    if not found then frame.status:SetText("Select a saved item first."); return end
+    if self.confirmRemove ~= id then
+        self.confirmRemove = id
+        self:Refresh()
+        return
+    end
+    if not self:Remove(id) then return end
+    if ItemInput(frame.item:GetText()) == id then frame.item:SetText(""); frame.quantity:SetText("") end
+    self.confirmRemove = nil; frame.remove.label:SetText("Remove item")
+    self:Refresh()
+    frame.status:SetText("Supply target removed.")
+    local restock = Suite.MerchantRestock
+    if restock.frame and restock.frame:IsShown() then
+        restock.selected[id] = nil
+        if restock.confirmRemove == id then restock.confirmRemove = nil end
+        restock:Refresh()
+    end
 end
 function Supplies:TakeCursorItem(merchantItemID)
     if InCombatLockdown() then return end
@@ -250,8 +286,8 @@ function Supplies:Open(owner)
             row.detail:SetWordWrap(false); row.detail:SetHeight(12)
             frame.rows[index] = row
         end
-        frame.previous = Button(frame, "Previous", 14, -544, 90, function() self.page = self.page - 1; self:Refresh() end)
-        frame.next = Button(frame, "Next", 112, -544, 90, function() self.page = self.page + 1; self:Refresh() end)
+        frame.previous = Button(frame, "Previous", 14, -544, 90, function() self.page = self.page - 1; self.confirmRemove = nil; self:Refresh() end)
+        frame.next = Button(frame, "Next", 112, -544, 90, function() self.page = self.page + 1; self.confirmRemove = nil; self:Refresh() end)
         frame.page = Label(frame, 218, -550, 90)
         frame.wheelArea = Suite.Theme:PageWheel(frame, frame.rows, frame.previous, frame.next, frame.next)
         -- The drop target only fills this editor; saving remains explicit.
@@ -261,7 +297,13 @@ function Supplies:Open(owner)
             box:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE"); box:SetAutoFocus(false)
             box:SetTextInsets(6, 6, 0, 0); box:SetMaxLetters(maximum)
             box:SetScript("OnEscapePressed", function() box:ClearFocus(); frame:Hide() end)
-            box:SetScript("OnTextChanged", function() self.confirmRemove = nil; if frame.remove then frame.remove.label:SetText("Remove item") end end)
+            box:SetScript("OnTextChanged", function()
+                if not self.confirmRemove then return end
+                self.confirmRemove = nil
+                for _, row in ipairs(frame.rows) do row.remove:SetPending(false) end
+                frame.remove.label:SetText("Remove item")
+                frame.status:SetText("Removal canceled.")
+            end)
             return box
         end
         Label(frame, 14, -486, 250, 10):SetText("Drop item, ID or pasted link")
@@ -272,11 +314,18 @@ function Supplies:Open(owner)
         frame.item:HookScript("OnMouseDown", function(_, button) if button == "LeftButton" then self:ReceiveItem() end end)
         for _, row in ipairs(frame.rows) do
             row.icon = Suite.Items:CreateListIcon(row, 30, 5, -5)
-            row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT", 44, -4); row.label:SetWidth(540)
-            row.detail:ClearAllPoints(); row.detail:SetPoint("TOPLEFT", 44, -23); row.detail:SetWidth(540)
+            row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT", 44, -4); row.label:SetWidth(rowWidth - 80)
+            row.detail:ClearAllPoints(); row.detail:SetPoint("TOPLEFT", 44, -23); row.detail:SetWidth(rowWidth - 80)
+            row.remove = Suite.Theme:RemoveButton(row, "Remove supply target", function()
+                if row:IsShown() and row.manualTargetID then self:ConfirmRemoveTarget(row.manualTargetID) end
+            end)
+            row.remove:SetPoint("RIGHT", -6, 0)
             row:SetScript("OnEnter", function(owner) self:ItemTooltip(owner) end)
             row:SetScript("OnLeave", function(owner) if self.hovered == owner then self:HideTooltip() end end)
-            row:HookScript("OnHide", function(owner) if self.hovered == owner then self:HideTooltip() end; owner.supplyID = nil end)
+            row:HookScript("OnHide", function(owner)
+                if self.hovered == owner then self:HideTooltip() end
+                owner.supplyID, owner.manualTargetID = nil, nil
+            end)
         end
         frame.save = Button(frame, "Save target", 374, -502, 108, function()
             local quantity = frame.quantity:GetText()
@@ -286,11 +335,7 @@ function Supplies:Open(owner)
             self:Refresh(); if not ok then frame.status:SetText(message) end
         end)
         frame.remove = Button(frame, "Remove item", 490, -502, 116, function()
-            local id = ItemInput(frame.item:GetText())
-            if not id then frame.status:SetText("Select a saved item first."); return end
-            if self.confirmRemove ~= id then self.confirmRemove = id; frame.remove.label:SetText("Confirm remove"); return end
-            self:Remove(id)
-            self.confirmRemove = nil; frame.remove.label:SetText("Remove item"); self:Refresh()
+            self:ConfirmRemoveTarget(ItemInput(frame.item:GetText()))
         end)
         frame.settings = Button(frame, "Settings", 498, -544, 108, function() Suite.GUI:TogglePage("supplies", self.frame) end)
         frame.shopping = Button(frame, "Shopping list", 330, -544, 158, function() Suite.ToggleWindow(Suite.ShoppingList, self.frame) end)

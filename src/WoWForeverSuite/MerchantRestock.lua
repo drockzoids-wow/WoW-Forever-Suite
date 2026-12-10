@@ -2,7 +2,7 @@ local _, Suite = ...
 local Restock = { page = 1, selected = {} }
 Suite.MerchantRestock = Restock
 table.insert(Suite.modules, Restock)
-local ITEM_WIDTH = 230
+local ITEM_WIDTH = 204
 local function Read(v, kind) return Suite.IsReadable(v) and type(v) == kind end
 local function Int(v, low, high) return Read(v, "number") and v >= low and v <= high and v % 1 == 0 end
 local function Text(v) return Read(v, "string") and #v > 0 and #v <= 240 and not v:find("[%c|]") end
@@ -94,7 +94,7 @@ function Restock:SavedRows()
     return rows
 end
 function Restock:RemoveTarget(id)
-    if not self:CanEdit() then return end
+    if not self:CanEdit() or not self:Targets()[id] then return end
     if self.confirmRemove ~= id then
         self.confirmRemove = id
     else
@@ -386,6 +386,7 @@ function Restock:Refresh(selection)
     self:ReconcileUnconfirmed()
     local frame = self.frame
     local editing, ready, vendor = self:CanEdit(), self:Ready(), self.view == "vendor"
+    if not editing then self.confirmRemove = nil end
     frame.dropTarget:SetEnabled(editing)
     frame.listTab:SetEnabled(editing and vendor)
     frame.vendorTab:SetEnabled(editing and ready and not vendor)
@@ -418,8 +419,9 @@ function Restock:Refresh(selection)
         button.target:SetEnabled(row ~= nil and editing)
         button.automatic:SetShown(row ~= nil)
         button.automatic:SetEnabled(row ~= nil and editing)
-        button.remove:SetShown(row ~= nil and not vendor)
+        button.remove:SetShown(row ~= nil)
         button.remove:SetEnabled(row ~= nil and editing)
+        button.remove:SetPending(row ~= nil and self.confirmRemove == row.id)
         button.carried:SetShown(vendor); button.need:SetShown(vendor)
         button.buy:SetShown(vendor); button.cost:SetShown(vendor); button.note:SetShown(vendor)
         if row then
@@ -427,7 +429,6 @@ function Restock:Refresh(selection)
             Suite.Items:SetListIcon(button.icon, row.id)
             local mark = vendor and not row.reason and (self.selected[row.id] and "[x] " or "[ ] ") or ""
             button.name:SetText(mark .. row.name)
-            button.remove:SetText(self.confirmRemove == row.id and "Confirm" or "Remove")
             if not Call(button.target.HasFocus, button.target) then button.target:SetText(tostring(row.target)) end
         end
         if row and vendor then
@@ -443,6 +444,7 @@ function Restock:Refresh(selection)
         end
     end
     local money = Call(GetMoney)
+    local removeHint = self.confirmRemove and "Click the trash icon again to remove the restock target."
     self.frame.total:SetText(self.job and ("Reviewed budget: " .. Money(self.job.budget) .. " · Requested: " .. Money(self.job.spent) .. " · Available: " .. Money(money))
         or "Selected: " .. quantity .. " items · " .. Money(total) .. "    Available: " .. Money(money))
     self.frame.buy:SetText(quantity > 0 and ("Buy " .. quantity .. (quantity == 1 and " item" or " items")) or "Buy selected")
@@ -457,11 +459,12 @@ function Restock:Refresh(selection)
     self.frame.page:SetText(self.page .. " / " .. math.max(1, math.ceil(#rows / 8)))
     if not vendor then
         frame.status:SetText(InCombatLockdown() and "Editing pauses in combat."
-            or self.message or (#rows == 0 and "Drop an item above to start your restock list."
+            or removeHint or self.message or (#rows == 0 and "Drop an item above to start your restock list."
                 or "Press Enter to save a quantity. Automatic Purchase applies on future vendor visits."))
         return
     end
-    self.frame.status:SetText((self.confirmClear and "Check bags and gold first. Clearing a purchase that is still pending can lead to a duplicate.")
+    self.frame.status:SetText(removeHint
+        or (self.confirmClear and "Check bags and gold first. Clearing a purchase that is still pending can lead to a duplicate.")
         or (self.unconfirmed and "Previous purchase unconfirmed. Wait for bag and gold updates, or check them before clearing.")
         or reason
         or (not self.job and quantity > 0 and Int(money, 0, 1000000000000) and total > money and "Not enough gold for the selected items.")
@@ -544,10 +547,10 @@ function Restock:Open(owner, selection)
             for _, label in ipairs({ button.carried, button.target, button.need, button.buy, button.cost }) do label:SetJustifyH("RIGHT") end
             button.note = Label(button, "", 38, -21, ITEM_WIDTH, 10)
             button.note:SetHeight(12); button.note:SetWordWrap(false); button.note:SetTextColor(0.6, 0.72, 0.76)
-            button.remove = Suite.Theme:ActionButton(button, "Remove", 86, 22, function()
-                if self.view == "list" and button.entry then self:RemoveTarget(button.entry.id) end
+            button.remove = Suite.Theme:RemoveButton(button, "Remove restock target", function()
+                if button:IsShown() and button.entry then self:RemoveTarget(button.entry.id) end
             end)
-            button.remove:SetPoint("TOPLEFT", 518, -6)
+            button.remove:SetPoint("TOPLEFT", 246, -5)
             local automatic = Suite.Theme:CheckButton(button)
             automatic:SetPoint("RIGHT", -34, 0)
             automatic:RegisterForClicks("LeftButtonUp")

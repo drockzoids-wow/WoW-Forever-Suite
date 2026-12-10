@@ -2,6 +2,7 @@ local Suite, equal, Frame, SetCombat = ...
 local savedMenus = Suite.Menus
 local macros, supplies = Suite.Macros, Suite.MacroItems
 SetCombat(false)
+macros:Cancel()
 local data = {
     [100] = { name = "Vendor Bread", sub = 5, description = "Restores 2600 health over 30 seconds." },
     [101] = { name = "Conjured Bread", sub = 5, description = "Restores 600 health over 24 seconds." },
@@ -20,6 +21,8 @@ local data = {
     [114] = { name = "Percent Food", sub = 5, description = "Restores 20% of your health over 20 seconds." },
     [115] = { name = "Uncached Reagent", class = 7, noUse = true },
     [116] = { name = "Stronger Bandage", sub = 7, required = 20, description = "Heals 400 damage over 8 seconds." },
+    [1179] = { name = "Ice Cold Milk", sub = 5, required = 5, description = "Restores 436 mana over 21 seconds." },
+    [1205] = { name = "Melon Juice", sub = 5, required = 15, description = "Restores 835 mana over 24 seconds." },
     [4544] = { name = "Mulgore Spice Bread", sub = 5, required = 25,
         description = "Use: Restores 841 health over 27 sec.\nMust remain seated while eating." },
     [4593] = { name = "Bristle Whisker Catfish", sub = 5, required = 15,
@@ -89,7 +92,7 @@ GetInventoryItemID = function(_, slot) return restrictedWeapon and { secret = tr
 Suite.db = Suite.InitializeDB(nil)
 local char = macros:Initialize(nil)
 local food, water, bandage, mainhand, offhand = unpack(char.entries)
-equal(Suite.db.macroUpdates, false, "macro updates default off")
+equal(Suite.db.macroUpdates, true, "class macros update by default")
 equal(food.created, false, "starter recipes create nothing")
 equal(food.combat, false, "combat supplies require an explicit choice")
 local snapshot = supplies:Scan()
@@ -417,6 +420,7 @@ equal(edited, 0, "unchanged macro causes no edit")
 local original = native[1].body
 local originalBags = bags
 bags = { 100, 105 }
+Suite.db.macroUpdates = false
 macros:Refresh()
 equal(native[1].body, original, "disabled automatic updates keep created text unchanged")
 Suite.db.macroUpdates = true
@@ -664,7 +668,7 @@ local diagnostics, printMessage = {}, Suite.Print
 Suite.Print = function(message) diagnostics[#diagnostics + 1] = message end
 local diagnosticWrites = created + edited
 SlashCmdList.WOWFOREVERSUITE("macrostatus")
-equal(diagnostics[1]:find("On", 1, true) ~= nil, true, "macro status reports the enabled update preference")
+equal(diagnostics[1]:find("Class spells update automatically", 1, true) ~= nil, true, "macro status explains automatic class updates")
 equal(table.concat(diagnostics, "\n"):find("Matching stone data is loading", 1, true) ~= nil, true, "macro status exposes the actual pending recipe")
 equal(created + edited, diagnosticWrites, "macro status performs no native macro writes")
 Suite.Print = printMessage
@@ -707,7 +711,7 @@ local function MacroActionReceiver(button)
     return button:GetFrameLevel() > gui.macroPreview:GetFrameLevel() and button or gui.macroPreview
 end
 equal(MacroActionReceiver(gui.macroSave), gui.macroSave, "save receives input above the overflowing preview")
-equal(MacroActionReceiver(gui.macroUpdates), gui.macroUpdates, "automatic-update toggle receives input above the overflowing preview")
+equal(gui.macroUpdates, nil, "automatic class updates need no toggle")
 equal(gui.macroRows[1].entry, food, "recipe selection uses persistent character choices")
 offhand.created = false
 weapon[17] = nil
@@ -803,9 +807,9 @@ equal(alt.entries[7].item, 107, "shared item variants retain independent choices
 equal(alt.nextSerial, 3, "new item names advance beyond existing shared names")
 equal(created, shareCreates, "login recognition never creates game macros")
 equal(edited, shareWrites, "login recognition never edits game macros")
-equal(Suite.db.macroUpdates, false, "recognition preserves the disabled automatic-update preference")
-macros:Refresh()
-equal(native[1].body, ownerFood, "updates off keeps the owner's shared text unchanged on the alt")
+equal(Suite.db.macroUpdates, true, "class maintenance starts enabled on the alt")
+macros:Refresh(false)
+equal(native[1].body, ownerFood, "class maintenance keeps shared supplies unchanged until their own refresh")
 equal(alt.entries[1].combat, false, "recognition preserves fresh character combat defaults")
 equal(alt.entries[4].item, nil, "fixed recipes retain per-character item choices")
 local existingAlt = macros:Initialize({ schema = 1, entries = {
@@ -1263,7 +1267,12 @@ assert(loadfile("tests/macro_use_spec.lua"))(Suite, equal, SetCombat, {
     unavailable = function(value) unavailable = value end,
     loading = function(value) loadingBag = value end,
     level = function(value) local previous = level; if value then level = value end; return previous end,
-    weapon = function(value, replace) if value or replace then weapon[16] = value end; return weapon[16] end,
+    weapon = function(value, replace, slot)
+        slot = slot or 16
+        if value or replace then weapon[slot] = value end
+        return weapon[slot]
+    end,
+    gui = gui,
 })
 assert(loadfile("tests/random_mount_spec.lua"))(Suite, equal, SetCombat, function() return native end)
 -- Discard the unfinished choice directly from the list, before any native macro exists.

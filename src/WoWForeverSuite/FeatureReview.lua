@@ -65,7 +65,6 @@ local families = {
 Review.domains = {
     { label = "Window movement", keys = { "windowTools" }, families = { "windows", "leatrix", "evercore", "elvui" }, help = "Choose one tool to manage a native window's movement and size." },
     { label = "Bag organization", keys = { "sortBagsOnOpen", "reverseCombinedBags", "reverseBagSlots" }, families = { "bags", "leatrix", "evercore" }, help = "Check bag layout and cleanup options in each addon. Suite bag tools work with native bags." },
-    { label = "Recorded inventory", keys = { "offlineBank", "inventorySearch", "itemInventory" }, families = { "bags", "alts" }, help = "Choose which inventory and tooltip views you want to see; recording in both is not proof of a conflict." },
     { label = "Minimap appearance", keys = { "squareMinimap", "minimapStats" }, families = { "minimap", "leatrix", "evercore", "elvui" }, help = "Review which addon styles the native minimap and displays coordinates or time." },
     { label = "Minimap button drawer", keys = { "minimapDrawer" }, families = { "drawer", "leatrix", "evercore" }, help = "Use one drawer for the same addon buttons." },
     { label = "World map reveal", keys = { "revealWorldMap" }, families = { "maps" }, help = "Choose which addon adds unexplored terrain to the map." },

@@ -122,8 +122,9 @@ search.records, search.requested, search.metadata, search.index, search.popup = 
 search.owner, search.timer, search.events, search.active, search.shuttingDown = nil, nil, nil, nil, nil
 inventory.active, inventory.events, inventory.timer, inventory.bankOpen = nil, nil, nil, nil
 Suite.OfflineBank.search = nil
-equal(Suite.db.inventorySearch, false, "cross-character search starts off independently")
-equal(Suite.InitializeDB({ inventorySearch = { secret = true } }).inventorySearch, false, "restricted preference is sanitized")
+equal(Suite.db.inventorySearch, true, "cross-character search starts on")
+equal(Suite.InitializeDB({ inventorySearch = { secret = true } }).inventorySearch, true, "an unreadable legacy preference cannot disable search")
+Suite.db.inventorySearch, Suite.db.itemInventory = false, false
 search:Apply(); inventory:Apply()
 equal(constructed, 0, "disabled search and tracking construct no feature frames")
 equal(Pending(), 0, "disabled search leaves no idle timers")
@@ -133,7 +134,7 @@ equal(constructed, 0, "first search enable defers combat construction")
 Suite.db.inventorySearch = false; search:Apply(); inventory:Apply()
 equal(Suite.pending.inventorySearchEnable, nil, "disable cancels pending search enable")
 Suite.db.inventorySearch = true; SetCombat(false); inventory:Apply(); search:Apply()
-equal(Suite.db.itemInventory, false, "search does not enable tooltip counts")
+equal(Suite.db.itemInventory, false, "search alone still supplies inventory snapshots")
 equal(inventory.active, true, "search independently starts shared snapshot recording")
 local player = Suite.db.inventory.characters["Player-110-1"]
 equal(player.fullName, "Zoids Frostrun", "inventory captures native Forever surnames")

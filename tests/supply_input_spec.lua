@@ -150,6 +150,27 @@ equal(tip.itemID, row.supplyID, "metadata refresh keeps hovered item identity cu
 tip.IsOwned = nil; tip.GetOwner = function(self) return self.owner end
 row.OnEnter(row); row.OnLeave(row)
 equal(tip.shown, false, "tooltip cleanup supports guarded GetOwner fallback")
+supplies.page = 1; supplies:Refresh()
+local first = frame.rows[1]
+local removedID, previousCount = first.manualTargetID, #supplies.db.entries
+equal(first.remove:IsShown(), true, "a manual supply target has inline removal")
+first.remove.OnClick()
+equal(#supplies.db.entries, previousCount, "the first click leaves the supply target saved")
+frame.quantity.OnTextChanged()
+equal(first.remove.pending, false, "editing clears inline supply removal feedback")
+first.remove.OnClick()
+first.remove.OnClick()
+equal(#supplies.db.entries, previousCount - 1, "confirmation removes the supply target")
+equal(first.manualTargetID ~= removedID, true, "row refresh rebinds the control after removal")
+local shoppingRows = Suite.ShoppingList.Rows
+Suite.ShoppingList.Rows = function() return { { id = 987, title = "Profession material" } } end
+supplies.page = 2; supplies:Refresh()
+for _, widget in ipairs(frame.rows) do
+    if widget.supplyID == 987 then
+        equal(widget.remove:IsShown(), false, "calculated profession rows do not delete manual targets")
+    end
+end
+Suite.ShoppingList.Rows = shoppingRows
 frame:Hide(); frame.quantity.SetFocus, frame.item.ClearFocus = oldFocus, oldClear
 for _, name in ipairs(names) do _G[name] = globals[name] end
 Suite.Inventory.ScanContainers, Suite.db, supplies.db, supplies.page = saved.scan, saved.db, saved.supplies, saved.page

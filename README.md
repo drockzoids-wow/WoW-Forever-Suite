@@ -4,7 +4,7 @@
 
 Overlap guidance checks a limited list of known addon IDs and distinguishes loaded, enabled-but-not-loaded and unavailable states. Installed but disabled addons are excluded unless still loaded. Presence does not prove that another addon's matching option is on, or that a conflict exists. Hover for full details and choose ownership in the relevant settings; nothing changes automatically. The setup guide's **Review overlaps** button and final review use staged choices without applying them. Native layout/input and addon-state confirmation remain pending.
 
-**Gear comparison removed:** Suite no longer adds gear scores, stat differences, upgrade recommendations or upgrade “+” markers. Comparison profiles and weight settings are removed. Item levels, inventory counts, profession-use lines and keep/reserve details remain optional and available. Blizzard's normal side-by-side equipment tooltips are unchanged. Reload after updating to unload the removed modules.
+**Equipment details:** item levels on icons, in equipment tooltips, and on the character frame default to on for new settings. Each display has its own toggle. Recorded inventory counts appear in item tooltips. Profession-use lines and keep/reserve details are available separately.
 
 **Keep rules and reagent reserves:** open `/wfs keep` or Bags & Bank → **Keep rules and reagent reserves**. Enter an item ID/link, use **Load item** to review an existing rule, and choose **Never sell**, **Never suggest deleting**, **Pause auto sort** or a **Keep carried** minimum. **Save & enable** turns the account-wide rules on. Sell/trash/sort flags are shared; the reserve belongs to the character you are playing. Settings profiles cannot replace these records or disable their account switch. Existing trash blacklist entries remain honored and are shown in the editor.
 
@@ -52,7 +52,7 @@ Open **/wfs combat** and enable **Combat indicator**. Gold **IN COMBAT** and gre
 
 ## Seasonal food and water
 
-Automatic food/water selection prefers **mage supplies, then known event supplies, then regular supplies**. Hallow's End Lollipop, Candy Corn and Candy Bar work for both health and mana. Created item-use macros check carried supplies once at login/reload and after use, even with background class updates off; created food macros also recheck when bags open. Keep the current item while carried; depleted preferences fall back to suitable supplies without erasing your saved choice. Automatic tooltip classification remains English-only.
+Automatic food prioritizes experience bonuses, then mage food, event food, and regular food. Drinks prefer mage supplies, then event drinks, then regular drinks. Existing food, drink, bandage, and coating macros refresh after bag changes. Coatings also refresh after weapon swaps. Automatic bandages choose the strongest usable bandage. A depleted preference can fall back to a suitable supply while retaining the saved choice. Custom item macros keep their selected item. Automatic tooltip classification uses English text.
 
 ## Quest guidance removed
 

@@ -116,9 +116,10 @@ C_Item = {
         itemReads = itemReads + 1
         if id == missing then return nil end
         local item = data[id]
+        if not item then return nil end
         return item.name, "item:" .. id, 1, 1, 0, "", "", 20, "", 134400, 0, item.class or 0
     end,
-    GetItemSpell = function(id) return not data[id].noUse and "Place" or nil end,
+    GetItemSpell = function(id) return data[id] and not data[id].noUse and "Place" or nil end,
     RequestLoadItemDataByID = function(id) requests[id] = (requests[id] or 0) + 1 end,
     GetItemCooldown = function() return 5, 3600, true end,
 }

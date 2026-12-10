@@ -7927,6 +7927,7 @@
       "artCount": 84,
       "overlays": 1073,
       "tiles": 1739,
+      "outlineCount": 1054,
       "omitted": [
         {
           "id": 5252,
@@ -7969,7 +7970,19 @@
           "reason": "No terrain tile records in this build"
         }
       ],
-      "outputSha256": "66d5d5c37e0662e9d14c6c68bfdb79f0c5eedd4fbdae222dcad1a4967d12c1af"
+      "outputSha256": "45b4a32cae6956ec0c94e78689c0a4aa899af047c4f32545bf4dca9a9ba5b5c3"
+    },
+    "generatedOutlines": {
+      "build": "1.60.1.71346",
+      "source": "Installed wowf root ADT chunks and their Blizzard AreaIDs",
+      "assignmentUrl": "https://wago.tools/db2/UiMapAssignment/csv?build=1.60.1.71346",
+      "assignmentSha256": "79267e8be8034e47daaab14350411b3acc0b1f64e86efc9d821a217497254ca0a",
+      "mapArtUrl": "https://wago.tools/db2/UiMapXMapArt/csv?build=1.60.1.71346",
+      "mapArtSha256": "81092d619701f0b31a3537129ec5667b38630b5291e211034971a1dde05678dc",
+      "rootAdtCount": 1433,
+      "mapArtCount": 45,
+      "overlays": 563,
+      "outputSha256": "282616d63bee67744063605ba182a09c0d7ef6d16ad90f3da2bc89ccf59bdd22"
     },
     "ordinaryAddonAccess": "Pending live client test",
     "runningBuildAndInterface": "Uncollected",

@@ -1,5 +1,21 @@
 # Forever Suite feature plan
 
+## Automatic supply macros and built-in features
+
+Refresh created bandage and coating macros on carried-bag changes, and refresh each coating when its weapon slot changes. Automatic bandages use the strongest usable stack. An incompatible preferred stone falls back to a matching carried stone and remains saved for a compatible weapon. Keep custom macros tied to their selected item. Maintain created class macros, cross-character inventory search, tooltip counts, bank snapshots, and coin-hover balances without setup switches. Default the three item-level displays in Bags & Gear to on while keeping each toggle and honoring saved choices.
+
+## Drink macro refresh after restocking
+
+Refresh an existing Suite-owned FS Drink after carried inventory changes, bag opening and level-up, alongside FS Food. Keep this active when settings are closed and class-spell updates are off. Preserve the existing macro slot, item preferences and external-edit protection. Compare the Macro Builder preview with the saved General macro before presenting it as current.
+
+## Inline item list removal
+
+Give saved Restock targets, manual Supply Checklist targets, and Keep Rules an inline trash control. Show the Restock control in Vendor offers and Saved list between Item and Carried. Keep confirmation on the same row and refresh other open views of the same saved list.
+
+## World map exploration outlines
+
+Put the Outlines toggle inside the world map viewport. Trace matching terrain subzones for undiscovered areas so players can compare them with their position. Use the Blizzard map rectangle where no terrain match exists. Keep the preference separate from terrain reveal and hide the outline after discovery.
+
 ## Profession guide route choices
 
 Offer alternate crafting recipes and matching material totals from a compact Route menu. Keep existing routes available for characters missing rare patterns. Save guide choices per character and keep each shopping plan on its chosen route until the player replaces it. Include Master Mycologist Shurome in the Alchemy trainer choices for both factions.

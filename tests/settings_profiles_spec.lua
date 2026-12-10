@@ -94,6 +94,9 @@ equal(char.suiteProfile.id,copy,"next-login selection is persisted separately")
 equal(db.quickLoot,true,"outgoing live settings stay coherent until reload")
 equal(p:Create("Pending"),nil,"pending switch blocks competing mutations")
 p:SaveActive()
+local legacyValues = p:Find(copy).values
+for key in pairs(Suite.alwaysEnabled) do legacyValues[key] = false end
+legacyValues.itemLevels = false
 db,char=Load(Suite.Copy(db),Suite.Copy(char))
 equal(p.activeID,copy,"reload resolves selected named profile")
 equal(db.quickLoot,false,"reload installs target settings")
@@ -102,6 +105,11 @@ equal(db.guiPosition.x,-0.3,"reload installs the target layout")
 equal(char.windowPositions.Bag.x,0.2,"profile switch preserves the character's native window layout")
 equal(db.inventory.characters.keep.money,42,"inventory retained across reload")
 equal(db.macroOwnership.keep,"manual","macro ownership retained across reload")
+for key in pairs(Suite.alwaysEnabled) do
+    equal(db[key], true, "legacy profile cannot disable built-in " .. key)
+    equal(p:Find(copy).values[key], nil, "legacy profile drops the obsolete switch " .. key)
+end
+equal(db.itemLevels, false, "profile reload preserves an item-level display opt-out")
 equal(db.progressBarTextRestore,"0","native restoration value survives profile switch")
 equal(db.bagSortDirectionRestore,false,"native false restoration survives profile switch")
 -- Personal differences inherit unchanged shared keys, and remain private to this character.

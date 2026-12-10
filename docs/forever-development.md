@@ -1,5 +1,27 @@
 # WoW Forever addon development reference
 
+## Automatic supply macros and built-in features — December 10, 2026
+
+The supply queue now includes existing owned FS Bandage and both coating macros for bag changes. Weapon changes enqueue only the corresponding hand. Automatic bandages reevaluate the strongest usable carried bandage. Chosen ordinary stones are checked against the equipped weapon family, and a fallback leaves the preferred stone saved. Unknown inventory or equipment data, combat, the native editor, and ownership mismatches retain the existing guards.
+
+Class macro maintenance, cross-character inventory search, recorded counts in tooltips, bank snapshots, and coin-hover balances now start enabled for every profile. Obsolete values are excluded from profile settings, and the controls are removed from the settings pages, search, and setup guide. Existing records carry forward. The three gear item-level displays default to on when no saved setting exists. The separate equipment-set control and nearby-player inspection defaults are unchanged.
+
+## Drink macro refresh after restocking — December 10, 2026
+
+On Suite 1.0.37, Macro Builder previewed Melon Juice while the existing action-bar button still showed the old milk. The player confirmed that Update macro changed the button in place. FS Drink previously had no automatic inventory refresh with Macro Builder closed. It now shares the coalesced carried-bag and level-up checks used by FS Food, independent of the class-spell setting. Automatic changes still require matching ownership and a complete scan, and wait for combat and the native macro editor. Macro Builder compares the preview against the saved native body before showing a success status. The substitute test reproduces the missing refresh, confirms the same macro index receives the new body, and checks stale success messaging. Native icon and use verification are pending.
+
+## Inline item list removal — December 10, 2026
+
+Restock shows a trash icon on each target in Vendor offers and Saved list. The icon removes the shared per-character supply target, including its automatic-purchase preference, and clears its current purchase selection. Manual Supply Checklist targets and Item Keep Rules also use the control. It confirms on the same row and refreshes open views. Profession materials come from the saved recipe route and remain managed as plans. Keep Rule removal clears the item's stored rules and current character's reserve while preserving the feature's on or off setting.
+
+## World map exploration outlines — December 9, 2026
+
+The upper-right corner inside the world map has an independent, default-off Outlines toggle. The map draws gold borders around undiscovered terrain subzones and uses Blizzard's overlay rectangles where a terrain outline is unavailable. The borders let the player compare the next area with the native position marker. Exploration credit still depends on the game's discovery rules, including indoor areas and server-side conditions.
+
+The installed executable reports 1.60.1.71346. Its `WorldMapOverlay` export matches the pinned 70338 CSV byte for byte. The terrain dataset contains 1,054 overlay hit rectangles in 1,073 records. The outline generator matches the overlay's area IDs against the installed client's ADT terrain chunks, merges exposed cell edges and projects them through `UiMapAssignment`. It yields 563 outlines on 45 map art IDs. These are the client terrain boundaries at roughly 33 yards per cell. The addon API does not supply a server discovery polygon. The outlines follow the native exploration pin's transform and mask, clear on discovery or unreadable data, and can display independently of reveal terrain. Native placement, appearance and actual discovery timing are pending. [Blizzard overlay export](https://wago.tools/db2/WorldMapOverlay/csv?build=1.60.1.71346) · [Map assignments](https://wago.tools/db2/UiMapAssignment/csv?build=1.60.1.71346) · [Exploration API fields](https://warcraft.wiki.gg/wiki/API_C_MapExplorationInfo.GetExploredMapTextures)
+
+To regenerate, place the build 71346 numeric `UiMapAssignment` and `UiMapXMapArt` exports in `.cache/map-area-71346`. Extract each map's WDT file under `wdt/<MapID>.wdt`. Run `node scripts/Generate-MapOutlines.cjs --list`, extract that file-ID list under the cache's `adt` directory, and run the generator without arguments. The extraction used TACTTool 0.3.0-alpha1 and the installed `wowf` build. The generator verifies each raw cell's coordinates against its terrain grid position and ships only the projected line segments. [TACTTool](https://github.com/wowdev/TACTSharp/releases/tag/0.3.0-alpha1)
+
 ## Profession guide and shopping update — December 9, 2026
 
 Applied the Engineering and Alchemy recipe updates from the audit. Engineering accounts for batch yields before listing the ingredients needed for later crafts. Alchemy uses Greater Agility in both revised ranges and displays the client spell name Greater Defense alongside its differently named vendor recipe. Updated the Leatherworking, Tailoring, Blacksmithing, Enchanting, First Aid, Herbalism and Mining guide notes.

@@ -104,9 +104,9 @@ end
 equal(dashboard.rosterPanel:IsShown(), false, "inventory tab hides roster input")
 equal(browser.panel.registered.ITEM_DATA_LOAD_RESULT, true, "visible inventory listens for item metadata completion")
 equal(Suite.db.characterDashboard, false, "browsing does not enable recording")
-equal(Suite.db.inventorySearch, false, "browsing does not enable native popup search")
-equal(Suite.db.itemInventory, false, "browsing does not enable tooltip counts")
-equal(Suite.db.offlineBank, false, "browsing does not enable bank recording")
+equal(Suite.db.inventorySearch, true, "native ownership search is built in")
+equal(Suite.db.itemInventory, true, "recorded tooltip counts are built in")
+equal(Suite.db.offlineBank, true, "bank recording is built in")
 local popupOwner, popupRows = search.owner, search.rows
 browser:Tooltip(browser.buttons[1])
 equal(GameTooltip.owner, browser.buttons[1], "item tooltip uses the owned browser row")

@@ -24,6 +24,7 @@ for (const tile of tiles) {
 }
 const groups = new Map();
 const omitted = [];
+let outlineCount = 0;
 for (const row of overlays.sort((a, b) => a.ID - b.ID)) {
   if (row.PlayerConditionID !== 0 || ![0, 4].includes(row.Flags)) throw new Error('Review newly conditional/flagged terrain before shipping');
   if (!tileGroups.has(row.ID)) { omitted.push({ id: row.ID, artID: row.UiMapArtID, reason: 'No terrain tile records in this build' }); continue; }
@@ -40,11 +41,18 @@ for (const row of overlays.sort((a, b) => a.ID - b.ID)) {
   }
   if (files.includes(null)) throw new Error(`Incomplete overlay ${row.ID}`);
   const group = groups.get(row.UiMapArtID) || { layer, records: [] };
-  group.records.push(`        { ${row.TextureWidth}, ${row.TextureHeight}, ${row.OffsetX}, ${row.OffsetY}, { ${files.join(', ')} } },`);
+  const left = Math.max(0, row.HitRectLeft);
+  const top = Math.max(0, row.HitRectTop);
+  const right = Math.min(layer.LayerWidth, row.HitRectRight);
+  const bottom = Math.min(layer.LayerHeight, row.HitRectBottom);
+  const hasOutline = [left, top, right, bottom].every(Number.isInteger) && left < right && top < bottom;
+  const bounds = hasOutline ? `, { ${left}, ${top}, ${right}, ${bottom} }` : '';
+  if (hasOutline) outlineCount++;
+  group.records.push(`        { ${row.TextureWidth}, ${row.TextureHeight}, ${row.OffsetX}, ${row.OffsetY}, { ${files.join(', ')} }${bounds} },`);
   groups.set(row.UiMapArtID, group);
 }
 const output = ['-- Generated from Blizzard WorldMapOverlay/WorldMapOverlayTile, build 1.60.1.70338.',
-  '-- Terrain geometry and file IDs only; no third-party addon data or packaged textures.',
+  '-- Terrain geometry, file IDs and optional map-space hit rectangles (left, top, right, bottom).',
   '-- Regenerate with node scripts/Generate-MapData.cjs. See docs/sources.json for hashes.',
   'local _, Suite = ...', 'Suite.MapRevealData = {'];
 for (const [id, { layer, records }] of [...groups].sort((a, b) => a[0] - b[0])) {
@@ -57,7 +65,7 @@ const sources = ['WorldMapOverlay', 'WorldMapOverlayTile', 'UiMapArt', 'UiMapArt
   table: name, url: `https://wago.tools/db2/${name}/csv?build=1.60.1.70338`, cachePath: `.cache/map-data-70338/${name}.csv`,
   sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(directory, name + '.csv'))).digest('hex'),
 }));
-const metadata = { build: '1.60.1.70338', sources, artCount: groups.size, overlays: overlays.length - omitted.length, tiles: tiles.length, omitted,
+const metadata = { build: '1.60.1.70338', sources, artCount: groups.size, overlays: overlays.length - omitted.length, tiles: tiles.length, outlineCount, omitted,
   outputSha256: crypto.createHash('sha256').update(output.join('\n')).digest('hex') };
 fs.writeFileSync(path.join(directory, 'provenance.json'), JSON.stringify(metadata, null, 2) + '\n');
-console.log(`Compiled ${metadata.overlays} overlays / ${tiles.length} terrain tiles for ${groups.size} map art IDs; omitted ${omitted.length} records without tiles.`);
+console.log(`Compiled ${metadata.overlays} overlays / ${tiles.length} tiles / ${outlineCount} outlines for ${groups.size} map art IDs; omitted ${omitted.length} records without tiles.`);

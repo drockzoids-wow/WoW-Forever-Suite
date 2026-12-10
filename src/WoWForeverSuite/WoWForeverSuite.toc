@@ -3,7 +3,7 @@
 ## Notes: A personal collection of optional tools for WoW Forever.
 ## Author: Drockzoids
 ## IconTexture: Interface\AddOns\WoWForeverSuite\Media\ForeverSuiteIcon.tga
-## Version: 1.0.37
+## Version: 1.0.38
 ## Bindings: Bindings.xml
 ## SavedVariables: WoWForeverSuiteDB
 ## SavedVariablesPerCharacter: WoWForeverSuiteCharDB
@@ -22,6 +22,7 @@ Minimap.lua
 MinimapButton.lua
 MinimapDrawer.lua
 MapRevealData.lua
+MapExploreSegments.lua
 WorldMap.lua
 Windows.lua
 ItemRules.lua

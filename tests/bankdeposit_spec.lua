@@ -129,7 +129,7 @@ equal(deposit.button:GetText(), "Deposit Reagents", "native-style bank button ha
 equal(deposit.button.point[2], BankFrame.BankPanel.PurchaseButton, "button sits beside Purchase")
 equal(deposit.button.point[4], 8, "button leaves a gap beside Purchase")
 equal(deposit.button:IsShown(), true, "enabling at live personal bank shows button")
-equal(Suite.db.offlineBank, false, "deposit does not require bank recording")
+equal(Suite.db.offlineBank, true, "deposit coexists with built-in bank recording")
 equal(#calls, 0, "enabling never deposits automatically")
 equal(BankFrame.SetTab, NativeSetTab, "first-open purchase method remains untouched")
 BankFrame:SetTab(0)

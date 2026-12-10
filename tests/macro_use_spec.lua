@@ -26,7 +26,7 @@ macros.runHook, macros.actionHook = nil, nil
 fixture.native({}); fixture.bags({ 107, 116 })
 Suite.db = { macroOwnership = {}, macroUpdates = false }
 local state = macros:Initialize(nil)
-local food, water, bandage, mainhand = unpack(state.entries)
+local food, water, bandage, mainhand, offhand = unpack(state.entries)
 bandage.item = 107
 equal(macros:Save(bandage), true, "explicit bandage is saved for after-use checks")
 local register, unregister = macros.useEvents.RegisterEvent, macros.useEvents.UnregisterAllEvents
@@ -65,7 +65,7 @@ fixture.bags({ 107, 116 }); FinishUse(bandage)
 equal(Body(bandage), "#showtooltip item:107\n/use item:107", "restocked preference returns on the next use check")
 bandage.item = nil; fixture.bags({ 107 }); macros:Save(bandage)
 fixture.bags({ 107, 116 }); FinishUse(bandage)
-equal(Body(bandage), "#showtooltip item:107\n/use item:107", "automatic bandage stays on its current carried item until depleted")
+equal(Body(bandage), "#showtooltip item:116\n/use item:116", "automatic bandage selects the strongest carried item")
 scanStart = scans
 UseAction(8); UseAction({ secret = true }); actionName = { secret = true }; UseAction(7)
 actionName = "Other macro"; UseAction(7); Tick(100)
@@ -247,17 +247,19 @@ for _, id in ipairs({ -1, 6, { secret = true } }) do
     Open(ContainerFrame1); Tick(100)
 end
 equal(scans, scanStart, "bank and restricted bag identities cannot trigger food checks")
-food.created = false; Open(ContainerFrameCombinedBags); Tick(100)
+food.created, water.created, bandage.created, mainhand.created = false, false, false, false
+Open(ContainerFrameCombinedBags); Tick(100)
 equal(scans, scanStart, "uncreated food recipes cannot trigger bag-open writes")
-food.created = true
+food.created, water.created = true, true
 -- Inventory refresh survives FinishUsed and works with settings and bags closed.
-local function FoodEvent(event) macros.foodEvents.OnEvent(macros.foodEvents, event) end
+local function SupplyEvent(event, ...) macros.supplyEvents.OnEvent(macros.supplyEvents, event, ...) end
 local oldLevel = fixture.level(35)
 local untouchedBandage = Body(bandage)
+bandage.created, mainhand.created = false, false
 food.item, food.combat = nil, false
 fixture.bags({ 4544 }); macros:Save(food)
 fixture.bags({ 4603 }); scanStart = scans
-FoodEvent("BAG_UPDATE_DELAYED"); FoodEvent("BAG_UPDATE_DELAYED"); FoodEvent("BAG_UPDATE_DELAYED")
+SupplyEvent("BAG_UPDATE_DELAYED"); SupplyEvent("BAG_UPDATE_DELAYED"); SupplyEvent("BAG_UPDATE_DELAYED")
 equal(scans, scanStart, "inventory signal never scans synchronously")
 Tick(0.15)
 local yellowtailBody = "#showtooltip [nocombat] item:4603\n/use [nocombat] item:4603"
@@ -267,31 +269,31 @@ equal(Body(bandage), untouchedBandage, "food inventory checks leave unrelated su
 equal(macros.used, nil, "inventory check completes temporary work")
 scanStart = scans; Tick(100)
 equal(scans, scanStart, "completed inventory check has no idle timer")
-fixture.bags({ 4544 }); FoodEvent("BAG_UPDATE_DELAYED"); Tick()
+fixture.bags({ 4544 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), breadBody, "later inventory changes are still observed after FinishUsed")
-SetCombat(true); fixture.bags({ 4603 }); FoodEvent("BAG_UPDATE_DELAYED"); Tick(100)
+SetCombat(true); fixture.bags({ 4603 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick(100)
 equal(Body(food), breadBody, "inventory-triggered food edits wait through combat")
 SetCombat(false); Event("PLAYER_REGEN_ENABLED"); Tick()
 equal(Body(food), yellowtailBody, "combat exit applies pending inventory food")
-MacroFrame:Show(); fixture.bags({ 4544 }); FoodEvent("BAG_UPDATE_DELAYED"); Tick()
+MacroFrame:Show(); fixture.bags({ 4544 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), yellowtailBody, "inventory refresh pauses while the native editor is open")
 MacroFrame:Hide(); MacroFrame.OnHide(MacroFrame); Tick()
 equal(Body(food), breadBody, "closing editor applies the inventory refresh")
 fixture.native()[foodIndex].body = "/say Keep this food edit"
-fixture.bags({ 4603 }); FoodEvent("BAG_UPDATE_DELAYED"); Tick()
+fixture.bags({ 4603 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), "/say Keep this food edit", "inventory refresh preserves external food edits")
 macros:Save(food)
-fixture.loading(true); fixture.bags({ 4544 }); FoodEvent("BAG_UPDATE_DELAYED"); Tick()
+fixture.loading(true); fixture.bags({ 4544 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), yellowtailBody, "incomplete inventory preserves existing food")
-fixture.loading(false); FoodEvent("BAG_UPDATE_DELAYED"); Event("BAG_UPDATE_DELAYED"); Tick()
+fixture.loading(false); SupplyEvent("BAG_UPDATE_DELAYED"); Event("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), breadBody, "inventory completion resumes with a single deferred check")
-fixture.unavailable(4603); fixture.bags({ 4603 }); FoodEvent("BAG_UPDATE_DELAYED"); Tick(); Tick(100)
+fixture.unavailable(4603); fixture.bags({ 4603 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick(); Tick(100)
 equal(Body(food), breadBody, "uncached food retains text through the bounded data wait")
-fixture.unavailable(nil); FoodEvent("BAG_UPDATE_DELAYED"); Tick()
+fixture.unavailable(nil); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), yellowtailBody, "a later inventory signal recovers even after metadata wait expiry")
-fixture.level(34); FoodEvent("BAG_UPDATE_DELAYED"); Tick()
+fixture.level(34); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), "#showtooltip", "under-level Yellowtail is not selected")
-fixture.level(35); FoodEvent("PLAYER_LEVEL_UP"); Tick()
+fixture.level(35); SupplyEvent("PLAYER_LEVEL_UP"); Tick()
 equal(Body(food), yellowtailBody, "level-up rechecks newly eligible carried food after the level settles")
 local potionOnly = "#showtooltip [combat] item:1710\n/use [combat] item:1710"
 fixture.native()[foodIndex].body, Suite.db.macroOwnership[food.name] = potionOnly, potionOnly
@@ -300,13 +302,96 @@ scanStart = scans; macros:CheckAtLogin(); Tick()
 equal(scans, scanStart + 1, "reload checks live cooking-class food without settings")
 equal(Body(food), yellowtailBody, "reload adds cooking-class Yellowtail to the user's potion-only owned macro")
 food.combat = false
-food.created = false; scanStart = scans
-FoodEvent("BAG_UPDATE_DELAYED"); Tick(100)
+food.created, water.created, bandage.created, mainhand.created = false, false, false, false; scanStart = scans
+SupplyEvent("BAG_UPDATE_DELAYED"); Tick(100)
 equal(scans, scanStart, "inventory refresh never scans or creates an uncreated food recipe")
 food.created = true; fixture.level(oldLevel)
 fixture.native()[foodIndex] = nil
-FoodEvent("BAG_UPDATE_DELAYED"); Open(ContainerFrameCombinedBags); Tick()
+SupplyEvent("BAG_UPDATE_DELAYED"); Open(ContainerFrameCombinedBags); Tick()
 equal(macros:Find(food.name), nil, "bag opening never recreates a missing macro")
+
+-- The vendor swap updates the existing action-bar macro even when the builder is closed.
+food.created = false
+water.item, water.combat = nil, false
+fixture.bags({ 1179 }); macros:Save(water)
+local waterIndex = macros:Find(water.name)
+local milkBody = "#showtooltip [nocombat] item:1179\n/use [nocombat] item:1179"
+local melonBody = "#showtooltip [nocombat] item:1205\n/use [nocombat] item:1205"
+equal(Body(water), milkBody, "owned drink starts with Ice Cold Milk")
+fixture.bags({}); SupplyEvent("BAG_UPDATE_DELAYED")
+fixture.bags({ 1205 }); SupplyEvent("BAG_UPDATE_DELAYED")
+scanStart = scans; Tick(0.15)
+equal(scans, scanStart + 1, "selling milk and buying juice coalesces into one drink check")
+equal(Body(water), melonBody, "the existing native macro changes to Melon Juice without Update or use")
+equal(macros:Find(water.name), waterIndex, "the vendor swap keeps the same action-bar macro index")
+equal(Suite.db.macroOwnership[water.name], melonBody, "the vendor swap confirms ownership of the new body")
+
+-- A new preview must not inherit a previous successful status for older saved text.
+macros.statuses[water], macros.statusErrors[water] = "Current in General macros.", false
+fixture.bags({ 1179 })
+local gui = fixture.gui
+local oldSelected, oldSnapshot = gui.macroSelected, macros.snapshot
+macros.snapshot = items:Scan()
+gui.macroSelected = water; gui:RefreshMacros()
+equal(gui.macroPreviewBody, milkBody, "preview reflects the newly carried drink")
+equal(gui.macroStatus.text, "Preview differs from the saved General macro.", "a stale success cannot describe a different preview")
+equal(Body(water), melonBody, "viewing a different preview never writes to the macro")
+gui.macroSelected, macros.snapshot = oldSelected, oldSnapshot
+
+SetCombat(true); Open(ContainerFrameCombinedBags); Tick(100)
+equal(Body(water), melonBody, "drink bag-open refresh defers in combat")
+SetCombat(false); Event("PLAYER_REGEN_ENABLED"); Tick()
+equal(Body(water), milkBody, "drink bag-open refresh resumes after combat")
+local previousEditor, previousWatch = MacroFrame, macros.editor
+MacroFrame = {
+    shown = true,
+    IsShown = function(self) return self.shown end,
+    HookScript = function(self, script, callback) self[script] = callback end,
+}
+fixture.bags({ 1205 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
+equal(Body(water), milkBody, "drink refresh waits for a newly loaded native macro editor")
+MacroFrame.shown = false; MacroFrame.OnHide(); Tick()
+equal(Body(water), melonBody, "closing a newly loaded macro editor runs the pending drink refresh")
+MacroFrame, macros.editor = previousEditor, previousWatch
+fixture.native()[waterIndex].body = "/say Keep this drink edit"
+fixture.bags({ 1179 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
+equal(Body(water), "/say Keep this drink edit", "automatic vendor updates preserve external drink edits")
+equal(Body(bandage), untouchedBandage, "inventory checks leave untracked bandages alone")
+
+water.created, bandage.created, mainhand.created = false, true, true
+bandage.item, mainhand.item = nil, 2862
+fixture.weapon(201); fixture.bags({ 107, 2862, 3239 }); macros:Save(bandage); macros:Save(mainhand)
+local previousOffhand = fixture.weapon(nil, false, 17)
+fixture.weapon(202, true, 17); macros:Save(offhand)
+local oldOffhandBody = Body(offhand)
+local sharpBody = "#showtooltip [nocombat] item:2862\n/use [nocombat] item:2862\n/use [nocombat] 16"
+local bluntBody = "#showtooltip [nocombat] item:3239\n/use [nocombat] item:3239\n/use [nocombat] 16"
+equal(Body(mainhand), sharpBody, "selected sharpening stone starts on a sharp main hand")
+local custom = macros:AddItem()
+custom.item = 2862; macros:Save(custom)
+local customBody = Body(custom)
+fixture.bags({ 107, 116, 2862, 3239 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
+equal(Body(bandage), "#showtooltip item:116\n/use item:116", "restocked bandages update before the first press")
+equal(macros:Find(bandage.name), bandageIndex, "bandage restock keeps the assigned slot")
+fixture.weapon(202); scanStart = scans
+SupplyEvent("PLAYER_EQUIPMENT_CHANGED", 13)
+SupplyEvent("PLAYER_EQUIPMENT_CHANGED", { secret = true }); Tick()
+equal(scans, scanStart, "unrelated and restricted equipment slots cannot queue a scan")
+SupplyEvent("PLAYER_EQUIPMENT_CHANGED", 16); Tick()
+equal(Body(mainhand), bluntBody, "weapon swap replaces an incompatible selected stone before the first press")
+equal(mainhand.item, 2862, "weapon swap keeps the selected stone for a compatible weapon")
+equal(Body(offhand), oldOffhandBody, "main-hand swap preserves the off-hand macro")
+SetCombat(true); fixture.weapon(201, true, 17); SupplyEvent("PLAYER_EQUIPMENT_CHANGED", 17); Tick()
+equal(Body(offhand), oldOffhandBody, "off-hand swap defers the write through combat")
+SetCombat(false); Event("PLAYER_REGEN_ENABLED"); Tick()
+equal(Body(offhand), "#showtooltip [nocombat] item:2862\n/use [nocombat] item:2862\n/use [nocombat] 17",
+    "off-hand swap prepares the matching stone and targets slot 17")
+equal(Body(mainhand), bluntBody, "off-hand swap preserves the main-hand macro")
+fixture.bags({ 116, 3239 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
+equal(Body(custom), customBody, "automatic supply refresh leaves a specific-item macro alone")
+equal(custom.item, 2862, "a custom macro retains its item selection")
+fixture.weapon(weapon, true)
+fixture.weapon(previousOffhand, true, 17)
 ContainerFrameCombinedBags, ContainerFrame1, macros.bagWatch = oldCombined, oldIndividual, oldBagWatch
 macros:FinishUsed(); macros:Cancel()
 macros.useEvents.RegisterEvent, macros.useEvents.UnregisterAllEvents = register, unregister

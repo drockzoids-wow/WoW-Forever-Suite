@@ -598,8 +598,8 @@ frames[1].OnEvent(frames[1], "ADDON_LOADED", "WoWForeverSuite")
 equal(Suite.loadedSavedVariables, false, "identify first launch or missing saved data")
 equal(WoWForeverSuiteDB.schema, 1, "initialize own database")
 Suite.Apply()
-equal(Suite.Items.initialized, nil, "disabled icon module installs no hooks")
-equal(Suite.Tooltips.initialized, nil, "disabled tooltip module installs no hooks")
+equal(Suite.Items.initialized, true, "default icon levels install their hooks")
+equal(Suite.db.itemTooltipLevels, true, "first launch enables equipment levels in tooltips")
 equal(Suite.Minimap.initialized, nil, "disabled minimap creates no UI")
 
 UISpecialFrames = {}

@@ -16,8 +16,10 @@ local function Find(rows, key)
     for _, row in ipairs(rows) do if row.key == key then return row end end
 end
 local rows, counts = review:Features()
-equal(#rows, 1, "fresh defaults show only the visible settings launcher as enabled")
-equal(rows[1].key, "minimapButton", "launcher is the single default-on standalone feature")
+equal(#rows, 4, "fresh defaults show the launcher and three item-level displays")
+for _, key in ipairs({ "minimapButton", "itemLevels", "itemTooltipLevels", "characterItemLevel" }) do
+    equal(Find(rows, key) ~= nil, true, "default-on feature is visible in review: " .. key)
+end
 Suite.db.minimapDrawerMoved = true
 equal(Find(review:Features(nil, true), "minimapDrawerMoved"), nil, "stored layout marker is never reported as a feature")
 equal(review:Value({secret=true}), nil, "restricted setting keys are not indexed")

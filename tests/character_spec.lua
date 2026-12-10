@@ -49,10 +49,11 @@ CharacterModelScene = nil
 CharacterStatsPanePetScrollBox = Frame()
 PaperDollFrame_ShowSidebar = function() end
 
-equal(Suite.db.characterItemLevel, false, "character item level starts off independently")
+equal(Suite.InitializeDB(nil).characterItemLevel, true, "character item level defaults on")
+Suite.db.characterItemLevel = false
 module:Apply()
 equal(constructed, 0, "disabled character module creates no widgets")
-equal(module.events, nil, "disabled character module registers no events")
+module.events = nil -- Recreate the event frame using this test's recording frame factory.
 Suite.db.characterItemLevel = true
 Combat(true)
 module:Apply()
