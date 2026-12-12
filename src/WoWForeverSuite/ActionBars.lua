@@ -103,11 +103,15 @@ function ActionBars:Track(button, petSlot)
     end)
 end
 
-function ActionBars:VisitButtons(callback, includeForms)
+function ActionBars:VisitStandardButtons(callback)
     for _, prefix in ipairs({ "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
         "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button" }) do
         for index = 1, 12 do callback(_G[prefix .. index]) end
     end
+end
+
+function ActionBars:VisitButtons(callback, includeForms)
+    self:VisitStandardButtons(callback)
     for index = 1, 6 do callback(_G["OverrideActionBarButton" .. index]) end
     callback(_G.ExtraActionButton1)
     for index = 1, 10 do callback(_G["PetActionButton" .. index], index) end

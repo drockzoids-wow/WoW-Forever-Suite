@@ -84,10 +84,10 @@ local function Link(value, id)
 end
 local function Label(parent, size, color, point, x, y, width)
     local text = parent:CreateFontString(nil, "OVERLAY")
-    text:SetFont("Fonts\\FRIZQT__.TTF", size, "")
+    Suite.Theme:Font(text, size)
     text:SetTextColor(unpack(color)); text:SetJustifyH("LEFT"); text:SetWordWrap(false)
     text:SetPoint(point, x, y)
-    if width then text:SetWidth(width) end
+    if width then text:SetSize(width, size + 5) end
     return text
 end
 function Search:Enabled()
@@ -296,8 +296,7 @@ function Search:CreatePopup()
     self.popup, self.buttons = popup, {}
     popup:Hide(); popup:SetSize(WIDTH, 28); popup:SetFrameStrata("DIALOG")
     popup:SetClampedToScreen(true); popup:EnableMouse(true); popup:EnableMouseWheel(true)
-    popup:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    popup:SetBackdropColor(0.035, 0.05, 0.065, 0.97); Suite.Theme:Backdrop(popup, 0.8)
+    Suite.Theme:Panel(popup, 0.97)
     popup:SetScript("OnHide", function() self:HideTooltip() end)
     popup:SetScript("OnMouseWheel", function(_, delta)
         if not InCombatLockdown() and Integer(delta, -100, 100) and delta ~= 0 then self:Page(delta > 0 and -1 or 1) end

@@ -14,6 +14,7 @@ local function Call(callback, ...)
     if ok and Suite.IsReadable(value) then return value end
 end
 local function Enabled() return Suite.db and Read(Suite.db.missingBuffs, "boolean") and Suite.db.missingBuffs end
+local groupTooltipRows = { { "missing", "Missing: " }, { "expiring", "Expiring: " }, { "upgrade", "Higher rank available: " } }
 local function Surface(frame)
     frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     frame:SetBackdropColor(0.035, 0.05, 0.065, 0.94)
@@ -21,7 +22,7 @@ local function Surface(frame)
 end
 local function Label(parent, size)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size, "OUTLINE")
+    Suite.Theme:HUDText(label, size)
     label:SetTextColor(0.88, 0.91, 0.93)
     return label
 end
@@ -131,7 +132,7 @@ function Buffs:Auras(unit)
         if not ok or not Suite.IsReadable(aura) then return end
         if aura == nil then return present end
         if not Read(aura, "table") or not Text(aura.name) or not ID(aura.spellId) then return end
-        present.names[aura.name], present.ids[aura.spellId] = true, true
+        present.names[aura.name], present.ids[aura.spellId] = true, aura.name
         if Suite.CombatBuffs then Suite.CombatBuffs:Observe(unit, aura) end
         if Suite.db.missingBuffExpiry then present.records[#present.records + 1] = Suite.BuffReminders:AuraRecord(aura) end
     end
@@ -230,15 +231,51 @@ function Buffs:TrackingFamilies(learned)
     return families
 end
 
+function Buffs:RankIndex()
+    if not self.ranks then
+        self.ranks, self.rankIDs = {}, {}
+        for class, rows in pairs(Suite.TrainingCatalogData) do
+            for _, row in ipairs(rows) do
+                local series = class .. ":" .. row.name
+                local ids = self.rankIDs[series] or {}
+                self.rankIDs[series], ids[row.id] = ids, true
+                self.ranks[row.id] = { series = series, rank = tonumber((row.rank or ""):match("^Rank (%d+)$")), level = row.level }
+            end
+        end
+    end
+    return self.ranks, self.rankIDs
+end
+
+function Buffs:AddRankIDs(ids, id)
+    local ranks, seriesIDs = self:RankIndex()
+    ids[id] = true
+    local spell = ranks[id]
+    if spell then
+        for rankID in pairs(seriesIDs[spell.series]) do ids[rankID] = true end
+    end
+end
+
+function Buffs:AddRootAuras(family, root, index)
+    self:AddRankIDs(family.ids, root)
+    local catalog = family.catalog
+    for _, id in ipairs(catalog.auraRanks and catalog.auraRanks[root] or {}) do family.ids[id] = true end
+    local auraID = catalog.auras and catalog.auras[index]
+    if auraID then
+        self:AddRankIDs(family.ids, auraID)
+        local aura = self:Spell(auraID)
+        if aura then family.names[aura.name] = true end
+    end
+end
+
 function Buffs:Families(class, learned)
     local families = {}
     for _, catalog in ipairs(Suite.BuffCatalog) do
         if catalog.class == class and (not catalog.extra or Suite.db.missingBuffCombat) then
             local family = { key = class .. ":" .. catalog.key, catalog = catalog, names = {}, ids = {}, choices = {} }
             local seen = {}
-            for _, root in ipairs(catalog.roots) do
+            for index, root in ipairs(catalog.roots) do
                 local spell = self:Spell(root)
-                family.ids[root] = true
+                self:AddRootAuras(family, root, index)
                 if spell then
                     family.names[spell.name] = true
                     local known = learned[spell.name]
@@ -247,11 +284,6 @@ function Buffs:Families(class, learned)
                         family.choices[#family.choices + 1], seen[known.id] = known, true
                     end
                 end
-            end
-            for _, auraID in ipairs(catalog.auras or {}) do
-                family.ids[auraID] = true
-                local aura = self:Spell(auraID)
-                if aura then family.names[aura.name] = true end
             end
             local chosen = Suite.db.missingBuffChoices[family.key]
             if chosen ~= 0 then
@@ -291,20 +323,17 @@ function Buffs:Recipient(family,class)
     if family.catalog.custom or family.catalog.tracking then return family end
     for index,root in ipairs(family.catalog.roots) do
         if self:Relevant(family.catalog,class,root) then
-            result.ids[root]=true
+            self:AddRootAuras(result, root, index)
             local spell=self:Spell(root)
             if spell then result.names[spell.name]=true end
-            local auraID=family.catalog.auras and family.catalog.auras[index]
-            if auraID then
-                result.ids[auraID]=true
-                local aura=self:Spell(auraID);if aura then result.names[aura.name]=true end
-            end
         end
     end
     local chosen=Suite.db.missingBuffChoices[family.key]
     for _,spell in ipairs(family.choices) do
         if self:Relevant(family.catalog,class,spell.root or spell.id) then
             result.choices[#result.choices+1]=spell
+            self:AddRankIDs(result.ids, spell.id)
+            result.names[spell.name] = true
             if chosen == nil and not result.spell or chosen == spell.id or chosen == spell.root then result.spell=spell end
         end
     end
@@ -326,6 +355,25 @@ function Buffs:Present(family, auras, expiry)
     for name in pairs(family.names) do if auras.names[name] then return true end end
     for id in pairs(family.ids) do if auras.ids[id] then return true end end
     return false
+end
+
+function Buffs:GroupNeed(family, auras, member)
+    local present, remaining = self:Present(family, auras, true)
+    if present == false then return remaining and "expiring" or "missing", remaining end
+    if not present or family.catalog.toggle then return end
+    local ranks = self:RankIndex()
+    local action = ranks[family.spell.id]
+    if not action or not action.rank or member.level < action.level then return end
+    -- Any equivalent, equal-or-higher, or unknown matching aura supplies coverage.
+    local lowerRank
+    for id, name in pairs(auras.ids) do
+        if family.ids[id] or family.names[name] then
+            local active = ranks[id]
+            if not active or active.series ~= action.series or not active.rank or active.rank >= action.rank then return end
+            lowerRank = true
+        end
+    end
+    if lowerRank then return "upgrade" end
 end
 
 function Buffs:FishingPoleEquipped()
@@ -414,8 +462,11 @@ function Buffs:Collect()
                 local member=roster[index]
                 local recipient=self:Recipient(family,member.class)
                 local action=recipient.spell
-                local covered,seconds=self:Present(recipient,auras[member.unit],true)
-                if action and (not self:PartyOnly(catalog,action.root or action.id) or member.party) and covered == false then
+                local need, seconds
+                if action and (not self:PartyOnly(catalog,action.root or action.id) or member.party) then
+                    need, seconds = self:GroupNeed(recipient, auras[member.unit], member)
+                end
+                if need then
                     -- Movement need not fire an aura/roster event. Keep checking
                     -- while an eligible group member needs this buff, even if
                     -- every recipient is currently out of range and the bar hides.
@@ -423,31 +474,40 @@ function Buffs:Collect()
                     local range=C_Spell and Call(C_Spell.IsSpellInRange,action.id,member.unit)
                     if range == true then
                         local bucket=buckets[action.id]
-                        if not bucket then bucket={spell=action,family=recipient,members={}};buckets[action.id]=bucket;ordered[#ordered+1]=bucket end
-                        bucket.members[#bucket.members+1]={member=member,remaining=seconds}
+                        if not bucket then
+                            bucket = { spell = action, family = recipient, members = {}, upgrades = {} }
+                            buckets[action.id], ordered[#ordered + 1] = bucket, bucket
+                        end
+                        local recipients = need == "upgrade" and bucket.upgrades or bucket.members
+                        recipients[#recipients + 1] = { member = member, need = need, remaining = seconds }
                     end
                 end
             end
             for _,bucket in ipairs(ordered) do
-                local names,soon={},nil
-                for _,item in ipairs(bucket.members) do names[#names+1]=item.member.name;if item.remaining then soon=math.max(soon or 0,item.remaining) end end
-                local missing=bucket.members[1].member
+                local names, reasons, soon = {}, { missing = {}, expiring = {}, upgrade = {} }, nil
+                local first = (bucket.members[1] or bucket.upgrades[1]).member
                 -- One actionable icon per spell, with the player in the same
                 -- recipient list. Retain the normal per-recipient spell choices.
                 if personalEntry and personalEntry.spell.id == bucket.spell.id then
-                    table.insert(names,1,player.name)
-                    missing=player
-                    if personalEntry.remaining then soon=math.max(soon or 0,personalEntry.remaining) end
+                    local reason = personalEntry.remaining and "expiring" or "missing"
+                    table.insert(bucket.members, 1, { member = player, need = reason, remaining = personalEntry.remaining })
+                    first = player
                     for index,entry in ipairs(entries) do
                         if entry == personalEntry then table.remove(entries,index);break end
                     end
                     personalEntry=nil
                 end
-                local target=catalog.party and player or missing
+                for _, item in ipairs(bucket.upgrades) do bucket.members[#bucket.members + 1] = item end
+                for _, item in ipairs(bucket.members) do
+                    local name, reason = item.member.name, reasons[item.need]
+                    names[#names + 1], reason[#reason + 1] = name, name
+                    if item.remaining then soon = math.max(soon or 0, item.remaining) end
+                end
+                local target=catalog.party and player or first
                 local present=self:Present(personalFamily,auras.player,true)
                 local passive=catalog.toggle and present ~= false
                 entries[#entries+1]={kind="group",family=bucket.family,spell=bucket.spell,unit=not passive and target.unit or nil,
-                    guid=target.guid,names=names,passive=passive,checkUnit=missing.unit,checkGUID=missing.guid,remaining=soon}
+                    guid=target.guid,names=names,reasons=reasons,passive=passive,checkUnit=first.unit,checkGUID=first.guid,remaining=soon}
             end
         end
     end
@@ -714,11 +774,17 @@ function Buffs:Tooltip(button)
         GameTooltip:AddLine(entry.hand .. " poison missing. Right-click to choose a carried poison.", 1, 1, 1, true)
         GameTooltip:AddLine(entry.item and "Left-click to apply to this weapon." or "Right-click to choose from carried poisons before applying. Permanent enchants and oils do not satisfy poison upkeep.", 0.66, 0.77, 0.77, true)
     else
-        local status = entry.remaining and (entry.kind == "group" and "Missing / expiring: " or "Expiring: ") or "Missing: "
-        GameTooltip:AddLine(status .. Suite.BuffReminders:Names(entry), 1, 1, 1, true)
+        if entry.reasons then
+            for _, reason in ipairs(groupTooltipRows) do
+                local names = entry.reasons[reason[1]]
+                if #names > 0 then GameTooltip:AddLine(reason[2] .. Suite.BuffReminders:Names({ names = names }), 1, 1, 1, true) end
+            end
+        else
+            GameTooltip:AddLine((entry.remaining and "Expiring: " or "Missing: ") .. Suite.BuffReminders:Names(entry), 1, 1, 1, true)
+        end
         if entry.kind == "group" then
             GameTooltip:AddLine(entry.passive and "Check aura coverage and move closer to these members. This reminder will not toggle an active or unknown aura off."
-                or "Left-click buffs the first listed member; party effects cast on you. Native range and reagent rules apply.", 0.66, 0.77, 0.77, true)
+                or "Left-click to buff " .. (entry.family.catalog.party and "your party" or entry.names[1]) .. ". Native range and reagent rules apply.", 0.66, 0.77, 0.77, true)
         end
         GameTooltip:AddLine(entry.family.key == IMBUE_KEY
             and "Right-click to choose your preferred weapon imbue."
@@ -968,12 +1034,21 @@ function Buffs:Button(index)
         if entry.unit then
             local target = self:Unit(entry.unit)
             local check = entry.checkUnit and self:Unit(entry.checkUnit) or target
-            local present = entry.family.catalog.weapon and self:Weapon(16, Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand, true)
-            if not entry.family.catalog.weapon then present = check and self:Present(entry.family, self:Auras(check.unit), true) end
+            local needed
+            if entry.family.catalog.weapon then
+                needed = self:Weapon(16, Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand, true) == false
+            elseif check then
+                local auras = self:Auras(check.unit)
+                if entry.kind == "group" and check.unit ~= "player" then
+                    needed = self:GroupNeed(entry.family, auras, check) ~= nil
+                else
+                    needed = self:Present(entry.family, auras, true) == false
+                end
+            end
             local toggleReady = not entry.family.catalog.toggle or self:Present(entry.family, self:Auras("player")) == false
             if not target or target.guid ~= entry.guid or not check or entry.checkGUID and check.guid ~= entry.checkGUID
                 or entry.kind == "group" and check.unit ~= "player" and Call(C_Spell and C_Spell.IsSpellInRange, entry.spell.id, check.unit) ~= true
-                or entry.kind == "group" and self:PartyOnly(entry.family.catalog,entry.spell.root or entry.spell.id) and not check.party or present ~= false or not toggleReady then
+                or entry.kind == "group" and self:PartyOnly(entry.family.catalog,entry.spell.root or entry.spell.id) and not check.party or not needed or not toggleReady then
                 button:SetAttribute("type1", nil); self:Queue()
             end
         elseif entry.kind == "coating" then
@@ -1161,7 +1236,7 @@ function Buffs:Refresh()
         if entry.family and entry.family.key == IMBUE_KEY then imbueButton = button end
         entry.expires = Number(now) and Number(entry.remaining) and entry.remaining > 0 and now + entry.remaining or nil
         button:SetSize(size,size)
-        button.countdown:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(11, math.floor(size * 0.36)), "OUTLINE")
+        Suite.Theme:HUDText(button.countdown, math.max(11, math.floor(size * 0.36)))
         local offset = offsets[entry]
         button:ClearAllPoints(); button:SetPoint("TOPLEFT", self.bar, "TOP", offset.x, offset.y)
         for _, attribute in ipairs({ "type1", "spell1", "unit", "macrotext1" }) do button:SetAttribute(attribute, nil) end

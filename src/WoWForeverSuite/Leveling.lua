@@ -448,9 +448,9 @@ function Leveling:Build()
     frame:RegisterForClicks("RightButtonUp")
     frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     frame:SetBackdropColor(0.035, 0.05, 0.065, 0.70); Suite.Theme:Backdrop(frame, 0.7)
-    local function Font(parent, size)
+    local function Font(parent, size, strong)
         local text = parent:CreateFontString(nil, "OVERLAY")
-        text:SetFont("Fonts\\FRIZQT__.TTF", size, ""); text:SetWordWrap(false)
+        Suite.Theme:Font(text, size, strong); text:SetHeight(size + 5); text:SetWordWrap(false)
         return text
     end
     local header = CreateFrame("Button", nil, frame, "BackdropTemplate")
@@ -458,7 +458,7 @@ function Leveling:Build()
     header:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
     header:SetHeight(HEADER - 2); header:RegisterForDrag("LeftButton"); header:RegisterForClicks("RightButtonUp")
     header:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" }); header:SetBackdropColor(0.055, 0.075, 0.09, 0.85)
-    header.title = Font(header, 12); header.title:SetPoint("LEFT", 9, 0); header.title:SetWidth(WIDTH - 64)
+    header.title = Font(header, 12, true); header.title:SetPoint("LEFT", 9, 0); header.title:SetWidth(WIDTH - 64)
     header.title:SetJustifyH("LEFT"); header.title:SetTextColor(0.41, 0.84, 0.75); header.title:SetText("Leveling")
     local body = CreateFrame("Frame", nil, frame)
     self.body = body
@@ -466,9 +466,9 @@ function Leveling:Build()
     body:EnableMouse(false)
     self.labels, self.captions = {}, {}
     for index, title in ipairs({ "Level", "XP/hour", "Net gold/hour", "Next level", "Session" }) do
-        local caption, value = Font(body, 11), Font(body, 11)
+        local caption, value = Font(body, 11), Font(body, 11, true)
         caption:SetPoint("TOPLEFT", body, "TOPLEFT", 10, -7 - (index - 1) * 22)
-        caption:SetWidth(98); caption:SetJustifyH("LEFT"); caption:SetText(title); caption:SetTextColor(0.55, 0.65, 0.7)
+        caption:SetWidth(98); caption:SetJustifyH("LEFT"); caption:SetText(title); caption:SetTextColor(unpack(Suite.Theme.secondary))
         value:SetPoint("TOPRIGHT", body, "TOPRIGHT", -10, -7 - (index - 1) * 22)
         value:SetWidth(100); value:SetJustifyH("RIGHT")
         self.labels[index], self.captions[index] = value, caption

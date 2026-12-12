@@ -24,7 +24,7 @@ local function Surface(frame)
     frame:SetBackdropColor(0.035, 0.05, 0.065, 0.94); Suite.Theme:BuffIconBorder(frame, 0.8)
 end
 local function Label(parent, size)
-    local font = parent:CreateFontString(nil, "OVERLAY"); font:SetFont("Fonts\\FRIZQT__.TTF", size, "OUTLINE")
+    local font = parent:CreateFontString(nil, "OVERLAY"); Suite.Theme:HUDText(font, size)
     font:SetTextColor(0.88, 0.91, 0.93); return font
 end
 function Extra:Custom(value)
@@ -458,7 +458,7 @@ function Extra:RefreshCombat(event)
             button:SetSize(size,size)
             button:ClearAllPoints(); button:SetPoint("TOPLEFT", self.combatFrame, "TOP", x, y)
             button.icon:SetTexture(entry.spell.icon)
-            button.countdown:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(11, math.floor(size * 0.36)), "OUTLINE")
+            Suite.Theme:HUDText(button.countdown, math.max(11, math.floor(size * 0.36)))
             self:Due(Timers:Expiry(button, entry.remaining))
         end
         Suite.MissingBuffs:UpdateButtonCooldown(button)

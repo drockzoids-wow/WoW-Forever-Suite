@@ -4,11 +4,11 @@ Suite.BuffSettings=View
 local GUI,Buffs=Suite.GUI,Suite.MissingBuffs
 local classLabels={MAGE="Mage",PRIEST="Priest",WARLOCK="Warlock",DRUID="Druid",HUNTER="Hunter",
     PALADIN="Paladin",SHAMAN="Shaman",ROGUE="Rogue",WARRIOR="Warrior"}
-local colors={text={0.88,0.91,0.93},muted={0.55,0.65,0.7},teal={0.41,0.84,0.75},gold={0.9,0.72,0.4}}
+local colors={text={0.88,0.91,0.93},muted=Suite.Theme.secondary,teal={0.41,0.84,0.75},gold={0.9,0.72,0.4}}
 local function Text(value) return Suite.IsReadable(value) and type(value)=="string" end
 local function Label(parent,text,x,y,width,size,color)
-    local f=parent:CreateFontString(nil,"OVERLAY");f:SetFont("Fonts\\FRIZQT__.TTF",size or 11,"")
-    f:SetPoint("TOPLEFT",x,y);f:SetWidth(width);f:SetJustifyH("LEFT");f:SetWordWrap(true)
+    local f=parent:CreateFontString(nil,"OVERLAY");Suite.Theme:Font(f, size or 11)
+    f:SetPoint("TOPLEFT",x,y);f:SetSize(width, (size or 11) + 5);f:SetJustifyV("TOP");f:SetJustifyH("LEFT");f:SetWordWrap(true)
     f:SetTextColor(unpack(color or colors.text));f:SetText(text);return f
 end
 local function Button(parent, text, x, y, width, callback)
@@ -20,9 +20,8 @@ end
 local function Input(parent,x,y,width,callback)
     local f=CreateFrame("EditBox",nil,parent,"BackdropTemplate")
     f:SetPoint("TOPLEFT",x,y);f:SetSize(width,28);f:SetAutoFocus(false);f:SetMaxLetters(80)
-    f:SetFont("Fonts\\FRIZQT__.TTF",12,"");f:SetTextInsets(8,8,0,0)
-    f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
-    f:SetBackdropColor(0.035,0.05,0.065,1);Suite.Theme:Backdrop(f, 1)
+    Suite.Theme:Font(f, 12);f:SetTextInsets(8,8,0,0)
+    Suite.Theme:Field(f)
     f:SetScript("OnTextChanged",function()
         if f.hint then f.hint:SetShown(f:GetText()=="") end
         if not InCombatLockdown() then callback(f:GetText()) end
@@ -157,7 +156,7 @@ function View:Build()
     local display=CreateFrame("Frame",nil,panel);self.display=display
     display:SetPoint("TOPLEFT",0,-40);display:SetSize(780,264)
     Label(display,"Make the reminders comfortable to read.",0,0,780,14,colors.teal)
-    Label(display,"Normal and combat icons share these size and scale settings.\nPreviews are visual only; combat reminders are refreshed from your action bar.",0,-30,780,11,colors.muted)
+    Label(display,"Normal and combat icons share these size and scale settings.\nPreviews are visual only; combat reminders are refreshed from your action bar.",0,-30,780,11,colors.muted):SetHeight(34)
     self.scale=Slider(display,0,-108,252,70,150,function(value) self:Display("missingBuffScale",value/100) end)
     self.size=Slider(display,264,-108,252,24,64,function(value) self:Display("missingBuffIconSize",value) end)
     local visibility=CreateFrame("Frame",nil,panel);self.visibility=visibility
@@ -184,7 +183,7 @@ function View:Build()
     Button(display,"Reset appearance",528,-176,252,function()
         self:Display("missingBuffScale",1);self:Display("missingBuffIconSize",34)
     end)
-    Label(display,"Drag the normal preview header to move both versions. Use Return to settings when finished.",0,-220,516,11,colors.muted)
+    Label(display,"Drag the normal preview header to move both versions. Use Return to settings when finished.",0,-220,516,11,colors.muted):SetHeight(32)
     self.resetPosition=Button(display,"Reset position",528,-220,252,function() Buffs:ResetPosition() end)
     local choices=CreateFrame("Frame",nil,panel);self.choices=choices
     choices:SetPoint("TOPLEFT",0,-40);choices:SetSize(780,490)
@@ -367,7 +366,7 @@ function View:Refresh()
         if not complete then self.status:SetText("Some learned spell information is unavailable. The list will update when it arrives.") end
         do
             local records=self:FamilyRows(book);self.page=math.max(1,math.min(self.page,math.max(1,math.ceil(#records/8))))
-            for key,button in pairs(self.filters) do Suite.Theme:Backdrop(button,key==self.filter and 1 or 0.35) end
+            for key,button in pairs(self.filters) do Suite.Theme:StyleAction(button, "filter", key == self.filter) end
             for i,row in ipairs(self.choiceRows) do
                 local record=records[(self.page-1)*8+i];row.record=record;row:SetShown(record~=nil)
                 if record then

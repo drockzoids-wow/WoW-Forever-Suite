@@ -212,6 +212,24 @@ Macros.recipes = {
         conditions = "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]",
         help = "PvP / defense: Disarm a living enemy focus, then enemy mouseover, then enemy target. Does not change stance; native stance, Rage, weapon and immunity rules apply." },
 }
+-- Separate recipes keep existing ordinary /cast macros and action slots intact.
+local function RankedBuff(class, id, name, title)
+    Macros.recipes[#Macros.recipes+1] = {
+        key = "rankBuff" .. id, class = class, spell = id, name = "FS Auto " .. name,
+        title = "Auto rank · " .. title, click = "WoWForeverSuiteBuff" .. id,
+        help = "Buff a living friendly mouseover, then a friendly target. Outside combat, choose the highest learned rank their level allows. In combat, use the normal highest rank.",
+    }
+end
+RankedBuff("DRUID", 1126, "Mark", "Mark of the Wild")
+RankedBuff("DRUID", 467, "Thorns", "Thorns")
+RankedBuff("MAGE", 1459, "Int", "Arcane Intellect")
+RankedBuff("PALADIN", 19740, "Might", "Blessing of Might")
+RankedBuff("PALADIN", 19742, "Wisdom", "Blessing of Wisdom")
+RankedBuff("PALADIN", 19977, "Light", "Blessing of Light")
+RankedBuff("PRIEST", 1243, "Fort", "Power Word: Fortitude")
+RankedBuff("PRIEST", 14752, "Spirit", "Divine Spirit")
+RankedBuff("PRIEST", 976, "Shadow", "Shadow Protection")
+
 Macros.byRecipe = { item = { key = "item", title = "Item macro", help = "Use the item you choose. The item keeps its normal targeting and confirmation prompts." } }
 for _, recipe in ipairs(Macros.recipes) do Macros.byRecipe[recipe.key] = recipe end
 
@@ -267,6 +285,63 @@ local function SpellName(id)
     if not ok or not Suite.IsReadable(info) or type(info) ~= "table" then return end
     local name = info.name
     if Text(name) and #name > 0 and #name <= 100 and not name:find("[%c|;]") then return name end
+end
+
+local function ReadResult(fn, ...)
+    if type(fn) ~= "function" then return end
+    local ok, value = pcall(fn, ...)
+    if ok and Suite.IsReadable(value) then return value end
+end
+
+function Macros:BuffCast(root)
+    if InCombatLockdown() then return end
+    local unit = ReadResult(SecureCmdOptionParse, "[@mouseover,help,nodead] mouseover; [@target,help,nodead] target")
+    if unit ~= "mouseover" and unit ~= "target" then return end
+    local level = ReadResult(UnitLevel, unit)
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    if not Number(level) or level < 1 or level % 1 ~= 0 or not Number(bank) or not C_SpellBook then return end
+    local ranks, series = Suite.MissingBuffs:RankIndex()
+    local base = ranks[root]
+    if not base then return end
+    local best
+    for id in pairs(series[base.series]) do
+        local row = ranks[id]
+        if row.rank and row.level <= level + 10 and (not best or row.rank > ranks[best].rank)
+            and ReadResult(C_SpellBook.IsSpellKnown, id, bank) == true then best = id end
+    end
+    return best, unit
+end
+
+local function PrepareBuff(button, mouseButton)
+    if InCombatLockdown() then return end
+    button:SetAttribute("type1", nil)
+    if mouseButton ~= "LeftButton" then return end
+    local best, unit = Macros:BuffCast(button.buffRoot)
+    if not best then return end
+    button:SetAttribute("unit", unit)
+    button:SetAttribute("spell1", best)
+    button:SetAttribute("type1", "spell")
+end
+
+-- Named secure buttons are the /click endpoints for General macros, including
+-- after reload with macro updates disabled. No native action button is changed.
+function Macros:PrepareBuffButtons()
+    if InCombatLockdown() then return end
+    local class = self:PlayerClass()
+    for _, recipe in ipairs(self.recipes) do
+        if recipe.click and recipe.class == class and not recipe.button then
+            local button = CreateFrame("Button", recipe.click, UIParent, "SecureActionButtonTemplate")
+            button.buffRoot = recipe.spell
+            button:RegisterForClicks("LeftButtonUp")
+            button:SetAttribute("useOnKeyDown", false)
+            button:SetScript("PreClick", PrepareBuff)
+            button:SetScript("PostClick", function(self)
+                if not InCombatLockdown() then self:SetAttribute("type1", nil) end
+            end)
+            button:Hide()
+            recipe.button = button
+        end
+    end
 end
 
 local function ValidBody(value) return Text(value) and #value > 0 and #value <= 255 and not value:find("%z") end
@@ -377,6 +452,13 @@ function Macros:Generate(entry, snapshot, currentItem)
         if not spell then return nil, "Spell information is unavailable in this client.", true end
         local conditions = recipe.conditions or "[@focus,help][@target,help][@pet,exists]"
         local body = "#showtooltip " .. spell
+        if recipe.click then
+            self:PrepareBuffButtons()
+            body = body .. "\n/click [nocombat] " .. recipe.click
+                .. "\n/cast [combat,@mouseover,help,nodead][combat,@target,help,nodead] " .. spell
+            if not ValidBody(body) then return nil, "This spell name exceeds the game's macro text limit.", true end
+            return body, recipe.help, false, true
+        end
         if recipe.stopcasting then body = body .. "\n/stopcasting" end
         if recipe.stopattack then body = body .. "\n/stopattack" end
         if recipe.petattack then body = body .. "\n/petattack " .. conditions end
@@ -503,11 +585,12 @@ function Macros:SyncGeneral()
         local macro, owned = general[name], Suite.db.macroOwnership[name]
         return macro and not macro.duplicate and owned and SameBody(macro.body, owned)
     end
-    local db, existing, imports = Suite.macroDB, {}, {}
+    local db, existing, imports, petCare = Suite.macroDB, {}, {}, nil
     for _, entry in ipairs(db.entries) do
         existing[entry.name] = true
         if Shared(entry.name) then
             entry.created = true
+            if entry.recipe == "hunterPet" then petCare = entry end
             if entry.recipe == "item" and not entry.item then entry.item = SharedItem(Suite.db.macroOwnership[entry.name]) end
         end
     end
@@ -531,6 +614,7 @@ function Macros:SyncGeneral()
         if ItemCount(db.entries) >= 10 then break end
         db.entries[#db.entries + 1] = entry
     end
+    self:UpdatePetFoodButton(petCare)
 end
 
 function Macros:CanSave(entry, body, pending, ready)
@@ -764,9 +848,18 @@ function Macros:Status()
     end
     if count == 0 then Suite.Print("No created macros are tracked on this character.") end
 end
-function Macros:Save(entry, existingOnly)
+function Macros:Save(entry, existingOnly, quickFood)
     if InCombatLockdown() then self.statusErrors[entry] = true; self.statuses[entry] = "Click Create / update after combat."; self:Notify(); return false end
     self.snapshot = Items:Scan()
+    if quickFood and not self.snapshot.carriedByID[quickFood] then
+        self.statuses[entry] = self.snapshot.carriedIncomplete and "Carried item names are loading. Try again shortly."
+            or "That food is no longer in your bags."
+        self.statusErrors[entry] = true
+        self:Notify()
+        return false
+    end
+    local previousFood = entry.item
+    if quickFood then entry.item = quickFood end
     local body, note, pending, ready = self:Generate(entry, self.snapshot)
     local detail = note
     local ok = false
@@ -781,11 +874,91 @@ function Macros:Save(entry, existingOnly)
             else note = "No suitable supplies. The old automatic action was cleared." end
         end
     end
+    if quickFood and not ok then entry.item = previousFood end
     self.statuses[entry] = note
     self.statusErrors[entry] = not ok
+    if ok and self.byRecipe[entry.recipe].foodChoice then self:UpdatePetFoodButton(entry) end
     self:Notify()
     return ok
 end
+
+function Macros:OpenPetFoodPicker(anchor, entry, isCurrent)
+    if InCombatLockdown() or not entry or not self:Applicable(entry) then return end
+    local quick = not isCurrent
+    if quick and not anchor:IsVisible() then return end
+    self.snapshot = Items:Scan()
+    local choices, note = Items:PetFoodChoices(self.snapshot)
+    local function Pick(id)
+        if InCombatLockdown() or not self:Applicable(entry) then return end
+        if quick then
+            if anchor.entry ~= entry or not anchor:IsVisible() then return end
+        elseif not isCurrent() then return end
+        local accepted, problem = Items:PetCanEat(id)
+        if accepted ~= true then
+            self.statuses[entry] = problem or "Your active pet cannot eat this item. Choose another food."
+            self.statusErrors[entry] = true
+            self:Notify()
+        elseif quick then
+            self:Save(entry, true, id)
+        else
+            entry.item = id
+            if entry.created then self:Save(entry, true)
+            else
+                self.statuses[entry] = "Food selected. Click Create macro to save it before feeding."
+                self.statusErrors[entry] = nil
+                self:Queue()
+                self:Notify()
+            end
+        end
+        if quick and self.statusErrors[entry] then Suite.Print(self.statuses[entry]) end
+    end
+    Suite.Menus.CreateContextMenu(anchor, function(_, root)
+        if note then root:CreateTitle(note) end
+        for _, item in ipairs(choices) do
+            local id = item.id
+            local label = Suite.Items:IconText(id, item.name .. " (" .. item.count .. " carried)")
+            root:CreateRadio(label, function() return entry.item == id end, function() Pick(id) end)
+        end
+    end)
+end
+
+function Macros:UpdatePetFoodButton(petCare)
+    if InCombatLockdown() or not PetFrame or self:PlayerClass() ~= "HUNTER" then return end
+    -- A saved creation flag can outlive the actual General macro.
+    if not petCare then
+        if self.petFoodButton then
+            self.petFoodButton.entry = nil
+            self.petFoodButton:Hide()
+        end
+        return
+    end
+    if not self.petFoodButton then
+        -- Inherit native pet-frame visibility without changing its scripts or layout.
+        local button = Suite.Theme:ActionButton(PetFrame, "", 22, 22, function(control)
+            self:OpenPetFoodPicker(control, control.entry)
+        end)
+        button:SetPoint("LEFT", PetFrameHappiness or PetFrame, "RIGHT", 4, 0)
+        local icon = button:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(16, 16); icon:SetPoint("CENTER")
+        icon:SetTexture("Interface\\Icons\\INV_Misc_Food_15")
+        local function HideTooltip(control)
+            if GameTooltip and GameTooltip:IsOwned(control) then GameTooltip:Hide() end
+        end
+        button:SetScript("OnEnter", function(control)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Choose pet food")
+            GameTooltip:AddLine(InCombatLockdown() and "Choose food after combat." or "Change the food used by FS Pet Care.", 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", HideTooltip)
+        button:HookScript("OnHide", HideTooltip)
+        self.petFoodButton = button
+    end
+    self.petFoodButton.entry = petCare
+    self.petFoodButton:Show()
+end
+
 function Macros:Cancel()
     if self.timer then self.timer:Cancel(); self.timer = nil end
 end
@@ -994,7 +1167,8 @@ function Macros:CheckAtLogin()
     end)
 end
 function Macros:Apply()
-    -- Named click target is the sole frame global required by native bindings.
+    Suite.AfterCombat("rankBuffButtons", function() self:PrepareBuffButtons() end)
+    -- Named click target for the native mount binding.
     -- Unassigned by default; creating it never selects or summons a mount.
     Suite.AfterCombat("mountBinding", function()
         if self.mountButton then return end

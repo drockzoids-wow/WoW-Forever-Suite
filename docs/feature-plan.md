@@ -1,5 +1,37 @@
 # Forever Suite feature plan
 
+## Action button corners — December 11, 2026
+
+With Suite action bar skin enabled, keep square icon corners free of bright flecks and draw a uniform border even on empty buttons. Preserve button size, key labels, cooldown coverage and the existing hover effect. Disabling the skin restores native artwork.
+
+## Automatically downrank buffs — December 11, 2026
+
+The preferred workflow uses zero macro slots. Enable the experimental option under Action Bars → Buff Casting. Leave supported spells on Blizzard's main or multi-action bars and use the usual button or unmodified key. A living friendly mouseover takes priority over a friendly target. The setting starts off. It works independently of reminders and does not require creating an Auto rank macro. Existing macros, modified presses and combat casts retain their normal behavior. The supported spell list is shared with the class macros below.
+
+## Auto rank class macros — December 11, 2026
+
+In Macros, choose an Auto rank recipe and create it. Drag the General macro to a normal action-bar slot. A living friendly mouseover takes priority over a living friendly target. With neither, the macro does nothing. Outside combat, choose the highest learned rank eligible for that level. During combat use the normal highest rank. Keep the existing macros, self-cast behavior of those macros and buff reminder settings unchanged.
+
+Supported buffs are Arcane Intellect, Power Word: Fortitude, Divine Spirit, Shadow Protection, Mark of the Wild, Thorns and Blessings of Might, Wisdom and Light.
+
+## Suite-wide visual consistency — December 11, 2026
+
+Use the same type family in settings, standalone windows, dropdowns, trackers and reminders. Use plain text on opaque panels and outlined bold labels over gameplay and icons. Keep class, quality, availability and warning colors meaningful. Shared fields, close icons and selection markers should feel familiar in every window. Keep native window artwork where the Suite uses Blizzard templates and retain the player's selected display settings.
+
+## Panel readability — December 11, 2026
+
+Use Lato Bold for prominent panel labels and Lato Regular for guidance. Keep secondary text readable on slate surfaces. Selected actions use a teal fill and underline, filters use violet, key actions use blue and destructive actions use red. Reserve explicit line height for fixed-width Home titles and button captions. Preserve written action labels, the player's border choice and existing HUD font preferences.
+
+Training Planner separates the source heading from help, shows gold prices beside bright spell names, and divides the totals from the list. Hover a row for full name, requirements and pricing details.
+
+## Pet-frame food picker
+
+Show a small food button beside the Blizzard pet frame for Hunters with a created **FS Pet Care** macro. Out of combat, list compatible carried foods with icons, counts and a mark beside the saved choice. Selecting a food updates the existing macro in place and saves the same preference shown in Macro Builder.
+
+## Party buff coverage
+
+Recognize active buffs from any caster by spell ID, known rank and localized name, including group versions. List a covered party member under **Higher rank available** only when the learned action has a documented higher rank in the same spell series and the member meets its learned level. Give missing and expiring buffs priority for the click target. Combat continues to use Blizzard's native aura tracking for coverage and expiry.
+
 ## Automatic supply macros and built-in features
 
 Refresh created bandage and coating macros on carried-bag changes, and refresh each coating when its weapon slot changes. Automatic bandages use the strongest usable stack. An incompatible preferred stone falls back to a matching carried stone and remains saved for a compatible weapon. Keep custom macros tied to their selected item. Maintain created class macros, cross-character inventory search, tooltip counts, bank snapshots, and coin-hover balances without setup switches. Default the three item-level displays in Bags & Gear to on while keeping each toggle and honoring saved choices.

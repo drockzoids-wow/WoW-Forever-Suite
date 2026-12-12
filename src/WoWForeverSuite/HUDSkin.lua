@@ -572,6 +572,7 @@ function Skin:Honor(pass, anchor, above, slot)
         bar:SetStatusBarColor(0.80, 0.48, 0.15)
         bar:SetFrameStrata("MEDIUM")
         bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall", 7)
+        Suite.Theme:HUDText(bar.text, 11)
         bar.text:SetPoint("CENTER")
         bar:EnableMouse(true)
         if bar.SetMouseClickEnabled then bar:SetMouseClickEnabled(false) end

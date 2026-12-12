@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.38"
+Suite.version = "1.0.39"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -15,7 +15,7 @@ Suite.defaults = {
     minimapDrawer = false, minimapDrawerAngle = 225, minimapDrawerMoved = false,
     showFPS = true, showLatency = true, showCoordinates = true, showClock = true,
     windowTools = false, guiPosition = {}, navigationPreview = false, bankDepositReagents = false,
-    fullButtonRange = false, actionBarSkin = false, hideMacroNames = false, classHealthBars = false, targetThreat = false,
+    fullButtonRange = false, actionBarSkin = false, hideMacroNames = false, autoRankBuffs = false, classHealthBars = false, targetThreat = false,
     customNameplates = false, nameplateDebuffs = "all", nameplateCastHeight = 12,
     combatIndicator = false, combatIndicatorPersistent = false, combatIndicatorLocked = false, combatIndicatorPosition = {},
     procAlerts = false, procAlertPosition = {}, procAlertIconSize = 42,

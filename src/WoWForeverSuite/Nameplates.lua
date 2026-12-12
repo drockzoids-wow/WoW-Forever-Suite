@@ -52,7 +52,7 @@ end
 
 local function Label(parent, side, x, width)
     local text = parent:CreateFontString(nil,"OVERLAY","SystemFont_NamePlate_Outlined")
-    text:SetFont("Fonts\\FRIZQT__.TTF",9,"OUTLINE")
+    Suite.Theme:HUDText(text, 9)
     text:SetPoint(side,parent,side,x,0)
     text:SetWidth(width)
     text:SetJustifyH(side)

@@ -226,7 +226,9 @@ equal(MainActionBar.EndCaps.RightEndCap.Texture.alpha, 0, "right ornamental cap 
 equal(divider.alpha, 0, "native divider remains managed but visually suppressed")
 equal(#ActionButton1.icon.masks, 0, "only the original icon mask is removed for a square icon")
 equal(ActionButton1.icon.points[1][4], 3, "icon is inset within its original button")
-equal(ActionButton1.icon.coords[1], 0.06, "icon edge is cropped")
+for index, expected in ipairs({ 0.08, 0.08, 0.08, 0.92, 0.92, 0.08, 0.92, 0.92 }) do
+    equal(ActionButton1.icon.coords[index], expected, "square crop excludes bright corner pixels at coordinate " .. index)
+end
 equal(ActionButton1.icon.vertex[3], 1, "skin leaves native mana tint intact")
 equal(ActionButton1.icon.vertex[4], 0.8, "skin leaves native icon alpha intact")
 equal(ActionButton1.CheckedTexture.solid[2], 0.84, "engine-managed checked fill uses Suite teal")
@@ -305,6 +307,16 @@ equal(ActionButton3.NormalTexture.alpha, 0.8, "restricted button keeps native ar
 local record = skin.buttons[ActionButton1]
 equal(record.background.solid[1], 0.035, "skin surface matches meter slate")
 equal(record.edges[1].solid[4], 0.55, "resting border uses a quiet teal edge")
+for index, side in ipairs({ "LEFT", "RIGHT" }) do
+    local points = record.edges[index + 2].points
+    local top, bottom = points[#points - 1], points[#points]
+    equal(top[1], "TOP" .. side, "side starts at its upper corner")
+    equal(top[2], record.edges[1], "side follows the top border")
+    equal(top[3], "BOTTOM" .. side, "top corner is painted only once")
+    equal(bottom[1], "BOTTOM" .. side, "side ends at its lower corner")
+    equal(bottom[2], record.edges[2], "side follows the bottom border")
+    equal(bottom[3], "TOP" .. side, "bottom corner is painted only once")
+end
 ActionButton1:OnEnter()
 equal(ActionButton1.nativeEnter, 1, "native tooltip enter script still runs")
 equal(record.edges[1].solid[4], 1, "hover brightens the edge")

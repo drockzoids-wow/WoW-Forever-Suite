@@ -1,9 +1,60 @@
-local _, Suite = ...
+local addonName, Suite = ...
 local Theme = { borders = setmetatable({}, { __mode = "k" }) }
 Suite.Theme = Theme
 Suite.modules[#Suite.modules + 1] = Theme
 
-local teal = { r = 0.41, g = 0.84, b = 0.75 }
+-- Text on opaque Suite panels, independent of user-configurable borders.
+Theme.background = { 0.035, 0.05, 0.065 }
+Theme.sidebar = { 0.055, 0.075, 0.09 }
+Theme.row = { 0.07, 0.095, 0.11 }
+Theme.active = { 0.055, 0.24, 0.255 }
+Theme.accent = { 0.41, 0.84, 0.75 }
+Theme.secondary = { 0.68, 0.77, 0.84 }
+Theme.heading = { 0.59, 0.83, 1 }
+
+local fontRoot = "Interface\\AddOns\\" .. addonName .. "\\Media\\Lato\\Lato-"
+local regular, bold = fontRoot .. "Regular.ttf", fontRoot .. "Bold.ttf"
+local locale = GetLocale and GetLocale()
+local nativeFont = locale == "zhCN" or locale == "zhTW" or locale == "koKR"
+
+-- Only Suite-owned text uses the bundled faces. Keep native glyph coverage
+-- on CJK clients and fall back if the addon was updated without its media.
+function Theme:Font(widget, size, strong, flags)
+    flags = flags or ""
+    local face = (strong == true or strong == nil and size >= 13) and bold or regular
+    if nativeFont or not widget:SetFont(face, size, flags) then
+        widget:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, flags)
+    end
+end
+
+-- Over the game world and icon art, retain contrast without a panel behind the label.
+function Theme:HUDText(widget, size)
+    self:Font(widget, size, true, "OUTLINE")
+end
+
+function Theme:PanelLabel(label, size)
+    size = math.max(11, size or 12)
+    self:Font(label, size)
+    label:SetHeight(size + 5)
+    if size >= 16 then label:SetTextColor(unpack(self.heading))
+    elseif size < 12 then label:SetTextColor(unpack(self.secondary))
+    else label:SetTextColor(0.93, 0.96, 1) end
+end
+
+-- Recycled labels may have a previous row's height. Measure without that
+-- constraint, then reserve space for the last line at fractional UI scales.
+function Theme:FitWrappedLabel(label)
+    label:SetHeight(0)
+    local measured = label:GetStringHeight()
+    local height = 18
+    if Suite.IsReadable(measured) and type(measured) == "number" and measured > 0 and measured < math.huge then
+        height = math.ceil(measured) + 2
+    end
+    label:SetHeight(height)
+    return height
+end
+
+local teal = { r = Theme.accent[1], g = Theme.accent[2], b = Theme.accent[3] }
 
 -- Route wheel input on Suite-owned frames, retaining nested controls' own
 -- scrolling/resizing behavior. Leave click and keyboard input unchanged.
@@ -159,6 +210,19 @@ function Theme:FlatBackdrop(frame, alpha)
     self:Backdrop(frame, alpha)
 end
 
+-- For Suite windows and inputs created outside combat. Always reuse existing
+-- edge textures when a caller reapplies the surface.
+function Theme:Panel(frame, opacity)
+    if not frame.suiteFlatBorder then self:FlatBackdrop(frame, 0.85) end
+    local color = self.background
+    frame:SetBackdropColor(color[1], color[2], color[3], opacity or 1)
+end
+
+function Theme:Field(frame)
+    if not frame.suiteFlatBorder then self:FlatBackdrop(frame, 0.65) end
+    frame:SetBackdropColor(unpack(self.row))
+end
+
 -- Buff icons resize independently in combat. Flat strips avoid the separate
 -- one-pixel corner pieces and UV tiling of a WHITE8X8 nine-slice edge.
 function Theme:BuffIconBorder(frame, alpha)
@@ -179,27 +243,54 @@ function Theme:ButtonFeedback(button)
     button:SetPushedTexture(pressed, "BLEND")
 end
 
+-- Selection and action meaning stay visible with any player border color.
+local surfaces = {
+    normal = { 0.105, 0.16, 0.21 }, selected = { 0.045, 0.30, 0.31 },
+    primary = { 0.10, 0.27, 0.45 }, danger = { 0.35, 0.14, 0.16 },
+    filter = { 0.20, 0.18, 0.32 }, disabled = { 0.065, 0.085, 0.105 },
+}
+local inks = {
+    normal = { 0.88, 0.93, 0.98 }, selected = { 0.82, 1, 0.96 },
+    primary = { 0.93, 0.97, 1 }, danger = { 1, 0.84, 0.81 }, filter = { 0.91, 0.86, 1 },
+}
+
+function Theme:StyleAction(button, role, selected)
+    selected = selected == true
+    if button.actionRole == role and button.selected == selected then return end
+    button.actionRole, button.selected = role, selected
+    button.paint()
+end
+
 -- Shared action surface. Callers own sizing, placement, selection and actions;
 -- native button textures retain hover/press feedback without tooltip handlers.
 function Theme:ActionButton(parent, text, width, height, callback)
     local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
     button:SetSize(width, height or 26)
-    self:FlatBackdrop(button, 0.85)
+    self:FlatBackdrop(button, 0.52)
     local label = button:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", 12, "")
+    self:Font(label, (height or 26) >= 24 and 13 or 12, true)
     label:SetPoint("LEFT", 6, 0); label:SetPoint("RIGHT", -6, 0)
-    label:SetWidth(math.max(1, width - 12))
+    -- Fixed-width Lato captions can disappear with native automatic height.
+    -- Leave room for the glyphs even when the button is hidden during layout.
+    label:SetSize(math.max(1, width - 12), math.min(18, height or 26))
+    label:SetJustifyV("MIDDLE")
     label:SetJustifyH("CENTER"); label:SetWordWrap(false)
     button.label, button.caption = label, label
     button:SetFontString(label); button:SetText(text or "")
     label:SetText(text or "")
     self:ButtonFeedback(button)
+    local mark = button:CreateTexture(nil, "ARTWORK")
+    mark:SetPoint("BOTTOMLEFT", 5, 2); mark:SetPoint("BOTTOMRIGHT", -5, 2)
+    mark:SetHeight(2); mark:SetColorTexture(0.48, 0.96, 0.85, 1)
+    button.selectionMark = mark
     local function Paint()
         local enabled = button:IsEnabled()
-        label:SetTextColor(0.88, 0.91, 0.93, enabled and 1 or 0.4)
-        self:Backdrop(button, enabled and 0.85 or 0.35)
-        button:SetBackdropColor(button.selected and 0.1 or 0.07,
-            button.selected and 0.2 or 0.095, button.selected and 0.21 or 0.11, 1)
+        local role = button.selected and "selected" or button.actionRole or "normal"
+        local ink = inks[role]
+        label:SetTextColor(ink[1], ink[2], ink[3], enabled and 1 or 0.64)
+        mark:SetShown(button.selected == true)
+        self:Backdrop(button, button.selected and 1 or enabled and 0.52 or 0.28)
+        button:SetBackdropColor(unpack(surfaces[enabled and role or "disabled"]))
     end
     button.paint = Paint
     button:SetScript("OnEnable", Paint); button:SetScript("OnDisable", Paint)
@@ -213,6 +304,7 @@ function Theme:ActionButton(parent, text, width, height, callback)
 end
 
 function Theme:DropdownIndicator(button)
+    self:StyleAction(button, "filter", button.selected)
     button.label:ClearAllPoints(); button.label:SetPoint("LEFT", 9, 0)
     button.label:SetWidth(button:GetWidth() - 40); button.label:SetJustifyH("LEFT")
     local divider = button:CreateTexture(nil, "ARTWORK")
@@ -233,7 +325,7 @@ function Theme:CheckButton(parent)
     local button = CreateFrame("CheckButton", nil, parent, "BackdropTemplate")
     button:SetSize(24, 24)
     button:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    button:SetBackdropColor(0.07, 0.095, 0.11, 1); self:Backdrop(button, 0.85)
+    button:SetBackdropColor(unpack(self.row)); self:Backdrop(button, 0.65)
     local check = button:CreateTexture(nil, "ARTWORK")
     check:SetPoint("TOPLEFT", 5, -5); check:SetPoint("BOTTOMRIGHT", -5, 5)
     self:Texture(check, 1); button:SetCheckedTexture(check)
@@ -242,7 +334,7 @@ function Theme:CheckButton(parent)
         local enabled = button:IsEnabled()
         self:Backdrop(button, enabled and 0.85 or 0.35)
         check:SetAlpha(enabled and 1 or 0.35)
-        if button.label then button.label:SetTextColor(0.88, 0.91, 0.93, enabled and 1 or 0.4) end
+        if button.label then button.label:SetTextColor(0.88, 0.91, 0.93, enabled and 1 or 0.64) end
     end
     button:SetScript("OnEnable", Paint); button:SetScript("OnDisable", Paint)
     return button

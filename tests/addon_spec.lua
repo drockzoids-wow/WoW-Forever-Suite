@@ -123,6 +123,10 @@ local function Frame(name)
         EnableMouse = function(self, enabled) self.mouseEnabled = enabled end,
         EnableMouseWheel = function(self, enabled) self.wheelEnabled = enabled end,
         RegisterForDrag = function() end, RegisterForClicks = function(self, ...) self.clicks = { ... } end,
+        SetAttribute = function(self, key, value)
+            self.attributes = self.attributes or {}
+            self.attributes[key] = value
+        end,
     }
     frame.CreateFontString = function(_, _, layer)
         local text = Frame()

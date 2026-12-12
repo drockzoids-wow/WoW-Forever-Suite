@@ -3,7 +3,7 @@ local Browser = { query = "", page = 1 }
 Suite.CharacterBrowser = Browser
 local ROWS, MAX_FAVORITES = 8, 8
 local FILTER_BUTTON_HEIGHT = 32
-local colors = { teal = { 0.41, 0.84, 0.75 }, text = { 0.88, 0.91, 0.93 }, muted = { 0.55, 0.65, 0.7 },
+local colors = { teal = { 0.41, 0.84, 0.75 }, text = { 0.88, 0.91, 0.93 }, muted = Suite.Theme.secondary,
     stale = { 0.95, 0.72, 0.38 }, row = { 0.07, 0.095, 0.11 } }
 local function Table(value) return Suite.IsReadable(value) and type(value) == "table" end
 local function Text(value, limit)
@@ -27,8 +27,8 @@ local function Key(view)
 end
 local function Label(parent, text, x, y, width, size, color)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size or 11, ""); label:SetPoint("TOPLEFT", x, y)
-    label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetWordWrap(false)
+    Suite.Theme:Font(label, size or 11); label:SetPoint("TOPLEFT", x, y)
+    label:SetSize(width, (size or 11) + 5); label:SetJustifyH("LEFT"); label:SetWordWrap(false)
     label:SetTextColor(unpack(color or colors.text)); label:SetText(text)
     return label
 end
@@ -154,14 +154,15 @@ function Browser:ShowWowheadLink(row)
         frame:SetSize(460, 104); frame:SetPoint("CENTER", UIParent, "CENTER")
         -- The settings window and its scroll descendants already use DIALOG.
         frame:SetFrameStrata("FULLSCREEN_DIALOG"); frame:EnableMouse(true)
-        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        frame:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(frame, 1)
+        Suite.Theme:Panel(frame)
         frame.title = Label(frame, "", 14, -12, 392, 14)
         Label(frame, "Press Ctrl+C to copy the Wowhead link.", 14, -38, 430, 11, colors.muted)
-        Button(frame, "X", 416, -9, 30, function() frame:Hide() end, 25)
-        local edit = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+        local close = Suite.Theme:IconButton(frame, "Close item link", function() if not InCombatLockdown() then frame:Hide() end end)
+        close:SetSize(30, 25); close:SetPoint("TOPLEFT", 416, -9)
+        local edit = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
+        Suite.Theme:Field(edit); edit:SetTextInsets(7, 7, 0, 0)
         edit:SetPoint("TOPLEFT", 20, -64); edit:SetSize(418, 24)
-        edit:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); edit:SetAutoFocus(false)
+        Suite.Theme:Font(edit, 12); edit:SetAutoFocus(false)
         edit:SetScript("OnEscapePressed", function() frame:Hide() end)
         edit:SetScript("OnEnterPressed", function() frame:Hide() end)
         frame:SetScript("OnHide", function() edit:ClearFocus() end)
@@ -281,9 +282,8 @@ function Browser:Build(parent)
     panel:SetScript("OnHide", function() self:SetVisible(false) end)
     local search = CreateFrame("EditBox", nil, panel, "BackdropTemplate"); self.search = search
     search:SetPoint("TOPLEFT", 0, 0); search:SetSize(686, 28); search:SetAutoFocus(false); search:SetMaxLetters(100)
-    search:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); search:SetTextInsets(8, 30, 0, 0)
-    search:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    search:SetBackdropColor(unpack(colors.row)); Suite.Theme:Backdrop(search, 1)
+    Suite.Theme:Font(search, 12); search:SetTextInsets(8, 30, 0, 0)
+    Suite.Theme:Field(search)
     self.placeholder = Label(search, "Search item name, type, or item ID", 8, -8, 400, 11, colors.muted)
     search:SetScript("OnTextChanged", function(box)
         if self.updating then return end
@@ -295,13 +295,13 @@ function Browser:Build(parent)
     self.searchClear:SetSize(25, 24); self.searchClear:SetPoint("RIGHT", -2, 0)
     search:SetScript("OnEnterPressed", function(box) box:ClearFocus(); self:Cancel(); self:Update() end)
     self.saveButton = Button(panel, "Save view", 692, 0, 88, function() self:SaveView() end)
+    Suite.Theme:StyleAction(self.saveButton, "primary")
     self.favoriteButton = Button(panel, "Saved searches", 0, -40, 384, function() self.expanded = not self.expanded; self:Update() end)
     self.favoriteHint = Label(panel, "", 0, -126, 780, 10, colors.muted)
     local name = CreateFrame("EditBox", nil, panel, "BackdropTemplate"); self.categoryName = name
     name:SetPoint("TOPLEFT", 396, -40); name:SetSize(278, 28); name:SetAutoFocus(false); name:SetMaxLetters(40)
-    name:SetFont("Fonts\\FRIZQT__.TTF", 11, ""); name:SetTextInsets(8, 8, 0, 0)
-    name:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    name:SetBackdropColor(unpack(colors.row)); Suite.Theme:Backdrop(name, 1)
+    Suite.Theme:Font(name, 11); name:SetTextInsets(8, 8, 0, 0)
+    Suite.Theme:Field(name)
     name:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
     name:SetScript("OnEnterPressed", function(box) box:ClearFocus(); self:RenameCategory() end)
     self.renameButton = Button(panel, "Rename", 686, -40, 94, function() self:RenameCategory() end)

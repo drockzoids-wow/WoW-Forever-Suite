@@ -98,7 +98,7 @@ function Sets:Discover()
     button:SetBackdropColor(0.04, 0.065, 0.075, 1)
     Suite.Theme:Backdrop(button, 1)
     local label = button:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", 17, "OUTLINE")
+    Suite.Theme:HUDText(label, 17)
     label:SetPoint("CENTER")
     self.label = label
     button:SetScript("OnClick", function() self:Toggle() end)

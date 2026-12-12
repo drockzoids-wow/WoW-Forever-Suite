@@ -8,9 +8,9 @@ local WINDOW_WIDTH, WINDOW_HEIGHT, SIDEBAR_WIDTH = 1120, 760, 208
 GUI.contentWidth = CONTENT_WIDTH
 
 local palette = {
-    background = { 0.035, 0.05, 0.065 }, sidebar = { 0.055, 0.075, 0.09 },
-    error = { 1, 0.3, 0.3 }, row = { 0.07, 0.095, 0.11 }, accent = { 0.41, 0.84, 0.75 },
-    text = { 0.88, 0.91, 0.93 }, muted = { 0.55, 0.65, 0.7 }, gold = { 0.9, 0.72, 0.4 },
+    background = Suite.Theme.background, sidebar = Suite.Theme.sidebar,
+    error = { 1, 0.3, 0.3 }, row = Suite.Theme.row, accent = Suite.Theme.accent,
+    text = { 0.95, 0.97, 1 }, muted = Suite.Theme.secondary, gold = { 0.9, 0.72, 0.4 },
 }
 
 local function Fill(frame, color)
@@ -20,7 +20,7 @@ end
 
 local function Text(parent, size, color)
     local font = parent:CreateFontString(nil, "OVERLAY")
-    font:SetFont("Fonts\\FRIZQT__.TTF", size)
+    Suite.Theme:Font(font, math.max(11, size), size >= 13 or color == palette.accent)
     font:SetTextColor(unpack(color))
     font:SetJustifyH("LEFT")
     return font
@@ -176,10 +176,11 @@ local pages = {
         { key = "fullButtonRange", label = "Full button range indicator", help = "Turn the whole action icon red when your target is out of range.\nButtons return to their normal colors when range clears." },
         { key = "actionBarSkin", label = "Suite action bar skin", help = "Square icons, slate backgrounds and fine Suite borders.\nIncludes pet and stance buttons; removes the main bar's ornamental art." },
         hideMacroNamesRow,
+        { key = "autoRankBuffs", label = "Automatically downrank buffs (experimental)", help = "Use the highest learned rank for a friendly mouseover, then your target.\nWorks on supported spells on Blizzard bars outside combat. No macro needed." },
         { key = "procAlerts", label = "Ability proc popups", help = "Show spell icons and names when class procs light up.\nWarriors see countdowns for Overpower and ready Victory Rush. Victory Rush also shows outside combat." },
         { action = "procPreview", label = "Preview proc popups", help = "Drag the preview to choose a position, then return to Settings.\nLive popups let mouse clicks pass through." },
         { action = "procReset", label = "Reset proc popup position", help = "Return ability popups above the center of the screen." },
-    }, note = "Arrange Blizzard bars in Edit Mode. Bindings, cooldowns, glows and clicks stay native.\nSkin and font changes wait until combat ends; disabling them restores the native look." },
+    }, note = "Arrange Blizzard bars in Edit Mode. Auto rank keeps your slots and bindings.\nCombat and modifier keys use normal casting. Bar changes wait until combat ends." },
     bars = { title = "The finishing touches.", description = "Slate surfaces and fine Suite borders for your other bars.", rows = {
         { key = "statusBarSkin", label = "XP, honor and reputation bars", help = "Give your progress bars a slate background and thin Suite outline.\nKeep native fill colors, rested XP, text and tooltips." },
         { key = "bagBarSkin", label = "Suite bag bar skin", help = "Frame native bag icons with fitted Suite borders and hover feedback.\nKeep free-slot counts, highlights and clicks." },
@@ -322,10 +323,10 @@ function GUI:GetRow(index)
     Suite.Theme:ButtonFeedback(row)
     row:SetSize(CONTENT_WIDTH, 66)
     row:SetPoint("TOPLEFT", 0, -88 - (index - 1) * 72)
-    row.label = Text(row, 13, palette.text)
+    row.label = Text(row, 14, palette.text)
     row.label:SetPoint("TOPLEFT", 14, -16)
     row.label:SetWidth(CONTENT_WIDTH - 150)
-    row.help = Text(row, 11, palette.muted)
+    row.help = Text(row, 12, palette.muted)
     row.help:SetPoint("TOPLEFT", 13, -29)
     row.help:SetWidth(CONTENT_WIDTH - 130)
     row.help:SetHeight(30)
@@ -340,7 +341,7 @@ function GUI:GetRow(index)
     row.value = Text(row, 11, palette.accent)
     row.value:SetPoint("RIGHT", -14, 0)
     row.value:SetJustifyH("RIGHT")
-    row.value:SetWidth(120); row.value:SetWordWrap(false)
+    row.value:SetSize(120, 17); row.value:SetWordWrap(false)
     Fill(row, palette.row)
     row:SetScript("OnEnter", function() row:SetBackdropColor(0.09, 0.13, 0.145) end)
     row:SetScript("OnLeave", function() Fill(row, row.baseColor or palette.row) end)
@@ -476,7 +477,7 @@ function GUI:Select(key, view)
             row.label:SetText(data.label); row.label:SetWidth(textWidth)
             row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT", 14, -top)
             row.label:SetWordWrap(true)
-            local labelHeight = 16 * math.max(1, math.ceil(#data.label / math.max(1, math.floor(textWidth / 7))))
+            local labelHeight = 18 * math.max(1, math.ceil(#data.label / math.max(1, math.floor(textWidth / 7))))
             if row.label.GetStringHeight then
                 local measured = row.label:GetStringHeight()
                 if Suite.IsReadable(measured) and type(measured) == "number" and measured > 0 and measured < 100 then labelHeight = math.max(labelHeight, math.ceil(measured)) end
@@ -496,7 +497,7 @@ function GUI:Select(key, view)
             row.help:SetHeight(0)
             row.help:SetText(help)
             local lines = select(2, help:gsub("\n", "\n")) + 1
-            local helpHeight = lines * 13
+            local helpHeight = lines * 15
             if row.help.GetStringHeight then
                 local measured = row.help:GetStringHeight()
                 if Suite.IsReadable(measured) and type(measured) == "number" and measured >= 0 and measured < 200 then
@@ -549,7 +550,7 @@ function GUI:Select(key, view)
     self:ScrollTo(self.pageScroll[key] or 0)
     for tabKey, tab in pairs(self.tabs) do
         if self.groupTabs[Suite.SettingsCatalog.pageGroup[tabKey].key] ~= tab then
-        Fill(tab, tabKey == key and { 0.1, 0.2, 0.21 } or (tab:GetParent() == self.body and palette.row or palette.sidebar))
+        Fill(tab, tabKey == key and Suite.Theme.active or (tab:GetParent() == self.body and palette.row or palette.sidebar))
         tab.indicator:SetShown(tabKey == key)
         tab.label:SetTextColor(unpack(tabKey == key and palette.accent or palette.muted))
         end
@@ -653,7 +654,7 @@ function GUI:BuildHome(key)
         Suite.Theme:FlatBackdrop(card, 0.35)
         card:SetBackdropColor(unpack(palette.row))
         card.label = Text(card, 14, palette.text); card.label:SetPoint("TOPLEFT", 18, -17)
-        card.label:SetWidth(330)
+        card.label:SetSize(330, 22); card.label:SetWordWrap(false)
         card.help = Text(card, 11, palette.muted); card.help:SetPoint("TOPLEFT", 18, -44)
         card.help:SetSize(346, 42); card.help:SetWordWrap(true); card.help:SetJustifyV("TOP"); card.help:SetText(entry[3])
         card.arrow = Text(card, 16, palette.accent); card.arrow:SetPoint("TOPRIGHT", -16, -16); card.arrow:SetText("›")
@@ -823,12 +824,10 @@ function GUI:RefreshLevelingLog()
     if record then scope = "Session #" .. self.levelingRecord else self.levelingRecord = nil; record = feature:Recap(scope) end
     for name, button in pairs(self.levelingScopeButtons) do
         local selected = view ~= "History" and not self.levelingRecord and name == scope
-        button:SetBackdropColor(unpack(selected and { 0.1, 0.2, 0.21 } or palette.row))
-        Suite.Theme:Backdrop(button, selected and 1 or 0.5)
+        Suite.Theme:StyleAction(button, nil, selected)
     end
     for name, button in pairs(self.levelingViewButtons) do
-        button:SetBackdropColor(unpack(name == view and { 0.1, 0.2, 0.21 } or palette.row))
-        Suite.Theme:Backdrop(button, name == view and 1 or 0.5)
+        Suite.Theme:StyleAction(button, nil, name == view)
     end
     local canRestart = feature.active == true and feature:Enabled()
     self.levelingNewSession:SetEnabled(canRestart)
@@ -854,7 +853,7 @@ function GUI:RefreshLevelingLog()
             if data then
                 card.caption:SetText(data[1]); card.value:SetText(data[2])
                 local size = #data[2] > math.floor((card:GetWidth() - 24) / 10) and 13 or 19
-                card.value:SetFont("Fonts\\FRIZQT__.TTF", size, "")
+                Suite.Theme:Font(card.value, size)
                 card.value:SetTextColor(unpack(data[3] == "negative" and { 1, 0.52, 0.45 } or palette.text))
             end
         end
@@ -942,11 +941,11 @@ function GUI:RefreshLevelingLog()
     self.levelingJournalNote:SetText(summary and summary.note or model.note)
     for _, row in ipairs(self.levelingLogRows) do if row:IsShown() then
         for _, text in ipairs(row.cells) do if text:IsShown() then
-            text:SetFont("Fonts\\FRIZQT__.TTF", 12, "")
+            Suite.Theme:Font(text, 12)
             local measured = text.GetUnboundedStringWidth and text:GetUnboundedStringWidth()
             if Suite.IsReadable(measured) and type(measured) == "number" and measured == measured
                 and measured > text:GetWidth() and measured < 10000 then
-                text:SetFont("Fonts\\FRIZQT__.TTF", math.max(9, math.floor(12 * text:GetWidth() / measured)), "")
+                Suite.Theme:Font(text, math.max(9, math.floor(12 * text:GetWidth() / measured)))
             end
         end end
     end end
@@ -998,7 +997,7 @@ function GUI:RefreshAppearance()
     if not self.appearancePanel or not Suite.db then return end
     for mode, button in pairs(self.borderModeControls) do
         local selected = Suite.db.borderColorMode == mode
-        button:SetBackdropColor(unpack(selected and { 0.1, 0.2, 0.21 } or palette.row))
+        button:SetBackdropColor(unpack(selected and Suite.Theme.active or palette.row))
         Suite.Theme:Backdrop(button, selected and 1 or 0.35)
         button.label:SetText((selected and "• " or "") .. ({ default = "Default teal", class = "My class", custom = "Custom" })[mode])
     end
@@ -1033,7 +1032,7 @@ function GUI:BuildSetup()
     local stepWidth = (width - (#Suite.Setup.pages - 1) * 6) / #Suite.Setup.pages
     for i, page in ipairs(Suite.Setup.pages) do
         local step = Button((i - 1) * (stepWidth + 6), -77, stepWidth, i .. "  " .. page.short, function() Suite.Setup:Move(i) end)
-        step.label:SetFont("Fonts\\FRIZQT__.TTF", 10)
+        Suite.Theme:Font(step.label, 10)
         self.setupSteps[i] = step
     end
     self.setupSuggested = Button(0, -109, 194, "Use suggested choices", function()
@@ -1062,7 +1061,7 @@ function GUI:BuildSetup()
         Fill(card, palette.row)
         card.label = Text(card, 11, palette.text)
         card.label:SetPoint("TOPLEFT", 9, -7)
-        card.label:SetWidth(cardWidth - 78)
+        card.label:SetSize(cardWidth - 78, 17)
         card.value = Text(card, 10, palette.accent)
         card.value:SetPoint("TOPRIGHT", -9, -8)
         card.help = Text(card, 10, palette.muted)
@@ -1134,7 +1133,7 @@ function GUI:RefreshSetup()
         self.setupDisplayedDraft, self.setupDisplayedPage = setup.draft, setup.page
     end
     for i, step in ipairs(self.setupSteps) do
-        Fill(step, i == setup.page and { 0.1, 0.2, 0.21 } or palette.row)
+        Fill(step, i == setup.page and Suite.Theme.active or palette.row)
         step.label:SetTextColor(unpack(i == setup.page and palette.accent or palette.muted))
     end
     self.setupSuggested:SetShown(not review)
@@ -1228,7 +1227,7 @@ function GUI:BuildCastbars()
         local caption = Text(panel, 12, palette.text); caption:SetPoint("TOPLEFT", x, -103); caption:SetText(label .. " (" .. low .. "–" .. high .. ")")
         local input = CreateFrame("EditBox", nil, panel, "BackdropTemplate")
         input:SetSize(70, 26); input:SetPoint("TOPLEFT", x+174, -96); Fill(input, palette.row)
-        input:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); input:SetAutoFocus(false); input:SetNumeric(true); input:SetMaxLetters(3)
+        Suite.Theme:Font(input, 12); input:SetAutoFocus(false); input:SetNumeric(true); input:SetMaxLetters(3)
         local slider = CreateFrame("Slider", nil, panel)
         slider:SetSize(244, 20); slider:SetPoint("TOPLEFT", x, -136); slider:SetOrientation("HORIZONTAL")
         slider:SetMinMaxValues(low, high); slider:SetValueStep(1); slider:SetObeyStepOnDrag(true); slider:EnableMouse(true); slider:EnableMouseWheel(true)
@@ -1280,9 +1279,9 @@ function GUI:BuildCastbars()
             self:RefreshCastbars()
         end)
     end)
-    local help = Text(panel, 11, palette.muted); help:SetPoint("TOPLEFT", 0, -225); help:SetWidth(514)
+    local help = Text(panel, 11, palette.muted); help:SetPoint("TOPLEFT", 0, -225); help:SetSize(514, 36); help:SetJustifyV("TOP")
     help:SetText("Matched sizes follow the selected bar. Editing a dimension switches to Manual. Reset restores native size.")
-    self.castbarStatus = Text(panel, 11, palette.muted); self.castbarStatus:SetPoint("TOPLEFT", 0, -273); self.castbarStatus:SetWidth(514)
+    self.castbarStatus = Text(panel, 11, palette.muted); self.castbarStatus:SetPoint("TOPLEFT", 0, -273); self.castbarStatus:SetSize(514, 36); self.castbarStatus:SetJustifyV("TOP")
     panel:SetScript("OnHide", function() Suite.Castbars:StopPreview(); for _, field in pairs(self.castbarFields) do field.input:ClearFocus() end end)
 end
 function GUI:RefreshCastbars()
@@ -1327,7 +1326,7 @@ function GUI:BuildProgress()
         caption:SetPoint("TOPLEFT", x, -111); caption:SetText(label)
         local input = CreateFrame("EditBox", nil, panel, "BackdropTemplate")
         input:SetPoint("TOPLEFT", x + 174, -104); input:SetSize(70, 24); Fill(input, palette.row)
-        input:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); input:SetTextColor(unpack(palette.accent))
+        Suite.Theme:Font(input, 12); input:SetTextColor(unpack(palette.accent))
         input:SetAutoFocus(false); input:SetNumeric(true); input:SetMaxLetters(4)
         input:SetJustifyH("CENTER")
         local slider = CreateFrame("Slider", nil, panel)
@@ -1368,7 +1367,7 @@ function GUI:BuildProgress()
     Field("progressBarWidth", "Width (120–1600)", 0, 120, 1600)
     Field("progressBarHeight", "Thickness (6–40)", 264, 6, 40)
     local help = Text(panel, 10, palette.muted)
-    help:SetPoint("TOPLEFT", 0, -168); help:SetWidth(508)
+    help:SetPoint("TOPLEFT", 0, -168); help:SetSize(508, 36); help:SetJustifyV("TOP")
     help:SetText("Choose None, 10% or 5% lines from the menu.\nType a size and press Enter, or use sliders. Your Edit Mode position is kept.")
 end
 function GUI:RefreshProgress()
@@ -1418,7 +1417,7 @@ function GUI:BuildProcSize(panel)
         slider:SetValue(math.max(24, math.min(128, Suite.ProcAlerts:IconSize() + direction)))
     end)
     local help = Text(panel, 10, palette.muted)
-    help:SetPoint("TOPLEFT", 0, -62); help:SetWidth(504)
+    help:SetPoint("TOPLEFT", 0, -62); help:SetSize(504, 36); help:SetJustifyV("TOP")
     help:SetText("24–128 px. Adjust to show a preview, then drag it into place.\nThe border and spacing follow your size. Adjust outside combat.")
 end
 
@@ -1496,7 +1495,7 @@ function GUI:BuildKeybinds()
     self.keybindPreview = Text(preview, 12, palette.text)
     self.keybindPreview:SetPoint("LEFT", 12, 0); self.keybindPreview:SetWidth(484)
     local help = Text(panel, 10, palette.muted)
-    help:SetPoint("TOPLEFT", 0, -248); help:SetWidth(508)
+    help:SetPoint("TOPLEFT", 0, -248); help:SetSize(508, 36); help:SetJustifyV("TOP")
     help:SetText("Choose a font or outline from its menu. Font controls use Custom font.\nBold adds a little size and a stronger shadow; preview your choices above.")
 end
 function GUI:RefreshKeybinds()
@@ -1553,7 +1552,7 @@ function GUI:BuildWorldMap()
     track:SetPoint("LEFT", 5, 0); track:SetPoint("RIGHT", -5, 0)
     track:SetHeight(3); track:SetColorTexture(0.17, 0.25, 0.29)
     local help = Text(panel, 11, palette.muted)
-    help:SetPoint("TOPLEFT", 0, -62); help:SetWidth(504); help:SetWordWrap(true)
+    help:SetPoint("TOPLEFT", 0, -62); help:SetSize(504, 36); help:SetJustifyV("TOP"); help:SetWordWrap(true)
     help:SetText("0% hides unvisited terrain; 100% shows it fully.\nThe dark cover follows each area; surrounding map artwork stays visible.")
     slider:SetScript("OnValueChanged", function(_, value)
         if self.mapSyncing or not Suite.IsReadable(value) or type(value) ~= "number"
@@ -1625,11 +1624,11 @@ function GUI:BuildChat()
         Suite.Set("chatStyle", not Suite.Chat:Enabled()); self:RefreshChat()
     end)
     self.chatStatus = Text(panel, 11, palette.muted)
-    self.chatStatus:SetPoint("TOPLEFT", 0, -283); self.chatStatus:SetWidth(504); self.chatStatus:SetWordWrap(true)
+    self.chatStatus:SetPoint("TOPLEFT", 0, -283); self.chatStatus:SetSize(504, 36); self.chatStatus:SetJustifyV("TOP"); self.chatStatus:SetWordWrap(true)
     local heading = Text(panel, 13, palette.text)
     heading:SetPoint("TOPLEFT", 0, -350); heading:SetText("Keep the conversation")
     local help = Text(panel, 11, palette.muted)
-    help:SetPoint("TOPLEFT", 0, -376); help:SetWidth(504); help:SetWordWrap(true)
+    help:SetPoint("TOPLEFT", 0, -376); help:SetSize(504, 36); help:SetJustifyV("TOP"); help:SetWordWrap(true)
     help:SetText("Remember up to 250 recent main-chat lines for this character. Restore automatically after reload or login, with either chat style.")
     local function HistoryButton(field, x, width, callback)
         local button = Suite.Theme:ActionButton(panel, "", width, 34)
@@ -1643,7 +1642,7 @@ function GUI:BuildChat()
     end)
     HistoryButton("chatHistoryClear", 330, 174, function() Suite.ChatHistory:Clear() end).label:SetText("Clear saved history")
     self.chatHistoryStatus = Text(panel, 11, palette.muted)
-    self.chatHistoryStatus:SetPoint("TOPLEFT", 0, -474); self.chatHistoryStatus:SetWidth(504); self.chatHistoryStatus:SetWordWrap(true)
+    self.chatHistoryStatus:SetPoint("TOPLEFT", 0, -474); self.chatHistoryStatus:SetSize(504, 36); self.chatHistoryStatus:SetJustifyV("TOP"); self.chatHistoryStatus:SetWordWrap(true)
 end
 function GUI:RefreshChat()
     if not self.chatPanel then return end
@@ -1672,9 +1671,9 @@ function GUI:GetSection(index)
         header:SetSize(CONTENT_WIDTH, 22)
         header:RegisterForClicks("LeftButtonUp")
         header.label = Text(header, 11, palette.accent)
-        header.label:SetPoint("LEFT", 22, 0); header.label:SetWidth(CONTENT_WIDTH - 28)
+        header.label:SetPoint("LEFT", 22, 0); header.label:SetSize(CONTENT_WIDTH - 28, 18)
         header.indicator = Text(header, 13, palette.accent)
-        header.indicator:SetPoint("LEFT", 4, 0); header.indicator:SetWidth(12)
+        header.indicator:SetPoint("LEFT", 4, 0); header.indicator:SetSize(12, 18)
         header.indicator:SetJustifyH("CENTER")
         Fill(header, palette.background)
         header:SetScript("OnEnter", function() Fill(header, palette.row) end)
@@ -1866,7 +1865,7 @@ function GUI:CreateCategoryTab(entry, callback)
 end
 
 local function PaintCategory(tab, active)
-    Fill(tab, active and { 0.1, 0.2, 0.21 } or palette.sidebar)
+    Fill(tab, active and Suite.Theme.active or palette.sidebar)
     tab.indicator:SetShown(active); tab.label:SetTextColor(unpack(active and palette.accent or palette.text))
 end
 
@@ -1906,7 +1905,6 @@ function GUI:LayoutPreviewNavigation(key)
             tab:ClearAllPoints(); tab:SetPoint("TOPLEFT", x, 0)
             tab:SetWidth(width); tab.label:SetWidth(width - 12); tab.label:SetText(entry[2])
             tab:Show(); tab.paint()
-            tab.label:SetTextColor(unpack(active and palette.accent or palette.text))
             x = x + width + 6
         end
     end
@@ -2089,10 +2087,9 @@ function GUI:BuildSettingsSearch(header)
     self.searchBox = search
     search:SetSize(310, 32); search:SetPoint("RIGHT", self.closeButton, "LEFT", -12, 0)
     search:SetFrameLevel(header:GetFrameLevel() + 2)
-    search:SetFont("Fonts\\FRIZQT__.TTF", 11, ""); search:SetTextColor(unpack(palette.text))
+    Suite.Theme:Font(search, 11); search:SetTextColor(unpack(palette.text))
     search:SetAutoFocus(false); search:SetMaxLetters(100); search:SetTextInsets(11, 30, 0, 0)
-    Suite.Theme:FlatBackdrop(search, 1)
-    search:SetBackdropColor(unpack(palette.row))
+    Suite.Theme:Field(search)
     search.placeholder = Text(search, 11, palette.muted)
     search.placeholder:SetPoint("LEFT", 11, 0); search.placeholder:SetText("Search settings…")
     local clear = Suite.Theme:IconButton(search, "Clear search", function() self:ClearSearch() end)
@@ -2111,8 +2108,8 @@ function GUI:BuildSettingsSearch(header)
         local button = CreateFrame("Button", nil, popup, "BackdropTemplate")
         Suite.Theme:ButtonFeedback(button)
         button:SetSize(334, 42); button:SetPoint("TOPLEFT", 8, -25 - (index - 1) * 45); Fill(button, palette.row)
-        button.label = Text(button, 12, palette.text); button.label:SetPoint("TOPLEFT", 9, -6); button.label:SetWidth(316)
-        button.context = Text(button, 10, palette.muted); button.context:SetPoint("TOPLEFT", 9, -23); button.context:SetWidth(316)
+        button.label = Text(button, 12, palette.text); button.label:SetPoint("TOPLEFT", 9, -6); button.label:SetSize(316, 17)
+        button.context = Text(button, 10, palette.muted); button.context:SetPoint("TOPLEFT", 9, -23); button.context:SetSize(316, 16)
         button:SetScript("OnEnter", function() button:SetBackdropColor(0.09, 0.13, 0.145) end)
         button:SetScript("OnLeave", function() Fill(button, palette.row) end)
         button:SetScript("OnClick", function() self:ActivateSearchResult(button.entry) end)
@@ -2177,7 +2174,7 @@ function GUI:Initialize()
     local subtitle = Text(header, 10, palette.muted)
     subtitle:SetPoint("TOPLEFT", 95, -47)
     subtitle:SetText("A setup that feels like yours.")
-    subtitle:SetWidth(420);subtitle:SetWordWrap(false);self.profileSubtitle=subtitle
+    subtitle:SetSize(420, 18); subtitle:SetWordWrap(false); self.profileSubtitle = subtitle
     Suite.ProfileSettings:RefreshCaption()
     -- Keep the button above the mouse-enabled drag header so the header cannot swallow clicks.
     local close = Suite.Theme:IconButton(header, "Close settings", function() frame:Hide() end)
@@ -2216,7 +2213,7 @@ function GUI:Initialize()
 
     local navHelp = Text(sidebar, 10, palette.muted)
     self.navHelp = navHelp
-    navHelp:SetPoint("BOTTOMLEFT", 24, 94); navHelp:SetWidth(160)
+    navHelp:SetPoint("BOTTOMLEFT", 24, 94); navHelp:SetSize(160, 32)
     navHelp:SetText("Browse a section.\nEvery feature is optional.")
     self.body = CreateFrame("Frame", nil, frame)
     self.body:SetPoint("TOPLEFT", 240, -94); self.body:SetSize(CONTENT_WIDTH + 32, BODY_HEIGHT)
@@ -2231,7 +2228,7 @@ function GUI:Initialize()
                 Suite.Theme:ButtonFeedback(tab)
                 tab:SetSize(SIDEBAR_WIDTH - 40, 27)
                 tab.label = Text(tab, 12, palette.muted); tab.label:SetPoint("LEFT", 14, 0)
-                tab.label:SetWidth(SIDEBAR_WIDTH - 62); tab.label:SetWordWrap(false); tab.label:SetText(entry[2])
+                tab.label:SetSize(SIDEBAR_WIDTH - 62, 18); tab.label:SetWordWrap(false); tab.label:SetText(entry[2])
                 tab.indicator = tab:CreateTexture(nil, "ARTWORK"); tab.indicator:SetWidth(2)
                 tab.indicator:SetPoint("TOPLEFT", 0, -5); tab.indicator:SetPoint("BOTTOMLEFT", 0, 5)
                 Suite.Theme:Texture(tab.indicator, 1)
@@ -2253,13 +2250,13 @@ function GUI:Initialize()
     self.breadcrumbGroup = Crumb(64, 240, "", function(button) self:Select(button.route) end)
     self.heading = Text(self.body, 24, palette.text)
     self.heading:SetPoint("TOPLEFT", 0, 0)
-    self.heading:SetWidth(CONTENT_WIDTH)
-    self.description = Text(self.body, 11, palette.muted)
+    self.heading:SetSize(CONTENT_WIDTH, 32); self.heading:SetWordWrap(false)
+    self.description = Text(self.body, 12, palette.muted)
     self.description:SetPoint("TOPLEFT", 0, -31)
     self.description:SetWidth(CONTENT_WIDTH)
     self.description:SetHeight(34)
     self.description:SetJustifyV("TOP")
-    self.note = Text(self.body, 10, palette.muted)
+    self.note = Text(self.body, 11, palette.muted)
     self.note:SetPoint("BOTTOMLEFT", 0, -2)
     self.note:SetWidth(CONTENT_WIDTH)
     self.note:SetHeight(28)
@@ -2337,9 +2334,11 @@ function GUI:RegisterSettings()
         local panel = CreateFrame("Frame", nil, UIParent)
         panel:Hide()
         local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+        Suite.Theme:PanelLabel(title, 19)
         title:SetPoint("TOPLEFT", 16, -16)
         title:SetText("Forever Suite")
         local description = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        Suite.Theme:PanelLabel(description, 12); description:SetHeight(54); description:SetJustifyV("TOP")
         description:SetPoint("TOPLEFT", 16, -56)
         description:SetPoint("TOPRIGHT", -16, -56)
         description:SetJustifyH("LEFT")
@@ -2347,6 +2346,7 @@ function GUI:RegisterSettings()
         local button = Suite.Theme:ActionButton(panel, "Open Forever Suite", 220, 28)
         button:SetSize(220, 28)
         button:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -20)
+        Suite.Theme:StyleAction(button, "primary")
         button:SetText("Open Forever Suite")
         button:SetScript("OnClick", function()
             if self.frame and self.frame:IsShown() then self:Toggle() else self:OpenFromSettings() end
@@ -2553,13 +2553,12 @@ function GUI:BuildMeters()
     end)
     local function Field(key, label, x, y, low, high, percent)
         local caption = Text(panel, 11, palette.muted)
-        caption:SetPoint("TOPLEFT", x, -y - 6); caption:SetWidth(176); caption:SetWordWrap(false); caption:SetText(label)
+        caption:SetPoint("TOPLEFT", x, -y - 6); caption:SetSize(176, 17); caption:SetWordWrap(false); caption:SetText(label)
         local input = CreateFrame("EditBox", nil, panel, "BackdropTemplate")
         input:SetSize(64, 24); input:SetPoint("TOPLEFT", x + 184, -y)
-        input:SetFont("Fonts\\FRIZQT__.TTF", 11, ""); input:SetTextColor(unpack(palette.text))
+        Suite.Theme:Font(input, 11); input:SetTextColor(unpack(palette.text))
         input:SetJustifyH("RIGHT"); input:SetAutoFocus(false); input:SetMaxLetters(8); input:SetTextInsets(6, 6, 0, 0)
-        Suite.Theme:FlatBackdrop(input, 1)
-        input:SetBackdropColor(unpack(palette.background))
+        Suite.Theme:Field(input)
         local slider = CreateFrame("Slider", nil, panel)
         input.slider, input.caption = slider, caption
         slider:SetSize(248, 18); slider:SetPoint("TOPLEFT", x, -y - 32)
@@ -2652,7 +2651,7 @@ function GUI:BuildMeters()
         Suite.DamageMeters:SetOption(self.meterIndex, "clickThrough", not settings.clickThrough)
     end)
     local inputHint = Text(panel, 11, palette.muted)
-    inputHint:SetPoint("TOPLEFT", 0, -476); inputHint:SetWidth(512)
+    inputHint:SetPoint("TOPLEFT", 0, -476); inputHint:SetSize(512, 36); inputHint:SetJustifyV("TOP")
     inputHint:SetText("Shift-click a bar to keep details open. Use /wfs to restore mouse input.")
     panel:SetScript("OnHide", function()
         for _, field in pairs(self.meterFields) do field.cancelEdit = true; field:ClearFocus(); field.cancelEdit = nil; field.editIndex = nil end
@@ -2665,7 +2664,7 @@ function GUI:RefreshMeters()
     Suite.DamageMeters:Normalize()
     local index = self.meterIndex or 1
     local settings, buttons = Suite.db.meterWindows[index], self.meterButtons
-    for i = 1, 3 do Fill(buttons["window" .. i], i == index and { 0.1, 0.2, 0.21 } or palette.row) end
+    for i = 1, 3 do Fill(buttons["window" .. i], i == index and Suite.Theme.active or palette.row) end
     buttons.test.label:SetText(Suite.DamageMeters.preview and "Stop test"
         or #Suite.DamageMeters.windows == 3 and "Test windows" or "Test both windows")
     buttons.shown.label:SetText((Suite.DamageMeters.preview and "After test, Window " or "Show Window ") .. index .. ": " .. (settings.shown and "On" or "Off"))
@@ -2711,30 +2710,23 @@ function GUI:ChooseMacroItem()
     if not entry or not macros:Applicable(entry) then return end
     local recipe = macros.byRecipe[entry.recipe]
     if recipe.spell then return end
+    if recipe.foodChoice then
+        macros:OpenPetFoodPicker(self.macroChoose, entry, function() return self.macroSelected == entry end)
+        return
+    end
     macros.snapshot = Suite.MacroItems:Scan()
     local choices, choiceNote = Suite.MacroItems:Choices(macros.snapshot, entry.recipe)
     local function Choose(id)
         if InCombatLockdown() or self.macroSelected ~= entry then return end
-        if recipe.foodChoice then
-            local accepted, problem = Suite.MacroItems:PetCanEat(id)
-            if accepted ~= true then
-                macros.statuses[entry] = problem or "Your active pet cannot eat this item. Choose another food."
-                self:RefreshMacros(); return
-            end
-        end
         entry.item = id
         macros.statuses[entry] = nil
         macros.statusErrors[entry] = nil
-        if recipe.foodChoice and entry.created then macros:Save(entry, true)
-        else
-            macros:Queue()
-            if recipe.foodChoice then macros.statuses[entry] = "Food selected. Click Create macro to save it before feeding." end
-        end
+        macros:Queue()
         self:RefreshMacros()
     end
     Suite.Menus.CreateContextMenu(self.macroChoose, function(_, root)
         if choiceNote then root:CreateTitle(choiceNote) end
-        if entry.recipe ~= "item" and not recipe.foodChoice then root:CreateButton("Select automatically", function() Choose(nil) end) end
+        if entry.recipe ~= "item" then root:CreateButton("Select automatically", function() Choose(nil) end) end
         for _, item in ipairs(choices) do
             local id = item.id
             root:CreateButton(Suite.Items:IconText(id, item.name .. " (" .. item.count .. " carried)"), function() Choose(id) end)
@@ -2798,7 +2790,7 @@ function GUI:BuildMacros()
         row.label:SetJustifyH("LEFT")
         row.subtitle = Text(row, 10, palette.muted)
         row.subtitle:SetPoint("TOPLEFT", 10, -26)
-        row.subtitle:SetWidth(228)
+        row.subtitle:SetSize(228, 16)
         row.subtitle:SetWordWrap(false)
         row:EnableMouseWheel(true)
         row:SetScript("OnMouseWheel", function(_, delta) list:GetScript("OnMouseWheel")(list, delta) end)
@@ -2806,6 +2798,7 @@ function GUI:BuildMacros()
             local entry = row.entry
             if entry and not entry.created then self:RemoveMacroChoice(entry) end
         end)
+        Suite.Theme:StyleAction(row.discard, "danger")
         row.discard:SetHeight(26)
         row.discard:SetFrameLevel(row:GetFrameLevel() + 1)
         row.discard:Hide()
@@ -2825,10 +2818,10 @@ function GUI:BuildMacros()
     end)
     self.macroTitle = Text(panel, 16, palette.text)
     self.macroTitle:SetPoint("TOPLEFT", 288, 0)
-    self.macroTitle:SetWidth(492)
+    self.macroTitle:SetSize(492, 22)
     self.macroName = Text(panel, 11, palette.gold)
     self.macroName:SetPoint("TOPLEFT", 288, -24)
-    self.macroName:SetWidth(492)
+    self.macroName:SetSize(492, 18)
     self.macroHelp = Text(panel, 11, palette.muted)
     self.macroHelp:SetPoint("TOPLEFT", 288, -47)
     self.macroHelp:SetSize(492, 52)
@@ -2864,7 +2857,7 @@ function GUI:BuildMacros()
     self.macroPreview = preview
     preview:SetSize(460, 240)
     preview:SetMultiLine(true)
-    preview:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+    Suite.Theme:Font(preview, 11)
     preview:SetAutoFocus(false)
     scroll:SetScrollChild(preview)
     preview:SetScript("OnTextChanged", function(box, user)
@@ -2874,6 +2867,7 @@ function GUI:BuildMacros()
     self.macroSave = MacroButton(panel, 288, -357, 492, "Create macro", function() Suite.Macros:Save(self.macroSelected) end)
     -- Multiline edit boxes can receive input beyond their scroll viewport.
     -- Keep the save action above the copyable preview's entire input frame.
+    Suite.Theme:StyleAction(self.macroSave, "primary")
     self.macroSave:SetFrameLevel(preview:GetFrameLevel() + 1)
     self:RefreshMacros()
 end
@@ -2958,7 +2952,7 @@ function GUI:RefreshMacros()
             local title = rowRecipe.class and rowRecipe.title:gsub("^.- · ", "") or rowRecipe.title
             row.label:SetText(record.recipe == "item" and record.name or title)
             row.subtitle:SetText(record.created and (rowRecipe.class and "Created · General tab" or "General macros") or "Not created")
-            Fill(row, record == entry and { 0.1, 0.2, 0.21 } or palette.row)
+            Fill(row, record == entry and Suite.Theme.active or palette.row)
         end
     end
     self:LayoutMacroList()

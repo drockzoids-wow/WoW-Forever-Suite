@@ -101,6 +101,16 @@ gui.rows[1].OnClick()
 equal(plannerOpens, 1, "the visible GUI action opens the planner without a slash command")
 Suite.Training.Open = plannerOpen
 gui:Select("overview")
+-- GetText alone cannot detect a label whose fixed-width box has no height.
+local function CheckHomeLabel(label, maximum, name)
+    equal(type(label.text) == "string" and #label.text > 0, true, name .. " has text")
+    equal(label:GetHeight() >= label.fontSize + 3 and label:GetHeight() <= maximum, true,
+        name .. " reserves a full line within its layout")
+end
+CheckHomeLabel(gui.heading, 34, "Home title")
+CheckHomeLabel(gui.profileSubtitle, 28, "profile subtitle")
+for i = 1, 6 do CheckHomeLabel(gui.homeCards[i].label, 27, "Home card " .. i) end
+for i = 1, 4 do CheckHomeLabel(gui.homeToolButtons[i].label, 34, "Home shortcut " .. i) end
 equal(changes, 0, "browsing every settings page applies no feature change")
 -- Entering/leaving the guide keeps its established seen marker; all other saved choices are preserved.
 Suite.db.setupGuide.seen = originalSeen
@@ -392,6 +402,7 @@ gui.rows[1].OnClick()
 equal(gui.page, "overview", "opting in opens the preview Home")
 equal(Suite.db.navigationPreview, true, "opting in writes the account layout preference")
 equal(gui.layoutPreviewExit:IsShown(), true, "the header offers an immediate return")
+CheckHomeLabel(gui.homeCards[4].label, 27, "reused tabbed Home card")
 equal(gui.homeCards[4].label.text, "Open Contacts", "the preview has four direct Home actions")
 equal(gui.homeCards[5]:IsShown(), false, "the preview removes the old directory cards from Home")
 

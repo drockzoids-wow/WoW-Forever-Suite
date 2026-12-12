@@ -1,5 +1,13 @@
 # Forever Suite
 
+## 1.0.39 — December 11, 2026
+
+- Try **Automatically downrank buffs** in Action Bars. Supported Druid, Mage, Paladin and Priest spells choose a learned rank for a friendly mouseover or target outside combat. Keep your existing Blizzard buttons and keybinds without using a macro slot. Optional Auto rank macros are also available.
+- See who needs a missing buff, a refresh or a higher rank. The tooltip names the next recipient. Party reminders recognize additional ranks of Prayer of Fortitude and Gift of the Wild.
+- Hunters can change the food used by FS Pet Care from the pet frame. The picker follows the saved Suite macro and respects manual edits.
+- Updated Suite fonts, controls and labels for readability. Smoothed action button corners and improved Training Planner row tooltips.
+- Fixed a world map error when opening unexplored terrain for the first time during combat.
+
 ## 1.0.38 — December 10, 2026
 
 - Drink, bandage, and weapon-coating macros refresh when you restock. Coating macros also follow weapon swaps, and automatic bandages choose the strongest usable bandage you carry.

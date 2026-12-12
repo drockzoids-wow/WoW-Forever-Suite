@@ -149,7 +149,8 @@ function Skin:Style(record)
     end
     if not InCombatLockdown() then
         Inset(record.icon, record.button, 3)
-        record.icon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+        -- The square icon exposes bright corner texels under the native mask.
+        record.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         -- The native template adds another inset for its rounded icon artwork.
         -- Suite's square icon is already inset; every native cooldown shares its full bounds.
         for _, saved in ipairs(record.cooldowns) do
@@ -200,7 +201,10 @@ function Skin:Track(button)
             if side == "TOP" or side == "BOTTOM" then
                 edge:SetHeight(1); edge:SetPoint(side .. "LEFT", button, side .. "LEFT"); edge:SetPoint(side .. "RIGHT", button, side .. "RIGHT")
             else
-                edge:SetWidth(1); edge:SetPoint("TOP" .. side, button, "TOP" .. side); edge:SetPoint("BOTTOM" .. side, button, "BOTTOM" .. side)
+                -- Let the horizontal edges paint each translucent corner once.
+                edge:SetWidth(1)
+                edge:SetPoint("TOP" .. side, record.edges[1], "BOTTOM" .. side)
+                edge:SetPoint("BOTTOM" .. side, record.edges[2], "TOP" .. side)
             end
             record.edges[#record.edges + 1] = edge
         end

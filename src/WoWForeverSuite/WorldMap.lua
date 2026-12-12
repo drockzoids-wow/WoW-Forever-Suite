@@ -248,7 +248,8 @@ function Map:Render(pin)
     -- Each underlay uses the same asset alpha as its area, including holes and feathered edges.
     -- No canvas-sized rectangle or native base-tile suppression: sea, coast art and parchment stay native.
     local function Ready(pool, capacity)
-        if #pool < capacity then return false end
+        -- First render can occur in combat, before Prepare has sized the terrain pools.
+        if not capacity or #pool < capacity then return false end
         for i = 1, capacity do
             if not Writable(pool[i]) then Suite.AfterCombat("worldMap", function() self:Apply() end); return false end
         end

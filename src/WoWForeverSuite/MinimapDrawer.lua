@@ -392,9 +392,9 @@ function Drawer:Initialize()
     self.panel = panel
     panel:SetFrameStrata("DIALOG"); panel:SetFrameLevel(100)
     panel:SetClampedToScreen(true); panel:EnableMouse(true)
-    panel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    panel:SetBackdropColor(0.035, 0.05, 0.065, 0.95); Suite.Theme:Backdrop(panel, 0.85)
+    Suite.Theme:Panel(panel, 0.95)
     self.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    Suite.Theme:PanelLabel(self.empty, 11)
     self.empty:SetPoint("CENTER"); self.empty:SetText("No addon buttons")
     panel:SetScript("OnShow", function()
         if GetMouseFoci and DoesAncestryIncludeAny then panel:RegisterEvent("GLOBAL_MOUSE_DOWN") end

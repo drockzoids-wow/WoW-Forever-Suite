@@ -4,6 +4,7 @@ if not Suite.TestDiagnostics then return end -- Release preparation removes the 
 local oldCVar, oldCreate = C_CVar, CreateFrame
 local oldSecure, oldBank, oldContainer, oldTime = issecurevariable, BankFrame, C_Container, GetServerTime
 local oldTrace, oldStack = WoWForeverSuiteTestDiagnosticsDB, debugstack
+local oldMemoryCommand = SlashCmdList.WOWFOREVERSUITEMEMORY
 issecurevariable = nil -- Keep the logging tests independent of the optional trace.
 local value, writes, messages, frame = "0", 0, {}, nil
 local fake = { IsReadable = Suite.IsReadable, Print = function(message) messages[#messages + 1] = message end }
@@ -100,6 +101,137 @@ frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UNKNOWN()")
 captured = WoWForeverSuiteTestDiagnosticsDB
 equal(captured and captured.action, "UNKNOWN()", "an unnamed native bag block still saves a trace")
 equal(captured and captured.stack, nil, "the diagnostic does not retain the raw stack")
+
+local oldAddOns, oldGC, oldGCInfo, oldCombat = C_AddOns, collectgarbage, gcinfo, InCombatLockdown
+local oldUpdateMemory, oldGetMemory = UpdateAddOnMemoryUsage, GetAddOnMemoryUsage
+local heap, reported, updates, combat = 1000, 1024, 0, false
+C_AddOns = {
+    UpdateAddOnMemoryUsage = function() updates = updates + 1 end,
+    GetAddOnMemoryUsage = function(name)
+        equal(name, "WoWForeverSuite", "memory sample uses the loaded addon name")
+        return reported
+    end,
+}
+collectgarbage = function(mode)
+    equal(mode, "count", "memory capture only reads the Lua heap")
+    return heap
+end
+InCombatLockdown = function() return combat end
+local pin = {}
+fake.WorldMap = { pins = {}, Prepare = function() heap = heap + 30 end }
+fake.Items = { buttons = {}, Update = function(_, item)
+    heap = heap + 15
+    return nil, item, nil
+end }
+fake.WorldMap.Render = function(self, item)
+    heap = heap + 25
+    self.pins[pin] = { textures = { true }, coverTextures = { true }, outlines = { true, true } }
+    self:Prepare()
+    return fake.Items:Update(item)
+end
+local render, update = fake.WorldMap.Render, fake.Items.Update
+local memory = SlashCmdList.WOWFOREVERSUITEMEMORY
+local function OutputContains(part)
+    for _, message in ipairs(messages) do if message:find(part, 1, true) then return true end end
+    return false
+end
+combat = true; memory("map")
+equal(fake.WorldMap.Render, render, "a combat start leaves the original method in place")
+combat = false; memory("  MAP ")
+equal(fake.WorldMap.Render == render, false, "capture instruments the selected Suite methods on demand")
+memory("bags")
+equal(updates, 1, "an overlapping request leaves the active baseline in place")
+local function VerifyReturns(...)
+    equal(select("#", ...), 3, "profiling preserves all return positions")
+    equal(select(1, ...), nil, "profiling preserves a leading nil")
+    equal(select(2, ...), pin, "profiling returns opaque call results directly")
+end
+VerifyReturns(fake.WorldMap:Render(pin))
+reported = 4096; memory("stop")
+equal(updates, 2, "refresh the addon counter only at capture boundaries")
+equal(fake.WorldMap.Render, render, "stop restores the original map method")
+equal(fake.Items.Update, update, "stop restores the original item method")
+equal(OutputContains("Memory map · 1.00 → 4.00 MiB (+3.00 MiB)"), true, "capture labels the overall jump")
+equal(OutputContains("map outlines +2 · map tiles and covers +2 · item-level labels +0"), true, "capture reports widget changes")
+equal(OutputContains("WorldMap · +55.0 KiB heap (2/2 sampled) · Render 1, Prepare 1"), true, "nested map and item spans are only attributed once")
+equal(OutputContains("Items · +15.0 KiB heap (1/1 sampled) · Update 1"), true, "cross-module work appears under its own module")
+memory("idle"); memory("cancel")
+equal(updates, 3, "cancel does not take a final memory sample")
+equal(fake.Items.Update, update, "cancel restores profiled methods")
+
+C_AddOns, UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = nil, nil, nil
+collectgarbage = function() error("restricted") end
+gcinfo = function() return { secret = true } end
+memory("character")
+VerifyReturns(fake.WorldMap:Render(pin))
+memory("stop")
+equal(OutputContains("Memory character · Suite memory counter unavailable"), true, "missing addon counter is reported instead of a false zero")
+equal(OutputContains("Items · heap unavailable · Update 1"), true, "method counts survive an unreadable heap counter")
+
+local oldClock, oldTimer, oldMap, oldBuild = GetTime, C_Timer, WorldMapFrame, GetBuildInfo
+local now, ticker, watcher = 100, nil, nil
+GetTime = function() return now end
+GetBuildInfo = function() return "1.60.1", "71346", "", 16001 end
+WorldMapFrame = { IsVisible = function() return true end }
+UpdateAddOnMemoryUsage = function() updates = updates + 1 end
+GetAddOnMemoryUsage = function() return reported end
+C_Timer = { NewTicker = function(interval, callback)
+    equal(interval, 5, "background capture uses a five second timer")
+    ticker = { callback = callback, Cancel = function(self) self.canceled = true end }
+    return ticker
+end }
+CreateFrame = function()
+    watcher = { events = {},
+        RegisterEvent = function(self, event) self.events[event] = true end,
+        SetScript = function(self, _, callback) self.callback = callback end,
+        UnregisterAllEvents = function(self) self.events = {} end,
+    }
+    return watcher
+end
+local bankEvents = captured.events
+memory("watch")
+local watchLog = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
+equal(fake.WorldMap.Render, render, "background watch leaves module methods in place")
+equal(WoWForeverSuiteTestDiagnosticsDB.events, bankEvents, "background watch preserves bank diagnostics")
+equal(watchLog.status, "running", "background capture starts explicitly")
+equal(watchLog.build, "71346", "watch records the client build")
+equal(watchLog.interface, 16001, "watch records the client interface")
+equal(watchLog.samples[1].suiteKiB, 4096, "watch starts with an immediate baseline")
+equal(watchLog.samples[1].map, true, "watch captures window visibility")
+memory("watch")
+equal(WoWForeverSuiteTestDiagnosticsDB.memoryWatch, watchLog, "repeat start leaves the ongoing capture intact")
+watcher.callback(watcher, "ITEM_DATA_LOAD_RESULT", 12345)
+watcher.callback(watcher, "ITEM_DATA_LOAD_RESULT", 67890)
+now, reported = 105, 8192
+ticker.callback()
+equal(watchLog.samples[2].seconds, 5, "samples use time since the baseline")
+equal(watchLog.samples[2].events.ITEM_DATA_LOAD_RESULT, 2, "watch counts item data events without storing arguments")
+equal(watchLog.samples[2].events[12345], nil, "item IDs are excluded from the recorded event counts")
+equal(watchLog.riseKiB, 4096, "watch bookmarks the largest positive jump")
+equal(watchLog.riseSample, 2, "jump bookmark points to its context row")
+now, reported = 110, 9216
+ticker.callback()
+equal(watchLog.samples[3].events, nil, "event counts reset between samples")
+equal(watchLog.peakSample, 3, "watch bookmarks the peak independently of the largest jump")
+for index = 3, 720 do
+    now = 100 + 5 * index
+    ticker.callback()
+end
+equal(watchLog.status, "complete", "the watch stops automatically at one hour")
+equal(#watchLog.samples, 721, "hourly log has a bounded number of samples including baseline")
+equal(ticker.canceled, true, "completion cancels the timer")
+equal(next(watcher.events), nil, "completion unregisters listeners")
+ticker.callback()
+equal(#watchLog.samples, 721, "late timer callback cannot extend a finished log")
+memory("watch"); memory("watch stop")
+equal(WoWForeverSuiteTestDiagnosticsDB.memoryWatch.status, "stopped", "manual stop leaves a saved record")
+memory("watch"); watcher.callback(watcher, "PLAYER_LOGOUT")
+equal(WoWForeverSuiteTestDiagnosticsDB.memoryWatch.status, "logout", "reload or logout finalizes a partial session")
+equal(WoWForeverSuiteTestDiagnosticsDB.events, bankEvents, "watch lifecycle retains the existing bank report")
+GetTime, C_Timer, WorldMapFrame, GetBuildInfo = oldClock, oldTimer, oldMap, oldBuild
+C_AddOns, collectgarbage, gcinfo, InCombatLockdown = oldAddOns, oldGC, oldGCInfo, oldCombat
+UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = oldUpdateMemory, oldGetMemory
+SlashCmdList.WOWFOREVERSUITEMEMORY = oldMemoryCommand
 issecurevariable, BankFrame, C_Container, GetServerTime = oldSecure, oldBank, oldContainer, oldTime
 WoWForeverSuiteTestDiagnosticsDB, debugstack = oldTrace, oldStack
 C_CVar, CreateFrame = oldCVar, oldCreate

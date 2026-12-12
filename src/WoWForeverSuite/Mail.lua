@@ -9,7 +9,7 @@ local contactRulesets = { "PvE", "PvP", "Hardcore", "RP", "RP-PvE", "RP-PvP" }
 local defaultSubjects = { alts = "Alt mail", guild = "Guild mail" }
 local colors = {
     background = { 0.035, 0.05, 0.065 }, row = { 0.07, 0.095, 0.11 },
-    accent = { 0.41, 0.84, 0.75 }, text = { 0.88, 0.91, 0.93 }, muted = { 0.55, 0.65, 0.7 },
+    accent = { 0.41, 0.84, 0.75 }, text = { 0.88, 0.91, 0.93 }, muted = Suite.Theme.secondary,
 }
 
 local function Number(value, minimum, maximum)
@@ -203,7 +203,8 @@ end
 
 local function Text(parent, size, color)
     local text = parent:CreateFontString(nil, "OVERLAY")
-    text:SetFont("Fonts\\FRIZQT__.TTF", size, "")
+    Suite.Theme:Font(text, size)
+    text:SetHeight(size + 5)
     text:SetTextColor(unpack(color or colors.text))
     text:SetJustifyH("LEFT")
     text:SetWordWrap(false)
@@ -897,8 +898,7 @@ function Mail:SelectEditorTab(tab)
     end
     book.content:SetShown(tab == "contacts")
     for id, button in pairs(book.editorTabs) do
-        button.label:SetTextColor(unpack(id == tab and colors.accent or colors.muted))
-        button:SetBackdropBorderColor(unpack(id == tab and colors.accent or colors.row))
+        Suite.Theme:StyleAction(button, nil, id == tab)
     end
     if book.preferences then book.preferences:SetShown(tab == "preferences") end
     if tab == "contacts" then self:RefreshBook() elseif tab == "groups" then self:RefreshGroups() end
@@ -946,7 +946,7 @@ function Mail:RefreshDirectoryGroups()
     end
     RenderList(book.navigation, entries, function(row, entry)
         row.label:SetText(entry.name)
-        Fill(row, entry.id == (book.groupFilter or book.tab or "all") and { 0.1, 0.2, 0.21 } or colors.row)
+        Fill(row, entry.id == (book.groupFilter or book.tab or "all") and Suite.Theme.active or colors.row)
     end)
 end
 
@@ -967,8 +967,8 @@ function Mail:OpenGroups(anchor)
         end)
         editor.navigation.refresh = function() self:RefreshGroups() end
         editor.name = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
-        editor.name:SetSize(212, 30); editor.name:SetPoint("TOPLEFT", 164, -10); Fill(editor.name)
-        editor.name:SetAutoFocus(false); editor.name:SetFont("Fonts\\FRIZQT__.TTF", 12, "")
+        editor.name:SetSize(212, 30); editor.name:SetPoint("TOPLEFT", 164, -10); Suite.Theme:Field(editor.name)
+        editor.name:SetAutoFocus(false); Suite.Theme:Font(editor.name, 12)
         editor.name:SetTextInsets(8, 8, 0, 0); editor.name:SetMaxLetters(32)
         editor.name:SetScript("OnTextChanged", function() editor.confirm = nil; if editor.remove then editor.remove.label:SetText("Delete group") end end)
         editor.name:SetScript("OnEscapePressed", function() editor.name:ClearFocus(); self.dismissed = self.visit; self.book.frame:Hide() end)
@@ -993,6 +993,8 @@ function Mail:OpenGroups(anchor)
             end
             editor.id, editor.loadedID = "all", nil; self:Refresh()
         end)
+        Suite.Theme:StyleAction(editor.create, "primary")
+        Suite.Theme:StyleAction(editor.remove, "danger")
         editor.summary = Text(frame, 12, colors.accent); editor.summary:SetPoint("TOPLEFT", 164, -54); editor.summary:SetWidth(558)
         editor.visible = Add("", 164, -82, 270, function()
             if not Active() then return end
@@ -1011,8 +1013,8 @@ function Mail:OpenGroups(anchor)
         local membersTitle = Text(frame, 12, colors.muted); membersTitle:SetPoint("TOPLEFT", 164, -126); membersTitle:SetText("Contacts · direct / inherited"); membersTitle:SetWidth(270)
         local sourcesTitle = Text(frame, 12, colors.muted); sourcesTitle:SetPoint("TOPLEFT", 452, -126); sourcesTitle:SetText("Included groups · click to toggle"); sourcesTitle:SetWidth(270)
         editor.search = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
-        editor.search:SetSize(270, 28); editor.search:SetPoint("TOPLEFT", 164, -148); Fill(editor.search)
-        editor.search:SetAutoFocus(false); editor.search:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+        editor.search:SetSize(270, 28); editor.search:SetPoint("TOPLEFT", 164, -148); Suite.Theme:Field(editor.search)
+        editor.search:SetAutoFocus(false); Suite.Theme:Font(editor.search, 11)
         editor.search:SetTextInsets(8, 8, 0, 0); editor.search:SetMaxLetters(240)
         editor.search:SetScript("OnTextChanged", function() editor.memberList.page = 1; self:RefreshGroups() end)
         editor.search:SetScript("OnEscapePressed", function() editor.search:ClearFocus(); self.dismissed = self.visit; self.book.frame:Hide() end)
@@ -1046,7 +1048,7 @@ function Mail:RefreshGroups()
     local groups = {}
     for _, id in ipairs(order) do groups[#groups + 1] = { id = id, name = definitions[id].name } end
     RenderList(editor.navigation, groups, function(row, entry)
-        row.label:SetText(entry.name); Fill(row, entry.id == editor.id and { 0.1, 0.2, 0.21 } or colors.row)
+        row.label:SetText(entry.name); Fill(row, entry.id == editor.id and Suite.Theme.active or colors.row)
     end)
     local members, sources, directCount, inheritedCount = {}, {}, 0, 0
     local region, ruleset = Region(), Ruleset()
@@ -1614,7 +1616,7 @@ function Mail:RefreshBook()
             if row.entry.level then detail = detail .. " · Level " .. row.entry.level end
             row.detail:SetShown(not hideDetails)
             row.detail:SetText(detail .. (#memberships > 0 and " · " .. table.concat(memberships, ", ") or ""))
-            Fill(row, row.entry.key == book.key and { 0.1, 0.2, 0.21 } or colors.row)
+            Fill(row, row.entry.key == book.key and Suite.Theme.active or colors.row)
         end
     end
     book.count:SetText(#entries .. " contacts  ·  " .. book.page .. " / " .. pages)
@@ -1688,15 +1690,19 @@ function Mail:OpenBook(anchor, tab)
         local frame = CreateFrame("Frame", nil, window)
         local book = { frame = window, content = frame, rows = {}, page = 1, tab = "all" }; self.book = book
         window:SetSize(BOOK_WIDTH, BOOK_HEIGHT); window:SetPoint("CENTER"); window:SetFrameStrata("DIALOG")
-        window:SetToplevel(true); window:SetClampedToScreen(true); window:EnableMouse(true); Fill(window, colors.background)
+        window:SetToplevel(true); window:SetClampedToScreen(true); window:EnableMouse(true); Suite.Theme:Panel(window)
         local header = Suite.WindowDragHeader(window, 64, 48)
         Suite.BindWindowDrag(window, header)
         frame:SetSize(BOOK_WIDTH, 546); frame:SetPoint("TOPLEFT", 0, -104)
         if UISpecialFrames then table.insert(UISpecialFrames, "WoWForeverSuiteContactBook") end
-        local title = Text(header, 18); title:SetPoint("TOPLEFT", 18, -18); title:SetText("Contacts")
+        local title = Text(header, 18, Suite.Theme.heading); title:SetPoint("TOPLEFT", 18, -18); title:SetText("Contacts")
         local subtitle = Text(header, 11, colors.muted); book.subtitle = subtitle; subtitle:SetPoint("TOPLEFT", 18, -44)
         subtitle:SetText("Your contacts and groups · " .. (Ruleset() or "Waiting for server type"))
-        book.close = Button(window, 26, "X", function() self.dismissed = self.visit; window:Hide() end); book.close:SetPoint("TOPRIGHT", -12, -12)
+        book.close = Suite.Theme:IconButton(window, "Close contacts", function()
+            if InCombatLockdown() then return end
+            self.dismissed = self.visit; window:Hide()
+        end)
+        book.close:SetSize(26, 24); book.close:SetPoint("TOPRIGHT", -12, -12)
         book.editorTabs = {}
         for index, id in ipairs({ "contacts", "groups", "preferences" }) do
             local button = Button(window, 128, ({ contacts = "Contacts", groups = "Groups", preferences = "Preferences" })[id], function() self:SelectEditorTab(id) end)
@@ -1708,8 +1714,8 @@ function Mail:OpenBook(anchor, tab)
         local function Input(parent, label, x, y, width, limit)
             local caption = Text(parent, 11, colors.muted); caption:SetPoint("TOPLEFT", x, y); caption:SetText(label)
             local box = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
-            box:SetSize(width, 30); box:SetPoint("TOPLEFT", x, y - 18); Fill(box)
-            box:SetAutoFocus(false); box:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+            box:SetSize(width, 30); box:SetPoint("TOPLEFT", x, y - 18); Suite.Theme:Field(box)
+            box:SetAutoFocus(false); Suite.Theme:Font(box, 11)
             box:SetTextInsets(8, 8, 0, 0); box:SetMaxLetters(limit)
             box:SetScript("OnEscapePressed", function() box:ClearFocus(); self.dismissed = self.visit; window:Hide() end)
             box:SetScript("OnEnterPressed", function() box:ClearFocus() end)
@@ -1769,12 +1775,12 @@ function Mail:OpenBook(anchor, tab)
         local notesLabel = Text(frame, 11, colors.muted); notesLabel:SetPoint("TOPLEFT", 444, -166); notesLabel:SetText("Notes")
         -- Keep the backdrop separate: multiline EditBoxes auto-size to their text.
         book.notesPanel = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-        book.notesPanel:SetPoint("TOPLEFT", 444, -184); book.notesPanel:SetSize(278, 100); Fill(book.notesPanel)
+        book.notesPanel:SetPoint("TOPLEFT", 444, -184); book.notesPanel:SetSize(278, 100); Suite.Theme:Field(book.notesPanel)
         book.notesScroll = CreateFrame("ScrollFrame", nil, book.notesPanel)
         book.notesScroll:SetPoint("TOPLEFT", 8, -8); book.notesScroll:SetSize(262, 84)
         book.notes = CreateFrame("EditBox", nil, book.notesScroll)
         book.notes:SetMultiLine(true); book.notes:SetSize(262, 84)
-        book.notes:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); book.notes:SetJustifyH("LEFT"); book.notes:SetJustifyV("TOP")
+        Suite.Theme:Font(book.notes, 12); book.notes:SetJustifyH("LEFT"); book.notes:SetJustifyV("TOP")
         book.notes:SetAutoFocus(false); book.notes:SetMaxLetters(240); book.notes:SetTextInsets(0, 0, 0, 0)
         book.notesScroll:SetScrollChild(book.notes)
         local function ScrollNotes(offset)
@@ -1832,6 +1838,8 @@ function Mail:OpenBook(anchor, tab)
             if book.confirm ~= book.key then book.confirm = book.key; book.remove.label:SetText("Confirm"); book.status:SetText("Delete this saved contact? Group memberships will also be removed.")
             elseif self:DeleteContact(book.key) then self:EditContact(); self:RefreshBook(); book.status:SetText("Contact removed.") end
         end)
+        Suite.Theme:StyleAction(book.save, "primary")
+        Suite.Theme:StyleAction(book.remove, "danger")
         book.new = Add(frame, "New contact", 444, -484, 134, function()
             if not Active() then return end
             if book.dirty then book.status:SetText("Save or Cancel your changes first."); return end

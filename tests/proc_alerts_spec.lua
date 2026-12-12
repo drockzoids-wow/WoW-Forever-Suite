@@ -282,11 +282,11 @@ infos[999] = { name = "Loaded proc", iconID = 123 }
 equal(alerts:Entries(true)[1].name, "Loaded proc", "asynchronously available spell data becomes displayable")
 local gui = Suite.GUI
 local oldPage, oldShown = gui.page, gui.frame:IsShown()
-gui.frame:Show(); gui:Select("actionbars", "feedback"); gui.rows[5].OnClick()
+gui.frame:Show(); gui:Select("actionbars", "feedback"); gui.rows[6].OnClick()
 equal(alerts.preview, true, "settings action opens the proc preview")
 gui:Select("overview")
 equal(alerts.preview, nil, "navigation stops proc preview")
-gui:Select("actionbars", "feedback"); gui.rows[5].OnClick()
+gui:Select("actionbars", "feedback"); gui.rows[6].OnClick()
 equal(gui.frame:IsShown(), false, "proc preview hides settings")
 gui.previewReturn.OnHide(gui.previewReturn)
 equal(alerts.preview, nil, "Escape closes the standalone proc preview")

@@ -17,7 +17,7 @@ local LEVEL_XP = {
     95800, 101000, 106300, 111800, 117500, 123200, 129100, 135100, 141200, 147500,
     153900, 160400, 167100, 173900, 180800, 187900, 195000, 202300, 209800,
 }
-local teal, muted, white = { 0.41, 0.84, 0.75 }, { 0.55, 0.65, 0.7 }, { 0.88, 0.91, 0.93 }
+local teal, muted, white = { 0.41, 0.84, 0.75 }, Suite.Theme.secondary, { 0.88, 0.91, 0.93 }
 local amber = { 1, 0.73, 0.35 }
 local cooldownDetails = {
     { "transmute", "Shared transmutes" }, { "ironToGold", "Iron to Gold" },
@@ -423,8 +423,8 @@ function Dashboard:Tooltip(button)
 end
 local function Label(parent, size, color, x, y, width)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size, ""); label:SetTextColor(unpack(color))
-    label:SetJustifyH("LEFT"); label:SetWordWrap(false); label:SetWidth(width); label:SetPoint("TOPLEFT", x, y)
+    Suite.Theme:Font(label, size); label:SetTextColor(unpack(color))
+    label:SetJustifyH("LEFT"); label:SetWordWrap(false); label:SetSize(width, size + 5); label:SetPoint("TOPLEFT", x, y)
     return label
 end
 function Dashboard:Build(parent)
@@ -443,8 +443,8 @@ function Dashboard:Build(parent)
     end
     local search = CreateFrame("EditBox", nil, panel, "BackdropTemplate"); self.search = search
     search:SetSize(580, 28); search:SetPoint("TOPLEFT"); search:SetAutoFocus(false); search:SetMaxLetters(100)
-    search:SetFont("Fonts\\FRIZQT__.TTF", 11, ""); search:SetTextInsets(8, 8, 0, 0)
-    search:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" }); search:SetBackdropColor(0.07, 0.095, 0.11)
+    Suite.Theme:Font(search, 11); search:SetTextInsets(8, 8, 0, 0)
+    Suite.Theme:Field(search)
     self.placeholder = Label(search, 11, muted, 8, -8, 561); self.placeholder:SetText("Search characters or professions")
     search:SetScript("OnTextChanged", function(box)
         local text = Call(box.GetText, box)
@@ -549,7 +549,7 @@ function Dashboard:Render()
     local tabHeight = preview and 0 or 40
     for key, tab in pairs(self.viewTabs) do
         tab:SetShown(not preview)
-        tab:SetBackdropColor(unpack((key == "inventory") == inventory and { 0.1, 0.2, 0.21 } or { 0.07, 0.095, 0.11 }))
+        Suite.Theme:StyleAction(tab, nil, (key == "inventory") == inventory)
     end
     self.rosterPanel:SetPoint("TOPLEFT", 0, -tabHeight)
     self.rosterPanel:SetShown(not inventory)
@@ -591,7 +591,7 @@ function Dashboard:Render()
             button.context:SetText(ClassName(row.class) .. "  ·  " .. row.ruleset)
             local r, g, b = self:ClassColor(row.class)
             button.name:SetTextColor(r, g, b); button.accent:SetColorTexture(r, g, b)
-            if row.guid == self.selected then button:SetBackdropColor(0.1, 0.2, 0.21)
+            if row.guid == self.selected then button:SetBackdropColor(unpack(Suite.Theme.active))
             else button:SetBackdropColor(0.07, 0.095, 0.11) end
         end
         button:SetShown(row ~= nil)

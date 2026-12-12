@@ -319,8 +319,8 @@ equal(#Find("group", "intellect").names, 2, "invisible and disconnected units ar
 equal(Find("incoming", "mark"), nil, "invisible providers do not establish available buffs")
 units.party2.visible, units.party3.connected = true, true
 auras.player = { { name = "Arkane Intelligenz", spellId = 1460 }, { name = "Frost Armor", spellId = 168 } }
-auras.party1 = { { name = "Arkane Intelligenz", spellId = 1459 } }; buffs:Refresh()
-equal(Find("self", "intellect"), nil, "localized aura names match lower ranks")
+auras.party1 = { { name = "Arkane Intelligenz", spellId = 1461 } }; buffs:Refresh()
+equal(Find("self", "intellect"), nil, "the player's lower rank still supplies self coverage")
 equal(Find("self", "armor"), nil, "an alternative armor satisfies the whole family")
 equal(#Find("group", "intellect").names, 1, "already buffed and non-mana members leave the outgoing queue")
 outgoing, outgoingButton = Find("group", "intellect")
@@ -333,6 +333,57 @@ auras.party2 = { { name = "Arkane Intelligenz", spellId = 1461 } }
 outgoingButton:PreClick("LeftButton")
 equal(outgoingButton.attributes.type1, nil, "a newly present buff cancels a stale cast on release")
 Flush()
+do
+    auras.party1 = { { name = "Alternate aura label", spellId = 10156 } }
+    buffs:Refresh()
+    equal(Find("group", "intellect"), nil, "a higher active rank counts by ID when the aura name differs")
+    auras.party1 = { { name = "Arkane Intelligenz", spellId = 999901 } }
+    buffs:Refresh()
+    equal(Find("group", "intellect"), nil, "a matching aura with unknown strength counts as coverage")
+
+    auras.party1 = { { name = "Alternate aura label", spellId = 1460 } }
+    auras.party2 = {}
+    buffs:Refresh()
+    local entry, button = Find("group", "intellect")
+    equal(entry.reasons.upgrade[1], units.party1.name, "a proven lower rank offers a rank upgrade")
+    equal(entry.reasons.missing[1], units.party2.name, "only the unbuffed teammate is listed as missing")
+    equal(button.attributes.unit, "party2", "the unbuffed teammate is served before a rank upgrade")
+    local tooltip, lines = GameTooltip, {}
+    GameTooltip = { SetOwner = function() end, AddLine = function(_, line) lines[#lines + 1] = line end, Show = function() end }
+    buffs:Tooltip(button)
+    equal(lines[4]:find(units.party2.name, 1, true) ~= nil, true, "tooltip names the actual click recipient")
+    entry.reasons.expiring[1], entry.names[1] = units.party1.name, units.party1.name
+    entry.reasons.upgrade, entry.unit = {}, "party1"
+    local originalLines = lines
+    lines = {}
+    buffs:Tooltip(button)
+    equal(lines[3], "Expiring: " .. units.party1.name, "expiry reasons follow missing players")
+    equal(lines[4]:find(units.party1.name, 1, true) ~= nil, true, "an expiring recipient can precede the missing player in cast order")
+    lines = originalLines
+    GameTooltip = tooltip
+    equal(lines[2], "Missing: " .. units.party2.name, "the tooltip labels the missing teammate accurately")
+    equal(lines[3], "Higher rank available: " .. units.party1.name, "the tooltip distinguishes an upgrade from absence")
+
+    auras.party2 = { { name = "Arcane Brilliance", spellId = 23028 } }
+    buffs:Refresh()
+    entry, button = Find("group", "intellect")
+    equal(entry.unit, "party1", "the confirmed upgrade remains actionable on its own")
+    button:PreClick("LeftButton")
+    equal(button.attributes.type1, "spell", "the click recheck permits the confirmed rank upgrade")
+    auras.party1[2] = { name = "Arcane Brilliance", spellId = 23028 }
+    button:PreClick("LeftButton")
+    equal(button.attributes.type1, nil, "an equivalent group buff cancels the stale upgrade")
+
+    auras.party1[2] = nil
+    local level = units.party1.level
+    units.party1.level = 20
+    buffs:Refresh()
+    equal(Find("group", "intellect"), nil, "skip the upgrade when recipient level eligibility is uncertain")
+    units.party1.level = level
+    auras.player[#auras.player + 1] = { name = "Alternate aura label", spellId = 21564 }
+    buffs:Refresh()
+    equal(Find("incoming", "fortitude"), nil, "a known Prayer rank satisfies the incoming Fortitude reminder by ID")
+end
 auras.player, auras.party1, auras.party2 = {}, {}, {}
 local beforeBook = bookReads
 buffs:Refresh(); buffs:Refresh()

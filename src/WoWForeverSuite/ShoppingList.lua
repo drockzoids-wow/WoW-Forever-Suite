@@ -173,7 +173,7 @@ function Shopping:Changed()
 end
 local function Label(parent, x, y, width, size)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size or 12, "OUTLINE"); label:SetTextColor(0.88, 0.91, 0.93)
+    Suite.Theme:PanelLabel(label, size)
     label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetJustifyH("LEFT"); return label
 end
 local function Button(parent, text, x, y, width, callback)
@@ -277,8 +277,7 @@ function Shopping:Open(owner)
         local frame = CreateFrame("Frame", "WoWForeverSuiteShopping", UIParent, "BackdropTemplate"); self.frame = frame
         frame:SetSize(660, 530); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:EnableMouse(true)
         frame:SetPoint("CENTER", UIParent, "CENTER")
-        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        frame:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(frame, 0.85)
+        Suite.Theme:Panel(frame)
         if UISpecialFrames then table.insert(UISpecialFrames, "WoWForeverSuiteShopping") end
         local header = CreateFrame("Frame", nil, frame)
         frame.header = header
@@ -289,6 +288,7 @@ function Shopping:Open(owner)
         close:SetSize(24, 24); close:SetPoint("TOPRIGHT", -8, -8)
         frame.context = Label(frame, 14, -43, 630, 11); frame.context:SetHeight(42)
         frame.save = Button(frame, "Save & track", 14, -91, 124, function() self:SavePlan() end)
+        Suite.Theme:StyleAction(frame.save, "primary")
         frame.manage = Button(frame, "Manage plans", 146, -91, 132, function() self:Manage(frame.manage) end)
         frame.checklist = Button(frame, "Supply Checklist", 286, -91, 154, function() Suite.ToggleWindow(Suite.SupplyChecklist, frame) end)
         Label(frame, 54, -126, 220, 10):SetText("ITEM")

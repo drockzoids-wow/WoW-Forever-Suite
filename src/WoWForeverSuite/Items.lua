@@ -200,7 +200,7 @@ function Items:Update(button, record)
         record.level:SetDrawLayer("OVERLAY", 7)
         record.level:SetPoint("TOPRIGHT", button, "TOPRIGHT", -2, -2)
         record.level:SetJustifyH("RIGHT")
-        record.level:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+        Suite.Theme:HUDText(record.level, 11)
     end
     record.level:SetText("")
     local item, location = self:Resolve(button, record)

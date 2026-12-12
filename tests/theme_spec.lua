@@ -6,6 +6,30 @@ local saved = { mode = Suite.db.borderColorMode, color = Suite.db.customBorderCo
 local secret = { secret = true }
 SetCombat(false)
 
+-- Windows share borders, while HUD text keeps an outline over world art.
+local panel = CreateFrame("Frame", nil, nil, "BackdropTemplate")
+theme:Panel(panel, 0.97)
+equal(panel.backdropAlpha, 0.97, "shared panels preserve requested opacity")
+local edges = panel.suiteFlatBorder
+theme:Panel(panel)
+equal(panel.suiteFlatBorder, edges, "restyling a panel reuses its four edges")
+equal(#edges, 4, "floating panels use the same four flat edges as settings")
+local hud = panel:CreateFontString(nil, "OVERLAY")
+theme:HUDText(hud, 14)
+equal(hud.fontPath:match("Lato%-Bold.ttf$") ~= nil, true, "HUD uses the shared bold face")
+equal(hud.fontFlags, "OUTLINE", "HUD text is outlined against world art")
+theme:PanelLabel(hud, 11)
+equal(hud.fontFlags, "", "panel labels use plain text")
+equal(hud:GetHeight() >= 15, true, "panel labels reserve room before text is assigned")
+
+hud:SetWidth(80); hud:SetWordWrap(true)
+hud:SetText("First line")
+local firstHeight = theme:FitWrappedLabel(hud)
+hud:SetText("First line plus a second line")
+equal(theme:FitWrappedLabel(hud) > firstHeight, true, "wrapped label can grow when reused")
+hud:SetText("Short")
+equal(theme:FitWrappedLabel(hud), firstHeight, "shorter label releases the previous row height")
+
 -- Shared wheel routing keeps clicks and nested controls' own wheel semantics.
 local wheelRoot = CreateFrame("Frame")
 local wheelRow = CreateFrame("Button", nil, wheelRoot)

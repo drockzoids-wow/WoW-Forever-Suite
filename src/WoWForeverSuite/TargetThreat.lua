@@ -134,7 +134,7 @@ function Threat:CreateSquare()
     Suite.Theme:Vertex(square.link, 0.95)
     square.text = square:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     square.text:SetPoint("CENTER", square, "CENTER", 0, 0)
-    square.text:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+    Suite.Theme:HUDText(square.text, 11)
     square.text:SetTextColor(1, 1, 1, 1)
     square.text:SetText("--")
     self.square = square

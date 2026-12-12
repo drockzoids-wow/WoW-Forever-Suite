@@ -24,7 +24,7 @@ local function Enabled()
 end
 local function Label(parent, text, size)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size or 10, "OUTLINE")
+    Suite.Theme:HUDText(label, size or 10)
     label:SetTextColor(0.95, 0.95, 0.95, 1); label:SetText(text)
     return label
 end
@@ -51,30 +51,11 @@ local function SameIDs(ids, previous)
     return true
 end
 
-function Combat:IndexRanks()
-    if self.rankNames then return end
-    self.rankNames, self.rankIDs = {}, {}
-    for _, rows in pairs(Suite.TrainingCatalogData or {}) do
-        for _, row in ipairs(rows) do
-            if ID(row.id) and Read(row.name, "string") then
-                self.rankNames[row.id] = row.name
-                local ids = self.rankIDs[row.name] or {}; self.rankIDs[row.name] = ids; ids[row.id] = true
-            end
-        end
-    end
-end
-
 function Combat:IDs(family)
-    self:IndexRanks()
     local ids = {}
-    local function Add(id)
-        if not ID(id) then return end
-        ids[id] = true
-        for rank in pairs(self.rankIDs[self.rankNames[id]] or {}) do ids[rank] = true end
-    end
-    for id in pairs(family.ids) do Add(id) end
-    for _, spell in ipairs(family.choices or {}) do Add(spell.id) end
-    if family.spell then Add(family.spell.id) end
+    local buffs = Suite.MissingBuffs
+    for id in pairs(family.ids) do ids[id] = true end
+    for _, spell in ipairs(family.choices) do buffs:AddRankIDs(ids, spell.id) end
     -- Learned outside-combat identity metadata, never cached presence or expiry.
     for name in pairs(family.names) do
         for id in pairs(self.auraIDs[name] or {}) do ids[id] = true end
@@ -381,7 +362,7 @@ local function PlaceArt(art, member, record, row)
     art.name:SetWordWrap(false)
     art.name:SetJustifyH("LEFT")
     art.name:SetText(member.name)
-    art.name:SetWidth(record.tipColumnWidth)
+    art.name:SetSize(record.tipColumnWidth, 15)
     art.name:ClearAllPoints()
     art.name:SetPoint("TOPLEFT", record.tooltip, "TOPLEFT", TIP_PADDING + column * (record.tipColumnWidth + TIP_GAP),
         -TIP_HEADING - line * TIP_LINE)
@@ -431,7 +412,7 @@ function Combat:Build(descriptor, size, index, signature)
     record.tipWidth = math.min(TIP_MAX_WIDTH, math.max(76, inset + columns * columnWidth,
         2 * TIP_PADDING + (Number(titleWidth) and math.ceil(titleWidth) or 120)))
     record.tipHeight = TIP_HEADING + math.ceil(#descriptor.members / columns) * TIP_LINE + 4
-    record.title:SetWidth(record.tipWidth - 2 * TIP_PADDING)
+    record.title:SetSize(record.tipWidth - 2 * TIP_PADDING, 16)
 
     local ok, failure = pcall(function()
         for index, member in ipairs(descriptor.members) do

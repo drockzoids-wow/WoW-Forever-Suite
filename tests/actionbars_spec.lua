@@ -310,6 +310,93 @@ do
     Suite.db.hideMacroNames = oldHide; module:Apply()
     GetActionInfo = oldInfo
 end
+do
+    local bars = Suite.BuffActionBars
+    -- The shared secure-frame mock marks ancestors protected. Keep that
+    -- simulated frame tree local to this test.
+    local originalParent = UIParent
+    UIParent = Frame()
+    local oldRegister, oldUnregister = RegisterAttributeDriver, UnregisterAttributeDriver
+    local oldClass, oldLevel, oldBook, oldBank = UnitClass, UnitLevel, C_SpellBook, Enum.SpellBookSpellBank
+    local oldParse, oldMod, oldInfo = SecureCmdOptionParse, IsModifierKeyDown, GetActionInfo
+    local oldCreateMacro, oldEditMacro = CreateMacro, EditMacro
+    local oldCursor, cursor = GetCursorInfo, nil
+    GetCursorInfo = function() return cursor end
+    CreateMacro = function() error("native buff slots must not consume macro slots") end
+    EditMacro = CreateMacro
+    UnitClass = function() return "Mage", "MAGE" end
+    Enum.SpellBookSpellBank = { Player=0 }
+    C_SpellBook = { IsSpellKnown=function(id) return id == 1459 or id == 1460 or id == 1461 end }
+    local recipient = "mouseover"
+    SecureCmdOptionParse = function() return recipient end
+    UnitLevel = function(unit) return unit == "mouseover" and 17 or 18 end
+    IsModifierKeyDown = function() return false end
+    local function Native(slot)
+        local button = Frame()
+        button.action = slot
+        button.CalculateAction = function(self) return self.action end
+        button:SetAttribute("type", "action")
+        button.GetAttribute = function(self, key) return self.attributes[key] end
+        return button
+    end
+    ActionButton1, ActionButton2, MultiBar7Button12 = Native(1), Native(2), Native(3)
+    MultiBar7Button12:SetAttribute("type1", "custom")
+    C_ActionBar = { IsMacroActionWithShowTooltip=function(slot) return slot == 2 end }
+    GetActionInfo = function(slot) return "spell", slot == 4 and 116 or 1461 end
+    RegisterAttributeDriver = function(source, key, condition)
+        assert(not inCombat)
+        source.driver = condition
+        source:SetAttribute(key, "click")
+    end
+    UnregisterAttributeDriver = function(source) assert(not inCombat); source.driver = nil end
+    equal(Suite.db.autoRankBuffs, false, "native buff ranking starts disabled")
+    equal(Suite.InitializeDB({autoRankBuffs=true}).autoRankBuffs, true, "native buff ranking preference survives reload")
+    Suite.Set = function(key, value) Suite.db[key] = value; bars:Apply() end
+    Suite.GUI:Select("actionbars"); Suite.GUI.rows[4].OnClick()
+    equal(Suite.db.autoRankBuffs, true, "Action Bars enables spell routing")
+    local source = ActionButton1
+    local button = source:GetAttribute("clickbutton1")
+    equal(source:GetAttribute("type"), "action", "base action remains native")
+    equal(source.driver, "[combat][mod][vehicleui][overridebar][possessbar] action; click", "combat and modifier keys use native action")
+    equal(ActionButton2.driver, nil, "macro reporting a spell stays untouched")
+    equal(MultiBar7Button12:GetAttribute("type1"), "custom", "third-party click behavior stays intact")
+    button:PreClick("LeftButton")
+    equal(button.attributes.unit, "mouseover", "native press uses mouseover first")
+    equal(button.attributes.spell1, 1460, "native rank three button downranks to rank two")
+    button:PostClick()
+    recipient = "target"
+    button:PreClick("LeftButton")
+    equal(button.attributes.spell1, 1461, "target rank refreshed on the next press")
+    cursor = "spell"
+    button:PreClick("LeftButton")
+    equal(button.attributes.type1, "action", "dragging a spell onto the slot keeps native placement")
+    cursor = nil
+    recipient = nil
+    button:PreClick("LeftButton")
+    equal(button.attributes.type1, "action", "ordinary targeting without a friendly recipient")
+    equal(button.attributes.unit, nil, "native fallback clears stale target")
+    source.action, recipient = 4, "mouseover"
+    button:PreClick("LeftButton")
+    equal(button.attributes.action1, 4, "page change uses live action before queued scan")
+    equal(button.attributes.type1, "action", "unrelated spell never casts a stale buff")
+    bars.events:OnEvent("ACTIONBAR_PAGE_CHANGED"); Flush()
+    equal(source.driver, nil, "paging away removes the driver")
+    equal(source:GetAttribute("type1"), nil, "paging away restores the original left click")
+    source.action = 1
+    bars.events:OnEvent("ACTIONBAR_SLOT_CHANGED"); Flush()
+    equal(source:GetAttribute("clickbutton1"), button, "returning to buff reuses secure button")
+    Combat(true); Suite.db.autoRankBuffs = false; bars:Apply()
+    equal(source:GetAttribute("clickbutton1"), button, "disable waits for combat to end")
+    LeaveCombat()
+    equal(source:GetAttribute("clickbutton1"), nil, "disable clears Suite delegation")
+    equal(source:GetAttribute("type1"), nil, "disable restores native click behavior")
+    UnitClass, UnitLevel, C_SpellBook, Enum.SpellBookSpellBank = oldClass, oldLevel, oldBook, oldBank
+    SecureCmdOptionParse, IsModifierKeyDown, GetActionInfo = oldParse, oldMod, oldInfo
+    RegisterAttributeDriver, UnregisterAttributeDriver = oldRegister, oldUnregister
+    CreateMacro, EditMacro = oldCreateMacro, oldEditMacro
+    GetCursorInfo = oldCursor
+    UIParent = originalParent
+end
 CreateFrame, C_Timer, hooksecurefunc = oldCreate, oldTimers, oldHook
 C_ActionBar, ActionButton_UpdateRangeIndicator, GetPetActionInfo, Suite.Set = oldActionAPI, oldRange, oldPetInfo, oldSet
 Suite.pending, Suite.db.fullButtonRange = oldPending, oldPreference

@@ -727,8 +727,11 @@ weapon[17] = 202
 gui.macroRows[2].OnClick()
 equal(gui.macroSelected, water, "recipe click changes the preview")
 local menuChoices = {}
-Suite.Menus = { CreateContextMenu = function(_, build)
+local menuOwner
+Suite.Menus = { CreateContextMenu = function(owner, build)
+    menuOwner = owner
     build(nil, { CreateButton = function(_, label, callback) menuChoices[#menuChoices + 1] = { label, callback } end,
+        CreateRadio = function(_, label, selected, callback) menuChoices[#menuChoices + 1] = { label, callback, selected() } end,
         CreateTitle = function() end })
 end }
 gui.macroRows[4].OnClick(); gui:ChooseMacroItem()
@@ -996,6 +999,11 @@ Suite.db.macroUpdates = false
 alt = macros:Initialize(nil)
 equal(#macros:Entries(), 12, "hunter sees seven class recipes alongside shared recipes")
 local redirect, pet = alt.entries[6], alt.entries[7]
+local previousPetFrame, previousHappiness = PetFrame, PetFrameHappiness
+PetFrame, PetFrameHappiness = Frame("PetFrame"), Frame("PetFrameHappiness")
+PetFrame:Show()
+macros:SyncGeneral()
+equal(macros.petFoodButton, nil, "a hunter without FS Pet Care has no quick food button")
 equal(redirect.recipe, "hunterMisdirection", "hunter recipes precede arbitrary item choices")
 equal(macros:Generate(redirect, { incomplete = true }), "#showtooltip Misdirection\n/cast [@focus,help][@target,help][@pet,exists] Misdirection", "misdirection exactly preserves requested friendly target precedence without bag dependencies")
 equal(macros:Save(redirect), true, "hunter can explicitly create misdirection")
@@ -1034,6 +1042,60 @@ equal(petBody, "#showtooltip\n/cast [@pet,dead][nopet,mod:shift] Revive Pet\n/ca
 equal(#petBody <= 255, true, "English pet care fits the native body limit")
 equal(macros:Save(pet), true, "selected pet food allows explicit creation")
 local petIndex = macros:Find(pet.name)
+local quickFood = macros.petFoodButton
+equal(quickFood:GetParent(), PetFrame, "quick picker follows native pet-frame visibility")
+equal(quickFood.point[2], PetFrameHappiness, "quick picker sits beyond the native happiness indicator")
+quickFood.IsVisible = function() return PetFrame:IsShown() end
+do
+    local previousPrint, message = Suite.Print
+    Suite.Print = function(text) message = text end
+    local function OpenQuick()
+        menuChoices = {}
+        quickFood:OnClick()
+        equal(menuOwner, quickFood, "pet frame button opens the shared picker")
+        equal(#menuChoices, 2, "quick picker lists only eligible carried foods")
+        for _, choice in ipairs(menuChoices) do
+            if choice[1]:find("Vendor Bread", 1, true) then return choice end
+        end
+    end
+    local builderSelection = gui.macroSelected
+    gui.macroSelected = redirect
+    local bread = OpenQuick()
+    equal(bread[3], false, "quick picker indicates whether a food is currently selected")
+    SetCombat(true); bread[2](); SetCombat(false)
+    equal(pet.item, 113, "combat starting with the picker open preserves the food")
+    PetFrame:Hide(); bread[2](); PetFrame:Show()
+    equal(pet.item, 113, "a hidden pet frame invalidates its pending selection")
+    local currentBags = bags
+    bags = { 113 }; bread[2](); bags = currentBags
+    equal(message, "That food is no longer in your bags.", "quick picker explains stale bag stock")
+    equal(pet.item, 113, "stale bag stock preserves the saved choice")
+    MacroFrame:Show(); bread[2](); MacroFrame:Hide()
+    equal(message, "Close Blizzard's Macros window before updating.", "quick picker reports a blocked macro edit")
+    equal(pet.item, 113, "a blocked edit preserves the saved choice")
+    bread = OpenQuick()
+    bread[2]()
+    equal(pet.item, 100, "quick picker selects food independently of Macro Builder selection")
+    equal(native[petIndex].body:find("/use Vendor Bread", 1, true) ~= nil, true, "quick picker updates the same native macro index")
+    equal(OpenQuick()[3], true, "quick picker marks the newly selected food")
+    for _, choice in ipairs(menuChoices) do if choice[1]:find("Raw Pet Food", 1, true) then choice[2]() end end
+    equal(native[petIndex].body, petBody, "quick picker can switch the existing macro back")
+    local original = native[petIndex]
+    native[petIndex] = nil
+    macros:SyncGeneral()
+    equal(quickFood:IsShown(), false, "deleting Pet Care hides the picker")
+    equal(quickFood.entry, nil, "stale pet food menus lose their selection target")
+    native[petIndex] = { name = pet.name, body = "/say manual" }
+    macros:SyncGeneral()
+    equal(quickFood:IsShown(), false, "an externally edited macro cannot use the picker")
+    native[petIndex] = original
+    macros:SyncGeneral()
+    equal(quickFood:IsShown(), true, "restoring confirmed Pet Care reuses the picker")
+    gui.macroSelected = builderSelection
+    Suite.Print = previousPrint
+end
+macros.petFoodButton = nil
+PetFrame, PetFrameHappiness = previousPetFrame, previousHappiness
 
 -- Feed Pet consumes an item target, not a unit target. Model the generated
 -- command contract separately from ordinary item-ID use macros.
@@ -1191,7 +1253,7 @@ equal(macros:Save(redirect), false, "missing spell metadata does not replace a s
 equal(native[redirectIndex].body, savedRedirect, "missing spell lookup preserves old misdirection text")
 spells[34477] = "Misdirection"
 playerClass = "MAGE"; macros:Refresh(); gui:RefreshMacros()
-equal(#macros:Entries(), 12, "Mage shows its own seven recipes while hiding retained Hunter recipes")
+equal(#macros:Entries(), 13, "Mage shows its eight recipes while hiding retained Hunter recipes")
 equal(gui.macroListScroll.suiteScrollBar:IsShown(), true, "Mage class recipes extend its list beyond the viewport")
 equal(gui.macroListScroll.suiteOffset <= gui.macroListScroll.suiteMaximum, true, "class changes clamp the position to the new visible list")
 equal(gui.macroListHeadings[2].label.text, "− Mage Macros", "class-filtered heading follows the current class")

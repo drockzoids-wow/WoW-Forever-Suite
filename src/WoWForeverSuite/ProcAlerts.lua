@@ -100,9 +100,10 @@ function Alerts:ConfigureSize()
     end
     for _, cell in ipairs(self.cells) do
         cell:SetSize(size, size)
-        cell.name:SetWidth(self.stride - 6)
-        cell.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(10, math.min(18, math.floor(12 * size / 42 + 0.5))), "OUTLINE")
-        cell.countdown:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(12, math.floor(size * 0.46)), "OUTLINE")
+        local nameSize = math.max(10, math.min(18, math.floor(12 * size / 42 + 0.5)))
+        cell.name:SetSize(self.stride - 6, 2 * (nameSize + 4)); cell.name:SetJustifyV("TOP")
+        Suite.Theme:HUDText(cell.name, nameSize)
+        Suite.Theme:HUDText(cell.countdown, math.max(12, math.floor(size * 0.46)))
         if cell.glow then cell.glow:SetSize(size * 1.4, size * 1.4) end
     end
 end
@@ -563,14 +564,13 @@ function Alerts:PrepareVictoryAura()
             sortMethod = AuraContainerSortMethod.ExpirationOnly, sortDirection = AuraContainerSortDirection.Reverse,
             initializeFrame = function(button)
                 button:EnableMouse(false); button:SetSize(42, 42)
-                local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
                 local caption = button:CreateFontString(nil, "OVERLAY")
                 caption:SetPoint("TOP", button, "BOTTOM", 0, -4)
-                caption:SetFont(font, 12, "OUTLINE"); caption:SetTextColor(0.6, 1, 0.85)
+                Suite.Theme:HUDText(caption, 12); caption:SetTextColor(0.6, 1, 0.85)
                 caption:SetText(info.name)
                 local remaining = button:CreateFontString(nil, "OVERLAY")
                 remaining:SetPoint("CENTER", button, "CENTER")
-                remaining:SetFont(font, 19, "OUTLINE"); remaining:SetTextColor(1, 0.94, 0.72)
+                Suite.Theme:HUDText(remaining, 19); remaining:SetTextColor(1, 0.94, 0.72)
                 button:SetDurationText(remaining, {})
             end,
         })
@@ -710,8 +710,8 @@ function Alerts:Build()
         cell.icon:SetPoint("TOPLEFT", cell, "TOPLEFT", 2, -2); cell.icon:SetPoint("BOTTOMRIGHT", cell, "BOTTOMRIGHT", -2, 2)
         cell.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         cell.name = cell:CreateFontString(nil, "OVERLAY")
-        cell.name:SetPoint("TOP", cell, "BOTTOM", 0, -4); cell.name:SetWidth(104)
-        cell.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+        cell.name:SetPoint("TOP", cell, "BOTTOM", 0, -4); cell.name:SetSize(104, 32); cell.name:SetJustifyV("TOP")
+        Suite.Theme:HUDText(cell.name, 12)
         cell.name:SetTextColor(0.6, 1, 0.85)
         self:BuildGlow(cell)
         Timers:Create(cell, 16)

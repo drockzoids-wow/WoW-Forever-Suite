@@ -266,8 +266,8 @@ end
 
 local function Label(parent, text, x, y, width, size)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size or 11, ""); label:SetPoint("TOPLEFT", x, y); label:SetWidth(width)
-    label:SetJustifyH("LEFT"); label:SetTextColor(0.88, 0.91, 0.93); label:SetText(text); return label
+    Suite.Theme:PanelLabel(label, size or 11); label:SetPoint("TOPLEFT", x, y); label:SetWidth(width)
+    label:SetJustifyH("LEFT"); label:SetText(text); return label
 end
 function Support:Display(body, captured)
     if InCombatLockdown() or not self.frame or not self.frame:IsShown() then return end
@@ -291,8 +291,7 @@ function Support:Open(owner)
         local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate"); self.frame = frame
         frame:Hide(); frame:SetSize(740, 540); frame:SetPoint("CENTER"); frame:SetFrameStrata("DIALOG")
         frame:SetClampedToScreen(true); frame:EnableMouse(true)
-        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        frame:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(frame, 1)
+        Suite.Theme:Panel(frame)
         local header = CreateFrame("Frame", nil, frame); header:SetPoint("TOPLEFT"); header:SetSize(690, 42)
         Label(header, "Support report", 14, -12, 650, 18)
         Suite.BindWindowDrag(frame, header)
@@ -303,7 +302,7 @@ function Support:Open(owner)
         scroll:SetPoint("TOPLEFT", 16, -96); scroll:SetPoint("BOTTOMRIGHT", -34, 52)
         if scroll.CharCount then scroll.CharCount:Hide() end
         local edit = self.edit
-        edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetMaxLetters(0); edit:SetWidth(680); edit:SetFont("Fonts\\ARIALN.TTF", 12, "")
+        edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetMaxLetters(0); edit:SetWidth(680); Suite.Theme:Font(edit, 12)
         edit:HookScript("OnTextChanged", function(box, user) if user then box:SetText(self.body or "") end end)
         edit:SetScript("OnEscapePressed", function() frame:Hide() end)
         local function Button(text, x, width, callback)

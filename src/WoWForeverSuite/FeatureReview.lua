@@ -299,8 +299,7 @@ function Review:Tooltip(button)
     if Owns() then tip:Show() end
 end
 local function Label(parent, text, x, y, width, size)
-    local label = parent:CreateFontString(nil, "OVERLAY"); label:SetFont("Fonts\\FRIZQT__.TTF", size or 12, "OUTLINE")
-    label:SetTextColor(0.88, 0.91, 0.93); label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetText(text); return label
+    local label = parent:CreateFontString(nil, "OVERLAY"); Suite.Theme:PanelLabel(label, size); label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetText(text); return label
 end
 function Review:Refresh()
     if not self.frame or not self.frame:IsShown() then return end
@@ -309,8 +308,7 @@ function Review:Refresh()
     local frame, combat = self.frame, InCombatLockdown()
     for key, button in pairs(frame.tabs) do
         button:SetEnabled(not combat)
-        if key == self.view then button.label:SetTextColor(0.41, 0.84, 0.75, combat and 0.4 or 1)
-        else button.label:SetTextColor(0.88, 0.91, 0.93, combat and 0.4 or 1) end
+        Suite.Theme:StyleAction(button, nil, key == self.view)
     end
     if self.preview and (Suite.Setup.draft ~= self.preview or Suite.GUI.page ~= "setup") then self.preview = nil end
     local all, counts, complete
@@ -362,8 +360,7 @@ function Review:Open(view, owner, draft)
         local frame = CreateFrame("Frame", "WoWForeverSuiteFeatureReview", UIParent, "BackdropTemplate"); self.frame = frame
         frame:SetSize(760, 650); frame:SetClampedToScreen(true); frame:SetFrameStrata("DIALOG"); frame:EnableMouse(true)
         frame:SetPoint("CENTER", UIParent, "CENTER")
-        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        frame:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(frame, 0.85)
+        Suite.Theme:Panel(frame)
         if UISpecialFrames then table.insert(UISpecialFrames, "WoWForeverSuiteFeatureReview") end
         local header = CreateFrame("Frame", nil, frame); frame.header = header
         header:SetPoint("TOPLEFT"); header:SetSize(710, 34)
@@ -382,9 +379,10 @@ function Review:Open(view, owner, draft)
             frame.tabs[viewKey] = Button(option[2], 14 + (index - 1) * 180, -94, 170, function() self.view = viewKey; self.page = 1; self:Refresh() end)
         end
         Label(frame, "Filter by feature, category or addon", 20, -126, 566, 10)
-        frame.search = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+        frame.search = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
+        Suite.Theme:Field(frame.search); frame.search:SetTextInsets(8, 8, 0, 0)
         frame.search:SetPoint("TOPLEFT", 20, -140); frame.search:SetSize(566, 25); frame.search:SetAutoFocus(false)
-        frame.search:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); frame.search:SetMaxLetters(100)
+        Suite.Theme:Font(frame.search, 12); frame.search:SetMaxLetters(100)
         frame.search:SetScript("OnTextChanged", function() self.page = 1; self:Queue() end)
         frame.search:SetScript("OnEscapePressed", function() frame.search:ClearFocus(); frame:Hide() end)
         Button("Refresh", 614, -140, 130, function() self:Refresh() end)
@@ -394,7 +392,7 @@ function Review:Open(view, owner, draft)
                 local row = self.rows[index + (self.page - 1) * 6]; if row then self:Choose(row, frame.rows[index]) end
             end)
             button:SetHeight(56); button.label:ClearAllPoints(); button.label:SetPoint("TOPLEFT", 7, -3); button.label:SetJustifyH("LEFT")
-            button.detail = Label(button, "", 7, -21, 714, 10); button.detail:SetHeight(15)
+            button.detail = Label(button, "", 7, -21, 714, 10); button.detail:SetHeight(15); button.detail:SetTextColor(unpack(Suite.Theme.heading))
             button.help = Label(button, "", 7, -37, 714, 10); button.help:SetHeight(15)
             button:SetScript("OnEnter", function() self:Tooltip(button) end)
             button:SetScript("OnLeave", function() if self.tooltipOwner == button then self:HideTooltip() end end)

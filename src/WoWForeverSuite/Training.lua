@@ -25,13 +25,9 @@ local function Money(v)
 end
 local function Label(parent, size, x, y, width)
     local font = parent:CreateFontString(nil, "OVERLAY")
-    font:SetFont("Fonts\\FRIZQT__.TTF", size, "OUTLINE"); font:SetTextColor(0.88, 0.91, 0.93)
-    font:SetPoint("TOPLEFT", x, y); font:SetWidth(width); font:SetJustifyH("LEFT")
+    Suite.Theme:Font(font, size, size >= 13); font:SetTextColor(0.88, 0.91, 0.93)
+    font:SetPoint("TOPLEFT", x, y); font:SetSize(width, size + 4); font:SetJustifyH("LEFT"); font:SetJustifyV("TOP")
     return font
-end
-local function Surface(frame)
-    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    frame:SetBackdropColor(0.035, 0.05, 0.065, 0.96); Suite.Theme:Backdrop(frame, 0.75)
 end
 local function Button(parent, text, x, y, width, callback)
     local button = Suite.Theme:ActionButton(parent, text, width, 26, callback)
@@ -463,8 +459,7 @@ function Training:LayoutHeader(compact)
     frame.group:SetWidth(compact and 472 or 330)
     Anchor(frame.status, 14, compact and -103 or -101)
     frame.status:SetHeight(compact and 18 or 34)
-    if compact then frame.status:SetTextColor(0.55, 0.65, 0.7)
-    else frame.status:SetTextColor(0.88, 0.91, 0.93) end
+    frame.status:SetTextColor(unpack(Suite.Theme.secondary))
     for index, row in ipairs(frame.rows) do Anchor(row, 14, -166 + shift - (index - 1) * 38) end
     -- The outer window and footer stay fixed across Class and Weapons views.
     Anchor(frame.empty, 14, -181 + shift)
@@ -509,9 +504,11 @@ function Training:Refresh()
     end
     if not InCombatLockdown() then
         for view, tab in pairs({ class = frame.classTab, weapons = frame.weaponsTab }) do
-            Suite.Theme:Backdrop(tab, view == self.view and 1 or 0.35)
+            Suite.Theme:StyleAction(tab, nil, view == self.view)
         end
     end
+    Suite.Theme:StyleAction(frame.prices, "filter", self.recordedCosts)
+    Suite.Theme:StyleAction(frame.wishlist, "primary", self.wishlistOnly)
     if self.groupTitle ~= group.title then self.offset = 0; self.groupTitle = group.title end
     self.offset = math.max(0, math.min(self.offset, math.max(0, allLevels and math.floor(math.max(0, #group.rows - 1) / 6) * 6 or #group.rows - 6)))
     local stamp = snapshot and snapshot.at and Call(date, "%m/%d %H:%M", snapshot.at)
@@ -541,7 +538,9 @@ function Training:Refresh()
         local row = group.rows[index + self.offset]
         widget.pin:SetShown(not weapons and row ~= nil and row.spellID ~= nil)
         widget.pin:SetEnabled(not InCombatLockdown())
-        widget.pin.label:SetText(row and row.spellID and self.db.wishlist and self.db.wishlist[row.spellID] and "Unpin" or "Pin")
+        local pinned = row and row.spellID and self.db.wishlist and self.db.wishlist[row.spellID]
+        Suite.Theme:StyleAction(widget.pin, "primary", pinned)
+        widget.pin.label:SetText(pinned and "Unpin" or "Pin")
         widget:SetShown(row ~= nil)
         if not InCombatLockdown() then
             local icon
@@ -554,10 +553,10 @@ function Training:Refresh()
         if row then
             widget.name:SetText(row.name .. (row.rank and " · " .. row.rank or ""))
             if weapons then
-                widget.name:SetTextColor(0.88, 0.91, 0.93); widget.state:SetTextColor(0.55, 0.65, 0.7)
+                widget.name:SetTextColor(0.88, 0.91, 0.93); widget.state:SetTextColor(unpack(Suite.Theme.secondary))
                 widget.state:SetText(row.state == "used" and "Already trained" or row.state == "reference" and "Level " .. row.level .. " · Base price" or row.state == "available" and "Available" or "Requirements apply")
             else
-                widget.name:SetTextColor(0.9, 0.8, 0.55)
+                widget.name:SetTextColor(0.96, 0.98, 1)
                 local level = row.level and row.level > 0 and "|cff68d5bfLevel " .. row.level .. "|r"
                 local state = row.projected and "Level met · confirm at trainer" or row.state == "available" and "Available" or "Requirements apply"
                 if row.projected and level then state = level .. " met · confirm at trainer"
@@ -575,7 +574,7 @@ function Training:Refresh()
             end
             if row.searchPage then widget.state:SetText(widget.state:GetText() .. " · Page " .. row.searchPage) end
             widget.cost:SetText(Money(row.cost))
-            widget.cost:SetTextColor(row.state == "available" and 0.88 or 0.65, 0.91, 0.75)
+            widget.cost:SetTextColor(1, 0.83, 0.48)
         end
     end
     local money = Call(GetMoney)
@@ -705,13 +704,14 @@ function Training:Build()
     if InCombatLockdown() then return end
     local frame = CreateFrame("Frame", "WoWForeverSuiteTraining", UIParent, "BackdropTemplate")
     self.frame = frame
-    frame:SetSize(500, 528); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true); Surface(frame)
+    frame:SetSize(500, 528); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true); Suite.Theme:Panel(frame)
     -- Keep the window family together on native focus, with an opaque content plate.
-    frame:SetToplevel(true); frame:SetBackdropColor(0.035, 0.05, 0.065, 1)
+    frame:SetToplevel(true)
     if UISpecialFrames then table.insert(UISpecialFrames, "WoWForeverSuiteTraining") end
     local header = CreateFrame("Frame", nil, frame); header:SetPoint("TOPLEFT"); header:SetPoint("TOPRIGHT", -42, 0); header:SetHeight(36)
     header:EnableMouse(true); header:RegisterForDrag("LeftButton")
-    Label(header, 17, 14, -10, 390):SetText("Training Planner")
+    local title = Label(header, 17, 14, -10, 390)
+    title:SetTextColor(unpack(Suite.Theme.heading)); title:SetText("Training Planner")
     header:SetScript("OnDragStart", function()
         if not InCombatLockdown() and not self:CompanionFrame() then self.moving = true; frame:StartMoving() end
     end)
@@ -739,9 +739,10 @@ function Training:Build()
     frame.classTab = Button(frame, "Class", 14, -42, 58, function() self:SelectView("class") end)
     frame.weaponsTab = Button(frame, "Weapons", 78, -42, 80, function() self:SelectView("weapons") end)
     frame.compactHeader = false
-    frame.context = Label(frame, 11, 14, -80, 472); frame.context:SetWordWrap(false)
-    frame.status = Label(frame, 11, 14, -101, 472); frame.status:SetHeight(34); frame.status:SetWordWrap(true)
-    frame.group = Label(frame, 14, 14, -140, 330)
+    frame.context = Label(frame, 14, 14, -80, 472); frame.context:SetWordWrap(false)
+    frame.context:SetTextColor(unpack(Suite.Theme.heading))
+    frame.status = Label(frame, 12, 14, -101, 472); frame.status:SetHeight(34); frame.status:SetWordWrap(true)
+    frame.group = Label(frame, 15, 14, -140, 330)
     frame.wishlist = Button(frame, "Wishlist (0)", 350, -136, 136, function()
         if InCombatLockdown() then return end
         self.wishlistOnly = not self.wishlistOnly
@@ -750,14 +751,14 @@ function Training:Build()
     frame.prices = Button(frame, "Costs: Base", 164, -42, 126, function()
         self.recordedCosts = not self.recordedCosts; self:Refresh()
     end)
-    frame.search = CreateFrame("EditBox", nil, frame, "BackdropTemplate"); Surface(frame.search)
+    frame.search = CreateFrame("EditBox", nil, frame, "BackdropTemplate"); Suite.Theme:Field(frame.search)
     frame.search:SetSize(190, 26); frame.search:SetPoint("TOPLEFT", 296, -42)
-    frame.search:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+    Suite.Theme:Font(frame.search, 12)
     frame.search:SetTextInsets(8, 28, 0, 0); frame.search:SetAutoFocus(false); frame.search:SetMaxLetters(80)
     frame.search:SetJustifyV("MIDDLE")
     frame.searchHint = Label(frame.search, 11, 8, 0, 154); frame.searchHint:SetText("Search weapons")
     frame.searchHint:SetHeight(26); frame.searchHint:SetJustifyV("MIDDLE")
-    frame.searchHint:SetTextColor(0.55, 0.65, 0.7)
+    frame.searchHint:SetTextColor(unpack(Suite.Theme.secondary))
     frame.searchClear = Suite.Theme:IconButton(frame.search, "Clear search", function()
         if InCombatLockdown() then return end
         frame.search:SetText("")
@@ -774,10 +775,10 @@ function Training:Build()
     for index = 1, 6 do
         local row = CreateFrame("Frame", nil, frame); row:SetSize(472, 37); row:SetPoint("TOPLEFT", 14, -166 - (index - 1) * 38)
         row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(30, 30); row.icon:SetPoint("TOPLEFT", 0, -2); row.icon:Hide()
-        row.name = Label(row, 12, 36, 0, 237); row.name:SetWordWrap(false)
-        row.state = Label(row, 10, 36, -17, 237); row.state:SetTextColor(0.55, 0.65, 0.7)
-        row.cost = Label(row, 12, 350, 0, 120); row.cost:SetJustifyH("RIGHT")
-        row.pin = Button(row, "Pin", 278, -1, 64, function() self:TogglePin(row.data) end)
+        row.name = Label(row, 13, 36, 0, 270); row.name:SetWordWrap(false)
+        row.state = Label(row, 11, 36, -17, 270); row.state:SetWordWrap(false); row.state:SetTextColor(unpack(Suite.Theme.secondary))
+        row.cost = Label(row, 13, 376, 0, 94); row.cost:SetJustifyH("RIGHT"); row.cost:SetWordWrap(false)
+        row.pin = Button(row, "Pin", 312, -1, 58, function() self:TogglePin(row.data) end)
         row:EnableMouse(true)
         row:SetScript("OnEnter", function()
             local data = row.data
@@ -785,6 +786,7 @@ function Training:Build()
                 or type(GameTooltip.AddLine) ~= "function" or type(GameTooltip.Show) ~= "function" then return end
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
             GameTooltip:AddLine(data.name .. (data.rank and " · " .. data.rank or ""))
+            GameTooltip:AddLine(row.state:GetText(), 0.8, 0.87, 0.92, true)
             GameTooltip:AddLine("Shown cost: " .. Money(data.cost) .. " · " .. (data.priceLabel or "Trainer price"), 0.7, 0.85, 0.8)
             for _, text in ipairs(Suite.TrainingCatalog:Details(data)) do GameTooltip:AddLine(text, 0.8, 0.8, 0.8, true) end
             GameTooltip:Show()
@@ -793,10 +795,13 @@ function Training:Build()
         frame.rows[index] = row
     end
     frame.empty = Label(frame, 12, 14, -181, 470)
-    frame.total = Label(frame, 14, 14, -399, 472)
-    frame.funds = Label(frame, 11, 14, -422, 472)
-    frame.covered = Label(frame, 11, 14, -442, 472)
-    frame.range = Label(frame, 10, 14, -461, 260)
+    local divider = frame:CreateTexture(nil, "BACKGROUND")
+    divider:SetPoint("TOPLEFT", 14, -394); divider:SetSize(472, 1); divider:SetColorTexture(0.28, 0.43, 0.51, 1)
+    frame.total = Label(frame, 15, 14, -399, 472)
+    frame.funds = Label(frame, 13, 14, -422, 472)
+    frame.covered = Label(frame, 12, 14, -442, 472)
+    frame.covered:SetTextColor(unpack(Suite.Theme.secondary))
+    frame.range = Label(frame, 11, 14, -461, 260)
     frame.previous = Button(frame, "Previous", 14, -487, 92, function() if self.catalogPaging then self.offset = math.max(0, self.offset - 6) else self.page = self.page - 1 end; self:Refresh() end)
     frame.next = Button(frame, "Next", 114, -487, 92, function() if self.catalogPaging then self.offset = self.offset + 6 else self.page = self.page + 1 end; self:Refresh() end)
     frame.pageText = Label(frame, 12, 225, -494, 75)
@@ -805,6 +810,7 @@ function Training:Build()
         self.db.allLevels = self.allLevels
         self.page, self.offset, self.groupTitle = 1, 0, nil; self:Refresh()
     end)
+    Suite.Theme:StyleAction(frame.levels, "filter")
     frame.settings = Button(frame, "Settings", 388, -487, 98, function() Suite.GUI:TogglePage("training", self.frame) end)
     frame.wheelArea = Suite.Theme:PageWheel(frame, frame.rows, frame.previous, frame.next, frame.next)
     frame:SetScript("OnMouseWheel", frame.wheelArea:GetScript("OnMouseWheel"))

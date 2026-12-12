@@ -8,9 +8,9 @@ local MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 240, 1600, 120, 1000
 local MAX_ROWS, HEADER = 48, 24
 local REFRESH_INTERVAL = 0.2 -- Coalesce native session-table allocations; no idle polling.
 local palette = {
-    background = { 0.035, 0.05, 0.065 }, header = { 0.055, 0.075, 0.09 },
+    background = Suite.Theme.background, header = Suite.Theme.sidebar,
     teal = { 0.41, 0.84, 0.75 },
-    bar = { 0.20, 0.54, 0.49 }, text = { 0.88, 0.91, 0.93 }, muted = { 0.55, 0.65, 0.7 }, gold = { 1, 0.82, 0 },
+    bar = { 0.20, 0.54, 0.49 }, text = { 0.88, 0.91, 0.93 }, muted = Suite.Theme.secondary, gold = { 1, 0.82, 0 },
     control = { 0.085, 0.125, 0.145 }, hover = { 0.11, 0.22, 0.23 },
 }
 local metrics = {
@@ -50,7 +50,7 @@ end
 local function Horizontal(side) return side == "LEFT" or side == "RIGHT" end
 local function Font(parent, size, color, flags)
     local text = parent:CreateFontString(nil, "OVERLAY")
-    text:SetFont("Fonts\\FRIZQT__.TTF", size, flags or "")
+    Suite.Theme:Font(text, size, true, flags)
     text:SetTextColor(unpack(color))
     text:SetJustifyH("LEFT")
     return text
@@ -980,7 +980,7 @@ function Meters:CreateWindow(index)
         local selector = kind == "metric" or kind == "session"
         button.label:SetPoint("LEFT", 4, 0)
         button.label:SetPoint("RIGHT", kind == "session" and -11 or selector and -14 or -4, 0)
-        button.label:SetWordWrap(false); button.label:SetText(text)
+        button.label:SetHeight(16); button.label:SetWordWrap(false); button.label:SetText(text)
         if selector then
             if kind == "metric" then
                 button.arrow = button:CreateTexture(nil, "ARTWORK")
@@ -1077,9 +1077,9 @@ function Meters:CreateWindow(index)
     window.session = Button("session", "Current"); window.session:SetPoint("RIGHT", window.reset, "LEFT", -2, 0)
     window.metric = Button("metric", ""); window.metric:SetPoint("LEFT", 2, 0); window.metric.label:Hide()
     window.title = Font(header, 12, palette.gold); window.title:SetPoint("LEFT", window.metric, "RIGHT", 4, 0)
-    window.title:SetWordWrap(false); window.metric.label = window.title
+    window.title:SetHeight(18); window.title:SetWordWrap(false); window.metric.label = window.title
     window.duration = Font(header, 9, palette.muted)
-    window.duration:SetPoint("RIGHT", window.session, "LEFT", -6, 0); window.duration:SetWidth(34); window.duration:SetJustifyH("RIGHT")
+    window.duration:SetPoint("RIGHT", window.session, "LEFT", -6, 0); window.duration:SetSize(34, 14); window.duration:SetJustifyH("RIGHT")
     local grip = CreateFrame("Frame", nil, header)
     window.grip, grip.dots = grip, {}
     grip:EnableMouse(false); grip:SetHeight(12)
@@ -1092,7 +1092,7 @@ function Meters:CreateWindow(index)
         end
     end
     window.testLabel = Font(grip, 9, palette.teal); window.testLabel:SetPoint("CENTER"); window.testLabel:SetText("TEST")
-    window.empty = Font(frame, 11, palette.muted); window.empty:SetPoint("TOPLEFT", 12, -HEADER - 15); window.empty:SetWidth(210); window.empty:SetWordWrap(true)
+    window.empty = Font(frame, 11, palette.muted); window.empty:SetPoint("TOPLEFT", 12, -HEADER - 15); window.empty:SetSize(210, 48); window.empty:SetJustifyV("TOP"); window.empty:SetWordWrap(true)
     local more = CreateFrame("Frame", nil, frame)
     more:SetSize(8, 8); more:SetPoint("BOTTOMRIGHT", -16, 1); more:SetFrameLevel(frame:GetFrameLevel() + 3); more:EnableMouse(false)
     window.more = Font(more, 9, palette.muted); window.more:SetPoint("CENTER"); window.more:SetText("v")

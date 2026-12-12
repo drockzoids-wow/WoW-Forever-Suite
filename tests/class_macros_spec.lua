@@ -3,7 +3,17 @@ local macros, gui = Suite.Macros, Suite.GUI
 local saved = { db = Suite.macroDB, ownership = Suite.db.macroOwnership, updates = Suite.db.macroUpdates,
     api = C_Spell, selected = gui.macroSelected, collapsed = gui.macroCollapsed, snapshot = macros.snapshot }
 local originalSpells = {};for id, value in pairs(spells) do originalSpells[id] = value end
+local counts = { WARRIOR=15, DRUID=15, MAGE=13, PALADIN=15, PRIEST=15 }
 local cases = {
+    { "DRUID", "rankBuff1126", 1126, "Mark of the Wild", nil, "rank" },
+    { "DRUID", "rankBuff467", 467, "Thorns", nil, "rank" },
+    { "MAGE", "rankBuff1459", 1459, "Arcane Intellect", nil, "rank" },
+    { "PALADIN", "rankBuff19740", 19740, "Blessing of Might", nil, "rank" },
+    { "PALADIN", "rankBuff19742", 19742, "Blessing of Wisdom", nil, "rank" },
+    { "PALADIN", "rankBuff19977", 19977, "Blessing of Light", nil, "rank" },
+    { "PRIEST", "rankBuff1243", 1243, "Power Word: Fortitude", nil, "rank" },
+    { "PRIEST", "rankBuff14752", 14752, "Divine Spirit", nil, "rank" },
+    { "PRIEST", "rankBuff976", 976, "Shadow Protection", nil, "rank" },
     { "DRUID", "druidTouch", 5185, "Healing Touch", "[@mouseover,help,nodead][help,nodead][@player]" },
     { "DRUID", "druidMark", 1126, "Mark of the Wild", "[@mouseover,help,nodead][help,nodead][@player]" },
     { "DRUID", "druidHibernate", 2637, "Hibernate", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]", "stopattack" },
@@ -88,10 +98,10 @@ for _, case in ipairs(cases) do
         SetClass(case[1]);Suite.db.macroOwnership = {}
         for index in pairs(native) do native[index] = nil end
         macros:Initialize(nil)
-        equal(#macros:Entries(), case[1] == "WARRIOR" and 15 or (case[1] == "DRUID" and 13 or 12), "each supported class receives its recipes plus five shared recipes")
+        equal(#macros:Entries(), counts[case[1]] or 12, "each supported class receives its recipes plus five shared recipes")
         equal(next(native), nil, "listing class recipes never creates a game macro")
         macros:EnsureClassRecipes();macros:EnsureClassRecipes()
-        equal(#Suite.macroDB.entries, case[1] == "WARRIOR" and 15 or (case[1] == "DRUID" and 13 or 12), "repeated discovery never duplicates class recipes")
+        equal(#Suite.macroDB.entries, counts[case[1]] or 12, "repeated discovery never duplicates class recipes")
         for _, entry in ipairs(macros:Entries()) do
             local recipe = macros.byRecipe[entry.recipe]
             equal(not recipe.class or recipe.class == case[1], true, "class list excludes foreign recipes")
@@ -106,7 +116,10 @@ for _, case in ipairs(cases) do
     names[entry.name] = true
     local body, note, pending, ready = macros:Generate(entry, { incomplete = true })
     local expected
-    if case[6] == "static" then expected = case[7]
+    if case[6] == "rank" then
+        expected = "#showtooltip " .. case[4] .. "\n/click [nocombat] WoWForeverSuiteBuff" .. case[3]
+            .. "\n/cast [combat,@mouseover,help,nodead][combat,@target,help,nodead] " .. case[4]
+    elseif case[6] == "static" then expected = case[7]
     elseif case[6] == "recall" then expected = "/petpassive\n/petfollow"
     elseif case[6] == "prowl" then expected = "#showtooltip prowl\n/cast [noform:2] !cat form\n/cast [form:2] prowl"
     else
@@ -129,7 +142,7 @@ for _, case in ipairs(cases) do
     equal(native[index].body, body, "client substitute confirms the exact written body")
     equal(Suite.db.macroOwnership[entry.name], body, "only confirmed text establishes macro ownership")
     local retained = macros:Initialize(Suite.macroDB)
-    equal(#macros:Entries(), case[1] == "WARRIOR" and 15 or (case[1] == "DRUID" and 13 or 12), "reload exposes current-class recipes while retaining inactive records")
+    equal(#macros:Entries(), counts[case[1]] or 12, "reload exposes current-class recipes while retaining inactive records")
     for _, candidate in ipairs(retained.entries) do if candidate.recipe == case[2] then entry = candidate end end
     gui:Select("macros");gui.macroSelected = entry;gui:RefreshMacros()
     equal(gui.macroChoose:IsShown(), false, "spell/static class recipes hide unrelated item picker")
@@ -165,6 +178,42 @@ for _, case in ipairs(cases) do
     local class = case[1];SetClass(class == "HUNTER" and "MAGE" or "HUNTER")
     equal(macros:Save(entry), false, "another class cannot rewrite this macro")
     SetClass(class)
+end
+do
+    local oldParse, oldLevel, oldBook, oldBank = SecureCmdOptionParse, UnitLevel, C_SpellBook, Enum.SpellBookSpellBank
+    local unit, levels = "mouseover", { mouseover=17, target=18 }
+    SecureCmdOptionParse = function(options)
+        equal(options, "[@mouseover,help,nodead] mouseover; [@target,help,nodead] target", "living mouseover wins over target")
+        return unit
+    end
+    Enum.SpellBookSpellBank = { Player=0 }
+    UnitLevel = function(token) return levels[token] end
+    local known = { [1459]=true, [1460]=true, [1461]=true }
+    C_SpellBook = { IsSpellKnown=function(id, bank) return bank == 0 and known[id] == true end }
+    local button = macros.byRecipe.rankBuff1459.button
+    button:PreClick("LeftButton")
+    equal(button.attributes.unit, "mouseover", "buff leaves the current target intact")
+    equal(button.attributes.spell1, 1460, "level 17 uses rank two")
+    equal(button.attributes.type1, "spell", "secure click casts a spell directly")
+    button:PostClick()
+    equal(button.attributes.type1, nil, "no armed spell between presses")
+    unit = "target"
+    button:PreClick("LeftButton")
+    equal(button.attributes.unit, "target", "friendly target fallback")
+    equal(button.attributes.spell1, 1461, "level 18 allows rank three")
+    known[1460], levels.target = false, 17
+    button:PreClick("LeftButton")
+    equal(button.attributes.spell1, 1459, "skip unknown ranks")
+    levels.target = {secret=true}
+    button:PreClick("LeftButton")
+    equal(button.attributes.type1, nil, "secret levels never reuse a previous rank")
+    unit = nil
+    button:PreClick("LeftButton")
+    equal(button.attributes.type1, nil, "no self cast without a recipient")
+    unit, levels.target = "target", 18
+    SetCombat(true); button:PreClick("LeftButton"); SetCombat(false)
+    equal(button.attributes.type1, nil, "lockdown cannot arm the rank button")
+    SecureCmdOptionParse, UnitLevel, C_SpellBook, Enum.SpellBookSpellBank = oldParse, oldLevel, oldBook, oldBank
 end
 SetClass("PRIEST")
 spells[527] = string.rep("M", 100)

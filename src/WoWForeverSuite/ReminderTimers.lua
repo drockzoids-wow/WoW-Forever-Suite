@@ -117,7 +117,7 @@ function Timers:Create(owner, fontSize)
     overlay:EnableMouse(false)
     local label = overlay:CreateFontString(nil, "OVERLAY")
     label:SetPoint("CENTER")
-    label:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", fontSize, "OUTLINE")
+    Suite.Theme:HUDText(label, fontSize)
     label:SetTextColor(1, 0.94, 0.72)
     owner.countdown = label
 end

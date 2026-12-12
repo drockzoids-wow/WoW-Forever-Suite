@@ -375,8 +375,8 @@ function Restock:Tooltip(button)
         or not pcall(tip.SetItemByID, tip, row.id) or Call(tip.GetOwner, tip) ~= button or not pcall(tip.Show, tip) then self:HideTooltip() end
 end
 local function Label(parent, text, x, y, width, size)
-    local label = parent:CreateFontString(nil, "OVERLAY"); label:SetFont("Fonts\\FRIZQT__.TTF", size or 11, "")
-    label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetTextColor(0.88, 0.91, 0.93); label:SetJustifyH("LEFT"); label:SetText(text)
+    local label = parent:CreateFontString(nil, "OVERLAY"); Suite.Theme:PanelLabel(label, size or 11)
+    label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetText(text)
     return label
 end
 function Restock:Refresh(selection)
@@ -388,6 +388,8 @@ function Restock:Refresh(selection)
     local editing, ready, vendor = self:CanEdit(), self:Ready(), self.view == "vendor"
     if not editing then self.confirmRemove = nil end
     frame.dropTarget:SetEnabled(editing)
+    Suite.Theme:StyleAction(frame.listTab, nil, not vendor)
+    Suite.Theme:StyleAction(frame.vendorTab, nil, vendor)
     frame.listTab:SetEnabled(editing and vendor)
     frame.vendorTab:SetEnabled(editing and ready and not vendor)
     for _, control in ipairs(frame.vendorControls) do control:SetShown(vendor) end
@@ -482,8 +484,7 @@ function Restock:Open(owner, selection)
     if not self.frame then
         local frame = CreateFrame("Frame", "WoWForeverSuiteRestock", UIParent, "BackdropTemplate"); self.frame = frame
         frame:SetSize(740, 520); frame:SetPoint("CENTER", UIParent, "CENTER"); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true)
-        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        frame:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(frame, 0.85)
+        Suite.Theme:Panel(frame)
         if UISpecialFrames then table.insert(UISpecialFrames, "WoWForeverSuiteRestock") end
         local header = Suite.WindowDragHeader(frame, 40, 40)
         Label(header, "Restock", 16, -14, 650, 17)
@@ -510,7 +511,8 @@ function Restock:Open(owner, selection)
             if column[2] > 54 then label:SetJustifyH("RIGHT") end
             if column[1] ~= "ITEM" and column[1] ~= "TARGET" then table.insert(frame.vendorControls, label) end
         end
-        Label(frame, "Automatic\nPurchase", 638, -80, 82, 10):SetJustifyH("CENTER")
+        local automatic = Label(frame, "Automatic\nPurchase", 638, -80, 82, 10)
+        automatic:SetHeight(28); automatic:SetJustifyH("CENTER")
         frame.rows = {}
         for index = 1, 8 do
             local button
@@ -527,7 +529,8 @@ function Restock:Open(owner, selection)
             button.name = Label(button, "", 38, -3, ITEM_WIDTH, 12)
             button.name:SetWordWrap(false); button.name:SetHeight(16)
             button.carried = Label(button, "", 276, -4, 55)
-            local target = CreateFrame("EditBox", nil, button, "InputBoxTemplate")
+            local target = CreateFrame("EditBox", nil, button, "BackdropTemplate")
+            Suite.Theme:Field(target); target:SetTextInsets(4, 4, 0, 0); Suite.Theme:Font(target, 11)
             target:SetPoint("TOPLEFT", 339, -5); target:SetSize(60, 22)
             target:SetAutoFocus(false); target:SetMaxLetters(6); target:SetNumeric(true)
             target:SetScript("OnEnterPressed", function(box)
@@ -576,6 +579,8 @@ function Restock:Open(owner, selection)
         frame.total = Label(frame, "", 16, -438, 704, 12)
         frame.buy = Button("Buy selected", 16, -455, 144, function() self:Start() end)
         frame.stop = Button("Stop", 168, -455, 80, function() self:Stop("Stopped future purchases. An in-flight purchase may still finish."); self:Refresh() end)
+        Suite.Theme:StyleAction(frame.buy, "primary")
+        Suite.Theme:StyleAction(frame.stop, "danger")
         frame.select = Button("Select available", 256, -455, 154, function() self:Refresh("all") end)
         frame.clearPending = Button("Clear pending purchase", 418, -455, 200, function() self:ClearUnconfirmed() end)
         local skip = Button("Skip", 626, -455, 98, function() frame:Hide() end)

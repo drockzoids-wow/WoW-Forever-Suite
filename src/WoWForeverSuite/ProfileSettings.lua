@@ -3,10 +3,10 @@ local View = {}
 Suite.ProfileSettings = View
 local Profiles,GUI = Suite.Profiles,Suite.GUI
 local PICKER_ROWS, PICKER_ROW_TOP, PICKER_ROW_STEP, PICKER_ROW_HEIGHT = 6, 36, 34, 30
-local colors = {text={0.88,0.91,0.93},muted={0.55,0.65,0.7},teal={0.41,0.84,0.75},gold={0.9,0.72,0.4}}
+local colors = {text={0.88,0.91,0.93},muted=Suite.Theme.secondary,teal={0.41,0.84,0.75},gold={0.9,0.72,0.4}}
 local function Label(parent,text,x,y,width,size,color)
     local f=parent:CreateFontString(nil,"OVERLAY")
-    f:SetFont("Fonts\\FRIZQT__.TTF",size or 12,"");f:SetPoint("TOPLEFT",x,y);f:SetWidth(width)
+    Suite.Theme:Font(f, size or 12);f:SetPoint("TOPLEFT",x,y);f:SetSize(width, (size or 12) + 5);f:SetJustifyV("TOP")
     f:SetWordWrap(true);f:SetJustifyH("LEFT");f:SetTextColor(unpack(color or colors.text));f:SetText(text)
     return f
 end
@@ -20,9 +20,8 @@ local function NameField(parent, x, y)
     local box = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
     box:SetPoint("TOPLEFT", x, y); box:SetSize(326, 30)
     box:SetAutoFocus(false); box:SetMaxLetters(40)
-    box:SetFont("Fonts\\FRIZQT__.TTF",12,""); box:SetTextInsets(8,8,0,0)
-    Suite.Theme:FlatBackdrop(box, 1)
-    box:SetBackdropColor(0.035,0.05,0.065,1)
+    Suite.Theme:Font(box, 12); box:SetTextInsets(8,8,0,0)
+    Suite.Theme:Field(box)
     box:SetScript("OnEnterPressed",function() box:ClearFocus() end)
     box:SetScript("OnEscapePressed",function() box:ClearFocus() end)
     return box
@@ -64,8 +63,7 @@ function View:Build()
     local popup=CreateFrame("Frame",nil,panel,"BackdropTemplate")
     popup:SetWidth(516)
     popup:SetFrameLevel(panel:GetFrameLevel()+10);popup:EnableMouse(true)
-    Suite.Theme:FlatBackdrop(popup, 1)
-    popup:SetBackdropColor(0.035,0.05,0.065,1)
+    Suite.Theme:Panel(popup)
     self.pickerTitle=Label(popup,"",12,-12,492,13,colors.text)
     self.pickerPopup,self.pickerRows=popup,{}
     for i=1,PICKER_ROWS do
@@ -113,6 +111,8 @@ function View:Build()
     end)
     Label(panel,"Selected profile name",264,-430,326,11,colors.muted)
     self.name=NameField(panel,264,-448)
+    Suite.Theme:StyleAction(self.delete, "danger")
+    Suite.Theme:StyleAction(self.use, "primary")
     self.rename=Button(panel,"Rename",602,-448,178,function()
         local ok,err=Profiles:Rename(self.selected,self.name:GetText());self:Message(ok,err)
     end)
@@ -128,6 +128,7 @@ function View:Build()
             self:Message(ok,err or "Reload requested. If it does not start, type /reload.")
         end
     end)
+    Suite.Theme:StyleAction(self.confirm, "primary")
     self.cancel=Button(panel,"Cancel",200,-638,112,function()
         local offset=self.reviewOffset
         self.review,self.removing,self.reviewOffset=nil,nil,nil
@@ -271,6 +272,7 @@ function View:Refresh(resetName)
     if self.removing then
         local target=Profiles:Find(self.removing)
         self.reviewText:SetText("Delete "..(target and target.name or "profile").."? This removes the saved setup. Your active setup stays in place.")
+        Suite.Theme:StyleAction(self.confirm, "danger")
         self.confirm.label:SetText("Confirm delete")
     elseif review then
         local target=Profiles:Find(review.id)
@@ -278,6 +280,7 @@ function View:Refresh(resetName)
         if #review.enabled>0 then text=text.."\nTurns on: "..table.concat(review.enabled,", ").."." end
         if #review.changes>0 then text=text.."\n"..table.concat(review.changes,"; ") end
         text=text.."\nThe UI will reload. Your current settings are saved first."
+        Suite.Theme:StyleAction(self.confirm, "primary")
         self.reviewText:SetText(text);self.confirm.label:SetText("Use & reload")
     else self.reviewText:SetText("") end
     local showing=self.removing~=nil or review~=nil

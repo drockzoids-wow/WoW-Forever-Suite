@@ -186,7 +186,34 @@ local firstRow = training.frame.rows[1]
 equal(firstRow.icon:GetWidth(), 30, "weapon icon fits inside the existing row height")
 equal(firstRow.name.point[2] >= firstRow.icon:GetWidth(), true, "weapon label clears the icon")
 equal(firstRow.name.point[2] + firstRow.name:GetWidth() <= firstRow.cost.point[2], true, "weapon name stays clear of prices")
-training:SelectView("class")
+do
+    local previousTooltip = GameTooltip
+    local lines, owner, shown
+    GameTooltip = {
+        SetOwner = function(_, frame) owner, lines = frame, {} end,
+        AddLine = function(_, text) lines[#lines + 1] = text end,
+        Show = function() shown = true end,
+        Hide = function() shown = false end,
+    }
+    local function Hover(row)
+        row:OnEnter()
+        equal(owner, row, "training tooltip belongs to the hovered row")
+        equal(shown, true, "training tooltip finishes rendering")
+        equal(lines[1], row.name:GetText(), "tooltip names the current offering")
+        equal(lines[2], row.state:GetText(), "tooltip shows the full current row state")
+        row:OnLeave()
+        equal(shown, false, "leaving a training row hides its tooltip")
+    end
+    local swords = training.frame.rows[4]
+    equal(swords.data.weaponID, 202, "Woo Ping offers Two-Handed Swords")
+    Hover(swords)
+    equal(lines[3], "Shown cost: 0g 10s 0c · Base price", "weapon hover includes price after state")
+    equal(lines[5], "Required level: 1", "weapon hover includes requirements")
+    Hover(firstRow)
+    training:SelectView("class")
+    Hover(firstRow)
+    GameTooltip = previousTooltip
+end
 equal(firstRow.icon:IsShown(), true, "class rows now expose their own ability icons")
 equal(firstRow.icon.texture, 135940, "switching to class replaces stale weapon artwork with its captured ability icon")
 equal(firstRow.name.point[2], 36, "class names use the same icon gutter as weapons")
@@ -585,6 +612,15 @@ training:Open(); training:SelectView("weapons")
 local search = training.frame.search
 local function Search(text) search:SetText(text); search:OnTextChanged() end
 equal(search:IsShown(), true, "weapon directory exposes search")
+equal(training.frame.weaponsTab.selectionMark:IsShown(), true, "Weapons selection is visible independently of border color")
+equal(training.frame.classTab.selectionMark:IsShown(), false, "inactive Class tab has no selection line")
+equal(training.frame.context.fontSize > training.frame.status.fontSize, true, "catalog heading is larger than help")
+equal(training.frame.context.fontPath:match("Lato%-Bold.ttf$") ~= nil, true, "catalog has a bold face")
+equal(training.frame.status.fontPath:match("Lato%-Regular.ttf$") ~= nil, true, "explanation uses regular text")
+equal(firstRow.state.point[2] + firstRow.state:GetWidth() < firstRow.pin.point[2], true, "requirements end before the pin control")
+equal(firstRow.pin.point[2] + firstRow.pin:GetWidth() < firstRow.cost.point[2], true, "pin ends before prices")
+equal(#training.frame.search.suiteFlatBorder, 4, "planner search shares the settings input border")
+equal(training.frame.prices.actionRole, "filter", "price mode is distinguished from navigation")
 equal(training.frame.classTab.label.justifyH, "CENTER", "Class tab label is centered")
 equal(training.frame.weaponsTab.label.justifyH, "CENTER", "Weapons tab label is centered")
 Search("bow")
@@ -641,6 +677,8 @@ equal(search:GetText(), "axe", "combat clear clicks leave the query untouched")
 equal(training.page, matchedPage, "typing in combat cannot move trainer pages")
 SetCombat(false)
 training:SelectView("class")
+equal(training.frame.classTab.selectionMark:IsShown(), true, "Class becomes visibly active on return")
+equal(training.frame.weaponsTab.selectionMark:IsShown(), false, "Weapons selection clears on return")
 equal(search:IsShown(), true, "Class view keeps the same search layout")
 equal(training.frame.searchHint.text, "Search spells", "Class search names its spell scope")
 training.db.weapons = searchVisits; Search(""); training.frame:Hide()

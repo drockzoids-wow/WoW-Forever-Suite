@@ -26,14 +26,13 @@ end
 local function Shown(frame) return Safe(frame) and Call(Field(frame, "IsShown"), frame) == true end
 local function Label(parent, size, x, y, width)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size, "")
+    Suite.Theme:Font(label, size)
     label:SetTextColor(0.88, 0.91, 0.93); label:SetJustifyH("LEFT")
-    label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetWordWrap(true)
+    label:SetPoint("TOPLEFT", x, y); label:SetSize(width, size + 5); label:SetJustifyV("TOP"); label:SetWordWrap(true)
     return label
 end
 local function Surface(frame)
-    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    frame:SetBackdropColor(0.035, 0.05, 0.065, 0.98); Suite.Theme:Backdrop(frame, 0.85)
+    Suite.Theme:Panel(frame, 0.98)
 end
 local function Button(parent, text, width, callback)
     return Suite.Theme:ActionButton(parent, text, width, 23, function() if not InCombatLockdown() then callback() end end)
@@ -376,11 +375,11 @@ function Leveling:CreateWaypointArrow()
     frame:SetFrameStrata("HIGH")
     frame.title = Label(frame, 14, 0, -52, 340)
     frame.title:SetJustifyH("CENTER"); frame.title:SetWordWrap(false)
-    frame.title:SetFont("Fonts\\FRIZQT__.TTF", 14, "OUTLINE")
+    Suite.Theme:HUDText(frame.title, 14)
     frame.title:SetTextColor(1, 0.79, 0.28)
     frame.detail = Label(frame, 12, 0, -73, 340)
     frame.detail:SetJustifyH("CENTER")
-    frame.detail:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+    Suite.Theme:HUDText(frame.detail, 12)
     frame.arrow = frame:CreateTexture(nil, "ARTWORK")
     frame.arrow:SetSize(52, 52); frame.arrow:SetPoint("TOP")
     frame.arrow:SetTexture("Interface\\AddOns\\WoWForeverSuite\\Media\\ProfessionWaypointArrow.tga")
@@ -526,7 +525,7 @@ function Leveling:LocationButton(parent, pool, index, location, y, click)
     end
     button.trainerLocation = location
     button.label:SetText("Pin " .. location.name .. (location.note and "\n" .. location.note or ""))
-    local height = math.max(23, button.label:GetStringHeight() + 6)
+    local height = math.max(23, Suite.Theme:FitWrappedLabel(button.label) + 6)
     button:SetSize(CONTENT_WIDTH, height); button:ClearAllPoints(); button:SetPoint("TOPLEFT", 0, -y); button:Show()
     return button, y + height
 end
@@ -583,7 +582,7 @@ function Leveling:RankTraining(guide, rank, maximum, y, panel, step)
     end
     hint:SetText(heading .. "\n" .. requirements .. " · " .. detail)
     hint:ClearAllPoints(); hint:SetPoint("TOPLEFT", 0, -y); hint:Show()
-    y = y + hint:GetStringHeight() + 8
+    y = y + Suite.Theme:FitWrappedLabel(hint) + 8
     if not locations then return y + 4 end
     if choices.training ~= training or choices.locations ~= locations or choices.due ~= due then
         choices.training, choices.locations, choices.due, choices.open = training, locations, due, due and #locations <= 2
@@ -822,7 +821,7 @@ function Leveling:StepMaterials(row, estimates, y, expanded, current)
         local label = row.estimateLabels[labelIndex]
         if not label then label = Label(row, 12, 0, 0, CONTENT_WIDTH); row.estimateLabels[labelIndex] = label end
         label:ClearAllPoints(); label:SetPoint("TOPLEFT", 0, -y); label:SetText(text); label:Show()
-        y = y + label:GetStringHeight() + 8
+        y = y + Suite.Theme:FitWrappedLabel(label) + 8
     end
     if not row.estimateColumns then
         row.estimateColumns = CreateFrame("Frame", nil, row); row.estimateColumns:SetSize(CONTENT_WIDTH, 22)
@@ -874,7 +873,7 @@ function Leveling:StepMaterials(row, estimates, y, expanded, current)
             and Read(Field(C_TradeSkillUI, "IsRecipeInSkillLine"), "function") and Read(Field(C_TradeSkillUI, "OpenRecipe"), "function")
         button:SetEnabled(available == true or button.outputItemID ~= nil)
         button.label:SetTextColor(unpack(available and {0.41,0.84,0.75} or {0.55,0.65,0.7}))
-        local recipeHeight = math.max(24, button.label:GetStringHeight() + 6)
+        local recipeHeight = math.max(24, Suite.Theme:FitWrappedLabel(button.label) + 6)
         button:SetSize(CONTENT_WIDTH, recipeHeight); button:ClearAllPoints(); button:SetPoint("TOPLEFT", 0, -y); button:Show()
         y = y + recipeHeight + 8
         if self:RecipeTraining(estimate.recipeID) == false then
@@ -910,7 +909,7 @@ function Leveling:StepMaterials(row, estimates, y, expanded, current)
             local kind = reference and reference.kind .. ": " or ""
             training.label:SetText("Not trained · " .. (training.location and kind .. training.location.name .. " · Pin"
                 or training.source))
-            local height = math.max(16, training.label:GetStringHeight() + 2)
+            local height = math.max(16, Suite.Theme:FitWrappedLabel(training.label) + 2)
             training:SetSize(CONTENT_WIDTH, height); training:ClearAllPoints(); training:SetPoint("TOPLEFT", 0, -y); training:Show()
             y = y + self:TrainerChoices(training, estimate.recipeID, estimate.recipe, height + 4)
         end
@@ -940,7 +939,7 @@ function Leveling:StepMaterials(row, estimates, y, expanded, current)
             item.have:SetText(have); item.need:SetText(estimate.done and "Done" or need)
             item.check:SetShown(sufficient and not estimate.done)
             item.need:SetTextColor(unpack(sufficient and {0.41,0.84,0.75} or {1,0.74,0.44}))
-            local height = math.max(24, item.label:GetStringHeight() + 6, item.have:GetStringHeight() + 8, item.need:GetStringHeight() + 8)
+            local height = math.max(24, Suite.Theme:FitWrappedLabel(item.label) + 6, Suite.Theme:FitWrappedLabel(item.have) + 8, Suite.Theme:FitWrappedLabel(item.need) + 8)
             item:SetSize(CONTENT_WIDTH, height); item:ClearAllPoints(); item:SetPoint("TOPLEFT", 0, -y); item:Show()
             y = y + height
         end
@@ -979,7 +978,7 @@ function Leveling:Steps(guide, rank, offset, currentFirst)
     local y = offset
     if not guide or not currentFirst then
         frame.text:ClearAllPoints(); frame.text:SetPoint("TOPLEFT", 0, -y)
-        y = y + frame.text:GetStringHeight() + 14
+        y = y + Suite.Theme:FitWrappedLabel(frame.text) + 14
         if not guide then return y end
     end
     local order = {}
@@ -1012,13 +1011,13 @@ function Leveling:Steps(guide, rank, offset, currentFirst)
             row.marker:SetText(expanded and "−" or "+")
             local detail = self:StepDetail(section)
             row.detail:SetText(detail); row.detail:SetShown(expanded)
-            local headerHeight = math.max(26, row.heading:GetStringHeight() + 8)
+            local headerHeight = math.max(26, Suite.Theme:FitWrappedLabel(row.heading) + 8)
             row.header:SetHeight(headerHeight)
             local height = headerHeight + 4
             if expanded then
                 height = self:StepRankTraining(row, guide, section, height)
                 row.detail:ClearAllPoints(); row.detail:SetPoint("TOPLEFT", 0, -height - 2)
-                height = height + row.detail:GetStringHeight() + 14
+                height = height + Suite.Theme:FitWrappedLabel(row.detail) + 14
             end
             local estimates = expanded and self:StepEstimates(guide, section, rank) or {}
             height = self:StepMaterials(row, estimates, height, expanded, currentFirst and current)
@@ -1031,7 +1030,7 @@ function Leveling:Steps(guide, rank, offset, currentFirst)
     end
     if currentFirst then
         frame.text:ClearAllPoints(); frame.text:SetPoint("TOPLEFT", 0, -y)
-        y = y + frame.text:GetStringHeight() + 14
+        y = y + Suite.Theme:FitWrappedLabel(frame.text) + 14
     end
     return y
 end
@@ -1078,8 +1077,7 @@ function Leveling:GuideMenu()
         menu.list = CreateFrame("Frame", nil, menu, "BackdropTemplate")
         menu.list:SetSize(188, #guides * 23 + 8); menu.list:SetFrameLevel(531); menu.list:EnableMouse(true)
         menu.list:SetPoint("TOPLEFT", self.frame.guideDropdown, "BOTTOMLEFT", 0, -3)
-        menu.list:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        menu.list:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(menu.list, 0.85)
+        Suite.Theme:Panel(menu.list)
         menu.rows = {}
         for index, guide in ipairs(guides) do
             local choice = index
@@ -1215,7 +1213,7 @@ function Leveling:Materials(guide, offset)
         if not label then label = Label(frame.body, 13, 0, 0, CONTENT_WIDTH); frame.materialLabels[labelIndex] = label end
         label:ClearAllPoints(); label:SetPoint("TOPLEFT", x or 0, -y); label:SetWidth(width or CONTENT_WIDTH)
         label:SetText(text); label:SetTextColor(unpack(color or {0.6, 0.68, 0.71})); label:Show()
-        y = y + label:GetStringHeight() + 10
+        y = y + Suite.Theme:FitWrappedLabel(label) + 10
     end
     local function Item(item, done, total, sectionTotal, usedBefore)
         local counts = not done and Counts(item, total)
@@ -1265,12 +1263,12 @@ function Leveling:Materials(guide, offset)
             row.totalSummary:Show()
         end
         row.have:SetTextColor(0.6,0.72,0.76)
-        local height = math.max(24, row.name:GetStringHeight() + 6, row.have:GetStringHeight() + 8, row.sectionNeed:GetStringHeight() + 8)
+        local height = math.max(24, Suite.Theme:FitWrappedLabel(row.name) + 6, Suite.Theme:FitWrappedLabel(row.have) + 8, Suite.Theme:FitWrappedLabel(row.sectionNeed) + 8)
         local summaryY = done and 4 or height
         row.need:ClearAllPoints(); row.need:SetPoint("TOPLEFT", 358, -summaryY)
         row.check:ClearAllPoints(); row.check:SetPoint("TOPLEFT", 340, -summaryY)
         row.totalSummary:ClearAllPoints(); row.totalSummary:SetPoint("TOPLEFT", 0, -summaryY)
-        if not done then height = height + math.max(22, row.totalSummary:GetStringHeight() + 8, row.need:GetStringHeight() + 8) end
+        if not done then height = height + math.max(22, Suite.Theme:FitWrappedLabel(row.totalSummary) + 8, Suite.Theme:FitWrappedLabel(row.need) + 8) end
         row:SetSize(CONTENT_WIDTH, height); row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y); row:Show()
         y = y + height
     end
@@ -1408,21 +1406,15 @@ function Leveling:CreatePanel()
     frame:Hide(); frame:SetSize(WIDTH, 585); frame:SetClampedToScreen(true); frame:EnableMouse(true)
     frame:SetFrameStrata("HIGH"); frame:SetFrameLevel(520); Surface(frame)
     frame.title = Label(frame, 16, 14, -14, WIDTH - 172)
+    frame.title:SetTextColor(unpack(Suite.Theme.heading))
     frame.status = Label(frame, 11, 14, -40, WIDTH - 30)
     frame.route = Button(frame, "Route", 112, function() self:RouteMenu() end)
     frame.route:SetPoint("TOPRIGHT", -14, -36)
     Suite.Theme:DropdownIndicator(frame.route)
-    local close = Button(frame, "", 24, function() self:Close() end); close:SetPoint("TOPRIGHT", -8, -8)
+    local close = Suite.Theme:IconButton(frame, "Close profession guide", function() if not InCombatLockdown() then self:Close() end end)
+    close:SetPoint("TOPRIGHT", -8, -8)
     frame.order = Button(frame, "Materials first", 118, function() self:ToggleView("professionLevelingCurrentFirst") end)
     frame.order:SetPoint("RIGHT", close, "LEFT", -6, 0)
-    -- The compact text area can ellipsize an X; use font-independent strokes.
-    for index = 1, 2 do
-        local stroke = close:CreateLine(nil, "OVERLAY")
-        local y = index == 1 and 4 or -4
-        stroke:SetThickness(1.5); stroke:SetColorTexture(0.88, 0.91, 0.93, 1)
-        stroke:SetStartPoint("CENTER", close, -4, y)
-        stroke:SetEndPoint("CENTER", close, 4, -y)
-    end
     frame.guideDropdown = GuideDropdown(frame, function() self:GuideMenu() end)
     frame.guideDropdown:SetPoint("TOPLEFT", 14, -64)
     local follow = Button(frame, "Current", 80, function() self:Refresh(true) end)
@@ -1453,7 +1445,7 @@ function Leveling:CreatePanel()
     frame.text = Label(frame.body, 13, 0, 0, CONTENT_WIDTH); frame.text:SetSpacing(4)
     frame.scroll:SetScrollChild(frame.body)
     frame.credit = Label(frame, 10, 14, -460, WIDTH - 28)
-    frame.credit:SetWidth(286)
+    frame.credit:SetSize(286, 28)
     frame.recipeBack = Button(frame, "Back to recipe", 134, function() Suite.ProfessionRoutes:Back() end)
     frame.recipeBack:SetPoint("TOPRIGHT", -14, -460); frame.recipeBack:Hide()
     local function CopyLink(url)
@@ -1471,14 +1463,15 @@ function Leveling:CreatePanel()
     frame.autoSteps:SetPoint("LEFT", sourceButton, "RIGHT", 8, 0)
     frame.hideStocked = Button(frame, "Show Stocked", 134, function() self:ToggleView("professionLevelingHideStocked") end)
     frame.hideStocked:SetPoint("LEFT", frame.autoSteps, "RIGHT", 8, 0)
-    frame.source = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    frame.source = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
+    Suite.Theme:Field(frame.source); frame.source:SetTextInsets(6, 6, 0, 0)
     frame.source:SetAutoFocus(false); frame.source:SetSize(WIDTH - 40, 20); frame.source:SetPoint("TOPLEFT", 20, -522)
     frame.relatedSource = Button(frame, "Fishing + Cooking", 134, function()
         local guide = guides[self.selected]
         CopyLink(guide and guide.relatedURL)
     end)
     frame.relatedSource:SetPoint("TOPRIGHT", -14, -519)
-    frame.source:SetFont("Fonts\\FRIZQT__.TTF", 10, ""); frame.source:SetMaxLetters(240)
+    Suite.Theme:Font(frame.source, 10); frame.source:SetMaxLetters(240)
     frame.source:SetScript("OnTextChanged", function(input)
         local expected = self.url or ""
         if Call(input.GetText, input) ~= expected then input:SetText(expected) end

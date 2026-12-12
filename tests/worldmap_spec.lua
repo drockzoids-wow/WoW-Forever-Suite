@@ -196,8 +196,22 @@ equal(reveal:Opacity({ mapRevealOpacity = 0.456 }), 0.46, "opacity rounds to a w
 equal(Suite.InitializeDB({ revealWorldMap = secret, mapRevealOpacity = secret }).revealWorldMap, false, "restricted saved toggle is disabled")
 equal(Suite.InitializeDB({ mapRevealOpacity = 0/0 }).mapRevealOpacity, 0.6, "nonfinite saved opacity is normalized")
 
+-- A hidden map can have its exploration pin hooked before any terrain is prepared.
+map:Hide()
 Suite.db.revealWorldMap = true
 reveal:Apply()
+equal(reveal.capacity, nil, "hidden map has not sized the terrain pool")
+Combat(true)
+map:Show()
+pin:RefreshOverlays()
+equal(nativeRefresh, 1, "native map still refreshes on first open in combat")
+equal(nativeTexture.shown, true, "native terrain remains visible during deferred reveal")
+equal(textures, 0, "first combat render allocates no terrain")
+equal(masks, 0, "first combat render adds no masks")
+AllHidden("unprepared terrain stays hidden in combat")
+equal(type(Suite.pending.worldMap), "function", "first combat render schedules recovery")
+LeaveCombat()
+equal(Shown() > 0, true, "leaving combat draws terrain without reopening the map")
 equal(controllers, 1, "enable creates one event controller")
 equal(hooks, 3, "only pin acquisition and exploration refresh/removal receive observers")
 equal(Shown() > 0, true, "readable nil exploration still reveals an entirely unexplored map")
@@ -246,7 +260,7 @@ for i, cover in ipairs(record.coverTextures) do
     end
 end
 pin:RefreshOverlays()
-equal(nativeRefresh, 1, "native exploration refresh executes normally")
+equal(nativeRefresh, 2, "native exploration refresh executes normally")
 equal(nativeTexture.texture, 777, "native explored file is retained")
 equal(nativeTexture.alpha, 1, "native explored terrain retains full opacity")
 equal(textures, preparedCount, "refresh reuses owned terrain textures")

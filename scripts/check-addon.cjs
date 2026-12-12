@@ -22,6 +22,15 @@ function checkEntry(entry) {
   if (!fs.statSync(resolved).isFile()) throw new Error(`Missing TOC file: ${entry}`);
   return relative.toLowerCase();
 }
+// Panel fonts are loaded by path rather than by the TOC.
+for (const face of ['Regular', 'Bold']) {
+  const file = 'Media/Lato/Lato-' + face + '.ttf';
+  checkEntry(file);
+  if (fs.readFileSync(path.join(directory, file)).readUInt32BE(0) !== 0x00010000) {
+    throw new Error('Invalid TrueType font: ' + file);
+  }
+}
+checkEntry('Media/Lato/OFL.txt');
 const bindings = toc.match(/^## Bindings:\s*(\S+)\s*$/m);
 if (bindings) {
   checkEntry(bindings[1]);

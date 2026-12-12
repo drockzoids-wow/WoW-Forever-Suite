@@ -208,12 +208,12 @@ function Rules:AddTooltip(tooltip, item, record)
     end
 end
 local function Label(parent, text, x, y, width, size)
-    local label = parent:CreateFontString(nil, "OVERLAY"); label:SetFont("Fonts\\FRIZQT__.TTF", size or 12, "OUTLINE")
-    label:SetTextColor(0.88, 0.91, 0.93); label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetText(text); return label
+    local label = parent:CreateFontString(nil, "OVERLAY"); Suite.Theme:PanelLabel(label, size); label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetText(text); return label
 end
 local function Input(parent, x, y, width, maximum)
-    local box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate"); box:SetSize(width, 24); box:SetPoint("TOPLEFT", x, y)
-    box:SetAutoFocus(false); box:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); box:SetMaxLetters(maximum)
+    local box = CreateFrame("EditBox", nil, parent, "BackdropTemplate"); box:SetSize(width, 24); box:SetPoint("TOPLEFT", x, y)
+    Suite.Theme:Field(box); box:SetTextInsets(7, 7, 0, 0)
+    box:SetAutoFocus(false); Suite.Theme:Font(box, 12); box:SetMaxLetters(maximum)
     box:SetScript("OnEscapePressed", function() box:ClearFocus(); parent:Hide() end); return box
 end
 function Rules:Rows()
@@ -321,13 +321,12 @@ function Rules:Open(owner)
         local frame = CreateFrame("Frame", "WoWForeverSuiteKeepRules", UIParent, "BackdropTemplate"); self.frame = frame
         frame:SetSize(650, 620); frame:SetClampedToScreen(true); frame:SetFrameStrata("DIALOG"); frame:EnableMouse(true)
         frame:SetPoint("CENTER", UIParent, "CENTER")
-        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        frame:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(frame, 0.85)
+        Suite.Theme:Panel(frame)
         if UISpecialFrames then table.insert(UISpecialFrames, "WoWForeverSuiteKeepRules") end
         local header = Suite.WindowDragHeader(frame, 40, 40)
         Label(header, "Item Keep Rules", 14, -14, 580, 17)
         Suite.BindWindowDrag(frame, header)
-        Label(frame, "Sell, trash and sorting rules apply to every character. Reserves belong to this character.\nAffects Suite actions only. Manual game and other-addon actions remain under your control.", 14, -47, 620, 11)
+        Label(frame, "Sell, trash and sorting rules apply to every character. Reserves belong to this character.\nAffects Suite actions only. Manual game and other-addon actions remain under your control.", 14, -47, 620, 11):SetHeight(32)
         local close = Suite.Theme:IconButton(frame, "Close keep rules", function() frame:Hide() end)
         close:SetSize(24, 24); close:SetPoint("TOPRIGHT", -8, -8)
         local function Button(text, x, y, width, callback)
@@ -388,6 +387,8 @@ function Rules:Open(owner)
         frame.remove = Button("Remove item", 166, -550, 140, function()
             self:ConfirmRemoveRule(ItemID(frame.item:GetText()))
         end)
+        Suite.Theme:StyleAction(frame.save, "primary")
+        Suite.Theme:StyleAction(frame.remove, "danger")
         for _, input in ipairs({ frame.item, frame.reserve }) do input:SetScript("OnTextChanged", function(box)
             if box == frame.item and not self.loading then self.selectedID = nil end
             CancelRemoval()

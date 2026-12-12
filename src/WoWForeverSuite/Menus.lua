@@ -69,8 +69,7 @@ function Menus:Create()
     local list = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     self.list = list
     list:SetWidth(WIDTH); list:SetClampedToScreen(true); list:EnableMouse(true); list:EnableMouseWheel(true)
-    list:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    list:SetBackdropColor(0.035, 0.05, 0.065, 1); Suite.Theme:Backdrop(list, 0.85)
+    Suite.Theme:Panel(list)
     local function Wheel(_, delta)
         if InCombatLockdown() or not Suite.IsReadable(delta) or type(delta) ~= "number"
             or delta ~= delta or math.abs(delta) == math.huge or delta == 0 then return end
@@ -96,7 +95,7 @@ function Menus:Create()
         self.rows[index] = button
     end
     self.more = list:CreateFontString(nil, "OVERLAY")
-    self.more:SetFont("Fonts\\FRIZQT__.TTF", 9, ""); self.more:SetTextColor(0.55, 0.65, 0.7)
+    Suite.Theme:Font(self.more, 10); self.more:SetTextColor(unpack(Suite.Theme.secondary))
     self.more:SetPoint("BOTTOMRIGHT", -4, 0); self.more:SetText("Scroll for more")
 end
 

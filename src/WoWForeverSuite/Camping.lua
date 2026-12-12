@@ -19,7 +19,7 @@ local function Surface(frame)
 end
 local function Label(parent, size, r, g, b)
     local label = parent:CreateFontString(nil, "OVERLAY")
-    label:SetFont("Fonts\\FRIZQT__.TTF", size, "")
+    Suite.Theme:Font(label, size, true)
     label:SetTextColor(r, g, b)
     return label
 end
@@ -219,7 +219,7 @@ function Camping:Build()
         choice.caption = Label(choice, 11, 0.88, 0.91, 0.93)
         choice.caption:SetPoint("LEFT", 8, 0); choice.caption:SetText(pose.label)
         choice:SetScript("OnClick", function() self:SelectPose(key) end)
-        choice:SetScript("OnEnter", function() choice:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" }); choice:SetBackdropColor(0.1, 0.2, 0.21, 1) end)
+        choice:SetScript("OnEnter", function() choice:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" }); choice:SetBackdropColor(unpack(Suite.Theme.active)) end)
         choice:SetScript("OnLeave", function() choice:SetBackdropColor(0, 0, 0, 0) end)
         self.poseButtons[index] = choice
     end

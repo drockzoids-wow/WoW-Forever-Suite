@@ -174,8 +174,8 @@ function Routes:MaterialClick(row, button)
     return true
 end
 local function Label(parent, size, width)
-    local label = parent:CreateFontString(nil, "OVERLAY"); label:SetFont("Fonts\\FRIZQT__.TTF", size, "")
-    label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetWordWrap(true); label:SetTextColor(0.88, 0.91, 0.93)
+    local label = parent:CreateFontString(nil, "OVERLAY"); Suite.Theme:Font(label, size)
+    label:SetSize(width, size + 5); label:SetJustifyH("LEFT"); label:SetWordWrap(true); label:SetTextColor(0.88, 0.91, 0.93)
     return label
 end
 function Routes:Render(guide, rank, y)
@@ -229,10 +229,10 @@ function Routes:Render(guide, rank, y)
         widget.icon:SetTexture(leveling:RecipeIcon(entry.id))
         widget.title:SetText(entry.name .. " · " .. (entry.learned == false and "Not learned" or "Training unknown"))
         widget.title:SetTextColor(unpack(entry.learned == false and { 1, 0.74, 0.44 } or { 0.6, 0.72, 0.76 }))
-        local top = math.max(32, widget.title:GetStringHeight() + 6)
+        local top = math.max(32, Suite.Theme:FitWrappedLabel(widget.title) + 6)
         widget.detail:ClearAllPoints(); widget.detail:SetPoint("TOPLEFT", 0, -top)
         widget.detail:SetText("Guide skill " .. table.concat(entry.ranges, ", ") .. " · " .. entry.kind .. "\n" .. entry.source .. "\n" .. entry.requirements)
-        local height = top + widget.detail:GetStringHeight() + 8
+        local height = top + Suite.Theme:FitWrappedLabel(widget.detail) + 8
         widget.action.recipeID, widget.action.guideIndex, widget.action.recipeRow = entry.id, leveling.selected, widget
         widget.action.recipeName = entry.name
         local location = entry.learned == false and leveling:RecipeLocation(entry.id, leveling:RecipeSource(entry.id))

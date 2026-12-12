@@ -1,5 +1,77 @@
 # Forever Suite in game testing
 
+## 1.0.39 review follow-up
+
+With FS Pet Care on a Hunter, delete or manually edit the General macro and check that the pet-frame picker disappears. Explicitly restore the macro and check that the picker returns with the previous food. In a group, put a teammate with an expiring buff ahead of a teammate with no buff in roster order. Confirm that the tooltip names the same person the click buffs. Both cases have substitute tests and await live checks.
+
+## Action button corners — December 11, 2026
+
+Player confirmed the white dots disappeared in game. Build, Interface and scale unreported.
+
+Remaining checks. Record build and Interface. With Suite action bar skin enabled, compare the R spell, empty F slot and S1–S4 question marks at the original scale and a smaller scale. Check all four inner corners for white specks and compare outer corner brightness with the straight borders. Hover, press, change pages and trigger a cooldown. Check icon alignment, key labels, state fills and swipe coverage. Disable and reenable the skin and repeat after reload.
+
+## Native buff action experiment — December 11, 2026
+
+Player reported Power Word: Fortitude gave +10 Stamina to level 8 and level 12 characters, consistent with [rank 2](https://www.foreverdb.app/en/forever/spells/1244/power-word-fortitude), and rank 3 on self. Build, Interface and input path unreported. Check levels 13 and 14 to confirm the predicted rank 3 boundary.
+
+Remaining checks. Record build and Interface. On a fresh profile and an existing profile, verify the option starts off. Put a learned high-rank buff from the spellbook on the main bar and a side bar. Note macro count and keybinds. Enable Automatically downrank buffs under Action Bars, reload and repeat the rank boundary cases below without creating macros. Test left clicks with a selected player, unmodified keybinds with world and unit-frame mouseovers, both key-down settings, no recipient, self-cast modifiers and an existing #showtooltip macro. Confirm actual aura ranks and unchanged slots, bindings and macro count.
+
+Drag a different spell into the slot, switch pages and forms, and return to the buff. Enter combat while hovering a low-level player. Verify ordinary native casts in combat and ranking again afterward. Disable during combat and verify restoration on exit. Repeat with other action-bar addons enabled. Check for blocked actions, missed or duplicate casts and new taint log entries.
+
+## Auto rank class macros — December 11, 2026
+
+Pending in game. Record build and Interface. Disable reminders and automatic macro updates. Create an Auto rank macro under Macros, drag it from General to a bound slot and reload. Test both key-down settings. With Arcane Intellect ranks 1–3 learned, target level 18 and hover a level 17 friendly unit frame. Verify rank 2 lands on the mouseover and rank 3 on the target after moving away. Check world mouseover, rapid swaps, hostile or dead mouseover, no friendly recipient, hidden lower ranks and range failures. Confirm the actual aura rank and unchanged target. Repeat at levels 49 and 50 with Fortitude rank 6.
+
+Enter combat with a low-level mouseover and check the ordinary combat cast on an eligible recipient. After combat verify rank selection resumes. Check for blocked actions, duplicate casts and taint. Verify existing macros, action slots and group reminders are unchanged.
+
+## World map first render in combat — December 11, 2026
+
+Record build and Interface. With terrain reveal enabled in a supported zone with unexplored areas, reload with the map closed. Enter combat before opening the map for the first time. Open and zoom the map. Check that native artwork remains visible without Lua errors or blocked actions. Keep the map open until combat ends and check that reveal appears automatically. In a later combat, reopen the prepared map and check terrain updates. Repeat with outlines enabled. In-game verification pending.
+
+## Training Planner row hover — December 11, 2026
+
+After /reload, open /wfs training out of combat. On an Alliance character, choose Weapons, Base costs and Woo Ping. Hover Two-Handed Swords repeatedly. Check the current skill state, 0g 10s 0c base price and required level 1, then move away and verify the tooltip closes. Hover the first row, switch to Class and hover the same position. Verify the new offering, state and price appear without stale details or a Lua error. Record the client build and Interface. In-game retest pending.
+
+## Suite-wide visual consistency — December 11, 2026
+
+Record /wfs status, build, Interface and UI scale. Native checks remain pending.
+
+1. Open Home, section cards and search results in both layouts. Check long profile names, wrapped descriptions, active tabs and shortcut captions. Stage a profile deletion, cancel and stage a profile switch. Confirm the same button changes style without changing the saved profile.
+2. Compare Training Planner, Contacts, bank and inventory, Restock, item rules, talent and profession panels, menus and support windows. Try keyboard focus, numeric entry, Escape, clear, copy and close. Verify that fields, active actions and disabled labels remain recognizable with white, dark and class borders. Check talent guide start and stop against the selection mark.
+3. At normal and low scale, compare the minimap, leveling tracker, meter header and rows, item levels, nameplates, target threat, camping and reminders over bright and dark scenes. Check countdowns, proc names, overlapping icons and long zone names. Confirm custom meter size, class and quality colors, and native fonts on disabling the modules.
+4. Enter and leave combat with enabled reminders and trackers. Confirm no layout jumps, missing text, blocked actions or new taint. Check a reload with existing settings and a fresh profile.
+
+## Panel readability — December 11, 2026
+
+Record the running build and Interface. Native verification is pending.
+
+1. After /reload, open /wfs Home. Check the profile caption, page title, all six card titles and four tool captions. Visit a section and return, then verify the four cards in tabbed Home. Check both settings layouts at normal and smallest play scale. Verify wrapped help, search results, section headings, switches, scrolling and the last action on each page. Try a light custom border and class borders.
+2. In /wfs training, switch Class and Weapons and check the underline moves. Try recorded costs, pin and unpin, an empty search, long spell names, six rows, unknown prices and insufficient funds. Check row tooltips, price alignment, the totals divider and disabled paging controls.
+3. Check Character Dashboard, mail editor, profiles, Restock, Supply Checklist, Item Keep Rules, Macro Builder, Talent Builds and profession menus. Verify selections, dropdowns, disabled labels, save and removal controls after reopening, scrolling and combat transitions. Look for missing glyphs, clipping, blocked actions and Lua errors. Confirm custom meter fonts remain unchanged.
+
+## Pet-frame food picker — December 11, 2026
+
+1. On a Hunter with a summoned pet and two compatible foods in bags, create **FS Pet Care** in Macro Builder. Close the Suite panel and Blizzard's Macros window. Verify the food icon appears just beyond the native pet frame and leaves the happiness indicator usable. Check the layout at your normal and smallest play scales.
+2. Open the picker and check icons, stack totals and the marked choice. Select the other food, use the existing **FS Pet Care** action-bar button, and confirm the new food is used. Reload and verify the selection in both pickers.
+3. Open the picker and enter combat. Check that it closes and can't reopen until combat ends. Dismiss or switch pets and verify that the button follows the native pet frame and that the choices match the current pet. Try a selection with Blizzard's Macros window open and confirm the previous choice remains selected. Record the running build, Interface and any Lua or taint errors.
+
+## Memory captures — December 11, 2026
+
+1. Load the development build and confirm `/wfsmemory` shows help. With the same character and enabled addons, reload with the map, bags, and character frame closed. Stay out of combat. Run `/wfsmemory idle`, wait five seconds and run `/wfsmemory stop` for a background comparison.
+2. From a reload, run `/wfsmemory map`, open the world map to the affected zone, wait five seconds and run `/wfsmemory stop` while the map is open. Record the zone and whether **Outlines** and **Reveal unexplored areas** were enabled. Repeat without reloading to measure a warm reopen. If the first open spikes, repeat from a reload with both options off and then with each enabled individually.
+3. Repeat the first-open and warm-reopen captures separately with `/wfsmemory bags` and `/wfsmemory character`. Open only the indicated window. Capture chat output, including Suite’s before/after totals, widget changes, and module rows. An additional reading after closing and idling shows how much of the jump persists.
+4. Try `/wfsmemory cancel` during a capture, then start a fresh capture. Verify normal item-level labels, map toggles, drag headers and macro updates. Check the first Lua or taint error if one occurs. Module heap values track net shared Lua usage during sampled code. The client reports total memory attribution for Suite.
+
+For an extended session, run `/wfsmemory watch` after loading the development build, then play normally. `/wfsmemory watch status` shows progress and the sampled peak. Let it stop at one hour or run `/wfsmemory watch stop` after reproducing a spike. Reload to write `WoWForeverSuiteTestDiagnosticsDB.memoryWatch` to disk. Compare rows around `riseSample` and `peakSample`, including preceding event counts and changes in window visibility. Confirm the saved log contains the client build, baseline, elapsed timestamps and completion reason, and that reloading leaves the watch stopped. The latest watch replaces the previous one when you start it.
+
+## Party buff coverage — December 10, 2026
+
+1. Enable **Party / raid buffs I can cast** and party with two other players. Have one receive your buff rank or a higher rank from another caster while the other remains unbuffed. Check that only the unbuffed teammate appears under **Missing**. Repeat with the group version, such as Arcane Brilliance or Prayer of Fortitude.
+2. Apply a known lower rank to an eligible teammate while you know a higher rank. The tooltip should list that teammate under **Higher rank available**. Missing or expiring recipients should be served first. Have someone else apply equivalent coverage and confirm the upgrade disappears.
+3. With expiry reminders on, keep one buff nearly expired and another missing. Check that the affected names appear on their respective tooltip lines. Enter combat with combat reminders enabled and check that the active lower rank supplies coverage in the native display. Record the running build, Interface, tooltip result and any Lua or taint errors.
+
+Lua 5.1 syntax, TOCs and 58,790 offline behavior assertions passed. Cases cover rank and group spell IDs, coverage with unknown strength, tooltip wording, click priority, and live aura rechecks with API substitutes. In-game verification is pending.
+
 ## Automatic supply macros and built-in features — December 10, 2026
 
 1. With an existing FS Bandage on a bar and Macro Builder closed, buy a stronger bandage while still carrying a weaker one. Confirm the icon and first use follow the stronger bandage. Repeat with an explicit preference and exhaust the preferred supply, then restock it. Verify that the same macro slot is retained.
@@ -23,6 +95,7 @@
 1. Open a partly discovered Mulgore map and confirm **Outlines: Off** appears inside the upper-right map viewport. Toggle it on with terrain reveal disabled. Check the stepped terrain polygons and compare them with the native player marker. Zoom and pan near the edges, and repeat in maximized and minimized modes and at a small UI scale. The control should stay fixed while the polygons follow the map.
 2. Compare a terrain outline with nearby terrain as you walk into a new area. Record where discovery occurs relative to the outline and check that the entire outline disappears. Switch zones, revisit a fully explored zone, and close, reopen and reload. Check that a map rectangle appears where there is no matching terrain data.
 3. Check outlines with terrain reveal on at 0% and 60%, then turn outlines off. Check native map pins, zoom and window controls. Verify combat uses the prepared texture pool and a larger map that needs more edges waits until combat ends. Record the actual client build, Interface version, appearance and any taint errors.
+4. On a character missing the area, approach The Infectis Scar (uiMapID 1423) with Outlines on and terrain reveal off. The terrain outline lies west of its fog texture. Record player map coordinates at the first entry into the outline and at the discovery notification, and check whether the matching native fog clears and the Suite outline disappears. Repeat for The Uplands (uiMapID 1416) and Shen'dralas (uiMapID 2652) when available. Record the route and any change of floor or indoor status if the expected credit does not fire.
 
 ## Profession routes and shopping plans — December 9, 2026
 
