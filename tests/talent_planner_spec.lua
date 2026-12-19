@@ -998,6 +998,13 @@ do
                 local spell = data.spells[key]
                 ranks[spell] = (ranks[spell] or 0) + 1
             end
+            if data.id == "destruction-warlock-ranged-dps-pve-spec-builds-talents:2" then
+                equal(ranks[427712],3,"Pandemic Destruction takes all three Pandemic ranks")
+                equal(ranks[18788],nil,"Pandemic leaves Demonic Sacrifice to the Fire variant")
+            elseif data.id == "destruction-warlock-ranged-dps-pve-spec-builds-talents:1" then
+                equal(ranks[18788],1,"existing Destruction references retain Demonic Sacrifice")
+                equal(ranks[427712],nil,"the original Destruction variant stays distinct from Pandemic")
+            end
             for spell, rank in pairs(ranks) do maxima[spell] = math.max(maxima[spell] or 0, rank) end
         end
         local nodeID = 8000
@@ -1090,7 +1097,8 @@ do
         end
         Suite.db.talentPlannerFullBuild=false
     end
-    equal(count-levelingCount,47,"all 47 sourced endgame variants are covered")
+    equal(ids["destruction-warlock-ranged-dps-pve-spec-builds-talents:2"],true,"Pandemic has its own stable preset ID")
+    equal(count-levelingCount,48,"all 48 sourced endgame variants are covered")
     equal(levelingCount,27,"all 27 Forever talent specs have leveling paths")
     equal(worldCount,3,"three world/PvP variants are not mislabeled as PvE")
     planner:CloseStarterPanel(); planner:StopGuide()

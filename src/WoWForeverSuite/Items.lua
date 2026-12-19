@@ -269,30 +269,40 @@ function Items:VisibleFrame(frame)
     return self:UsableFrame(frame) and Read(frame.IsVisible, frame) == true
 end
 
-function Items:VisitContainer(frame)
-    if not Suite.db or not Suite.db.itemLevels then return end
+function Items:VisitContainer(frame, carried)
+    if not Suite.db then return end
+    local showMarks = carried and Suite.db.autoSellJunk and next(Suite.Vendor.marks)
+    if not Suite.db.itemLevels and not showMarks then return end
     if not self:UsableFrame(frame) or WaitingForBank(frame) then return end
     if not self.containers[frame] then
         self.containers[frame] = true
-        frame:HookScript("OnShow", function() self:VisitContainer(frame) end)
+        frame:HookScript("OnShow", function() self:VisitContainer(frame, carried) end)
         for _, method in ipairs({ "UpdateItems", "GenerateItemSlotsForSelectedTab", "RefreshAllItemsForSelectedTab" }) do
-            if frame[method] then hooksecurefunc(frame, method, function() self:VisitContainer(frame) end) end
+            if frame[method] then hooksecurefunc(frame, method, function() self:VisitContainer(frame, carried) end) end
         end
     end
     if not self:VisibleFrame(frame) then return end
     if frame.EnumerateValidItems then
         -- Bags yield index/button; bank pools yield button/active-marker.
         for first, second in frame:EnumerateValidItems() do
-            if Suite.IsReadable(first) then self:Track(type(first) == "number" and second or first) end
+            if Suite.IsReadable(first) then
+                local button = type(first) == "number" and second or first
+                if showMarks then Suite.Vendor:UpdateBadge(button) end
+                if Suite.db.itemLevels then self:Track(button) end
+            end
         end
     end
 end
 
-function Items:ScanContainers()
-    self:VisitContainer(ContainerFrameCombinedBags)
+function Items:ScanBags()
+    self:VisitContainer(ContainerFrameCombinedBags, true)
     if ContainerFrameContainer and ContainerFrameContainer.ContainerFrames then
-        for _, frame in ipairs(ContainerFrameContainer.ContainerFrames) do self:VisitContainer(frame) end
+        for _, frame in ipairs(ContainerFrameContainer.ContainerFrames) do self:VisitContainer(frame, true) end
     end
+end
+
+function Items:ScanContainers()
+    self:ScanBags()
     self:VisitContainer(BankFrame and BankFrame.BankPanel or BankPanel)
 end
 

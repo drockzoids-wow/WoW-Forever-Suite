@@ -1,5 +1,28 @@
 # WoW Forever addon development reference
 
+
+## Endgame talent audit — December 19, 2026
+
+Compared 48 Icy Veins calculator exports with their source revisions, the current 71427-116dcc74 calculator data and the Zephras 71427 spell and node records. All 51-point allocations satisfy rank caps, tree spending and prerequisites. The existing 71139 planner fixture resolved all 75 presets, reconstructing 15 endgame orders. That fixture predates the current calculator data. See [the allocation changes](talent-preset-sources.md) for source discrepancies. Native testing remains pending.
+
+## Mark a stack for the next vendor visit — December 19, 2026
+
+Store the item GUID, ID and quantity in the per-character vendorMarks table. GLOBAL_MOUSE_DOWN observes Shift + middle-click over a bag slot without changing native click scripts. Recheck identity, count, bag exclusions and keep rules before every individual sale. Slow prioritizes marked stacks inside its 12-stack limit. Instant keeps the native gray-only bulk operation and journal separate, then processes up to 12 marked stacks individually. A changed quantity pauses the mark. Consume marks at submission to prevent resale after immediate close and Buyback. A rejected sale needs a new mark. A missing GUID never authorizes a non-gray sale. The bag scanner draws an independent bags-junkcoin overlay for matching stacks even with item levels off. Leave the native JunkIcon and item shading untouched.
+
+## First login Contacts tip — December 13, 2026
+
+The player confirmed that selecting the server type restored their alts. Detect the first Suite login before rebuilding WoWForeverSuiteCharDB. Carry contactsTipSeen through character initialization, keeping it false until acknowledgment. Show the notice on world entry outside combat even when Mailbox Contacts is off. Existing character saves without that field retain the earlier unresolved login behavior. No account contact changes.
+
+## New character Contacts — December 12, 2026
+
+The screenshot showed the unresolved server type state. The account file still contained 11 GUID contacts. A new GUID lacks the previous characters' saved choices, so the scoped list was empty. Count other regional GUID contacts after inventory seeding, including per-character choices. Reuse the existing picker and persistence without inferring a new character's server type from other characters.
+
+## Restricted texture on raid combat exit — December 11, 2026
+
+The player reported a single Theme.lua:161 SetColorTexture error after dying in a raid at 22:36:04. Installed 1.0.39 Theme.lua matched the release. The installed executable reported 1.60.1.71346. Running build and Interface remain unconfirmed. The stack identifies a flat border edge but does not identify its parent.
+
+An in-combat registration queues borderTheme. PLAYER_REGEN_ENABLED drains the pending callbacks and repaints registered borders. The cached 70862 SimpleTextureBase API marks SetColorTexture as checking ForbiddenAspect.SetTexture, separate from explicit IsForbidden. A substitute allowing the object but rejecting this operation reproduced the reported exception. Theme:Paint now checks the specific aspect when available and isolates native texture write failures. A skipped edge keeps its last successful RGB and remains eligible for a later refresh. No changes to saved data or the installed addon.
+
 ## 1.0.39 release review — December 11, 2026
 
 Reviewed changes since v1.0.38. A saved Pet Care creation flag could outlive the owned General macro. Use the complete General scan to show the pet-frame picker only for a matching, unambiguous macro. Clear the picker entry on loss of ownership so an open menu cannot act on stale state. Preserve the saved food and protect external edits.

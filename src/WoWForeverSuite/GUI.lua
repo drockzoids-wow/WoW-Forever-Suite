@@ -214,8 +214,8 @@ local pages = {
     vendor = { title = "Ready for the next trip.", description = "Open shops, repair your gear and choose how to clear gray-quality junk.", rows = {
         { key = "autoRepair", label = "Automatically repair", help = "Repair when you visit a vendor who offers repairs." },
         { action = "repairSource", label = "Repair funding", help = "Personal uses your gold. Guild requires full permitted guild funds.\nGuild mode skips repairs if those funds are unavailable." },
-        { key = "autoSellJunk", label = "Automatically sell junk", help = "Clear gray-quality items when you visit a vendor.\nBoth modes respect bags excluded from junk selling." },
-        { action = "junkMode", label = "Junk sale mode", help = "Slow sells one stack at a time, up to 12 per vendor visit.\nInstant sells permanently and accepts the junk-sale popup for you." },
+        { key = "autoSellJunk", label = "Automatically sell junk", help = "Sell grays and marked stacks at your next vendor.\nShift + middle-click a bag item to mark or unmark it.\nExcluded bags and keep rules still apply." },
+        { action = "junkMode", label = "Junk sale mode", help = "Slow sells one stack at a time, up to 12 per vendor visit.\nInstant permanently sells grays, then sells up to 12 marked stacks." },
         { action = "junkDetails", label = "Sale and recovery", help = "", passive = true },
         { key = "autoVendor", label = "Automatically open vendor shops", help = "Open the shop when it is the only service and no quests remain listed.\nInformational chat is ignored; quests and several services wait for your choice.\nHold Shift when talking to keep the menu open." },
         { key = "vendorKnownItems", label = "Highlight already-known vendor items", help = "Green highlights and a checkmark mark learned or collected items.\nIncludes already-known recipes and collected pets; not ordinary bag contents." },
@@ -490,7 +490,7 @@ function GUI:Select(key, view)
             local help = data.help
             if data.action == "junkDetails" then
                 help = Suite.db.junkMode == "instant"
-                    and "Warning: items sold instantly aren't recoverable through Buyback.\nWith automatic selling on, permanent sales need no confirmation."
+                    and "Instant gray sales need no confirmation and aren't recoverable.\nMarked stacks sell separately and appear in Buyback until replaced."
                     or "Sold stacks are recoverable through the vendor's Buyback tab.\nStops at 12 stacks; later sales can replace them in Buyback."
             end
             -- The reused row must measure wrapped text without its old height limit.

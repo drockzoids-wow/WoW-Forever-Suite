@@ -1,7 +1,7 @@
 local _, Suite = ...
 local Planner = Suite.TalentPlanner
 -- Game spell IDs and ordered selections from 54 Icy Veins Forever guides.
--- Leveling and endgame exports reviewed December 4, 2026.
+-- Leveling reviewed December 4 and endgame reviewed December 19, 2026.
 local spells = {
     DRUID = { ["0"]=16814,["1"]=1223081,["2"]=16845,["3"]=16821,["4"]=1223082,["5"]=16819,["6"]=16918,["7"]=1223083,["8"]=5570,["9"]=16909,["A"]=17063,["B"]=17003,["C"]=17069,["D"]=17106,["E"]=16833,["F"]=17118,["G"]=17104,["H"]=1328621,["I"]=24968,["J"]=17111,["K"]=18562,["L"]=17116,["M"]=1309631,["N"]=17123,["O"]=17074,["P"]=408120,["a"]=16850,["b"]=17245,["c"]=16880,["d"]=408248,["e"]=408258,["f"]=24858,["g"]=16934,["h"]=17056,["i"]=17002,["j"]=16947,["k"]=16940,["l"]=16929,["m"]=16966,["n"]=16998,["o"]=1238122,["p"]=16942,["q"]=1328613,["r"]=1328617,["s"]=16972,["t"]=16958,["u"]=1322605,["v"]=17007,["w"]=1223242,["x"]=417051,["y"]=1223246,["z"]=407995 },
     HUNTER = { ["0"]=19552,["1"]=19583,["2"]=1223755,["3"]=19549,["4"]=19559,["5"]=24443,["6"]=19596,["7"]=19616,["8"]=19572,["9"]=19598,["A"]=19255,["B"]=19228,["C"]=19239,["D"]=19290,["E"]=19263,["F"]=19376,["G"]=1310627,["H"]=19306,["I"]=440529,["J"]=1310532,["K"]=1310496,["L"]=1317257,["M"]=19168,["N"]=1310533,["a"]=1293241,["b"]=19578,["c"]=19577,["d"]=19590,["e"]=19621,["f"]=19574,["g"]=19498,["h"]=19407,["i"]=19426,["j"]=1310661,["k"]=19416,["l"]=1223984,["m"]=415405,["n"]=19454,["o"]=415370,["p"]=1299346,["q"]=19485,["r"]=1223987,["s"]=19461,["t"]=19503,["u"]=19507,["v"]=1310687,["w"]=24293,["x"]=19295,["y"]=19184,["z"]=19159 },
@@ -17,7 +17,7 @@ Planner.presets, Planner.starters = {}, {}
 local function Add(class, spec, kind, variant, name, slug, order)
     local data = { id = slug .. ":" .. variant, spec = spec, kind = kind, name = name,
         source = "https://www.icy-veins.com/wow-forever/" .. slug,
-        reviewed = "2026-12-04",
+        reviewed = kind == "Leveling" and "2026-12-04" or "2026-12-19",
         order = order, spells = spells[class],
         tip = kind == "World" and "Full allocation for open-world and PvP play; not a level-by-level schedule."
             or kind == "Leveling" and "Level-by-level reference; bonus talent points may change your timing."
@@ -31,7 +31,7 @@ Planner.starters.DRUID = Add("DRUID", "Feral", "Leveling", "1", "Feral Leveling 
 Add("DRUID", "Restoration", "Leveling", "1", "Restoration Leveling Build", "restoration-druid-leveling", "00000AAAAADDD55442722118CCHCCCGKGGGGLMMMJJJOOOOOP11")
 Add("DRUID", "Balance", "PvE", "1", "Balance PvE Build", "balance-druid-ranged-dps-pve-spec-builds-talents", "000001111123344557999998cddd22fCCCCCDAAAAADDeeeeeBB")
 Add("DRUID", "Feral", "PvE", "1", "Feral Hybrid PvE", "feral-druid-melee-dps-and-tank-pve-spec-builds-talents", "gggggjjjiionnpprqsvwwssyyyyyzBBBBBCCCCC11111455ulll")
-Add("DRUID", "Feral", "PvE", "2", "Feral Tank PvE", "feral-druid-melee-dps-and-tank-pve-spec-builds-talents", "gggggjjjiionnpprsvwwssyyyyyzBBBBBCCCCC11111455lll4t")
+Add("DRUID", "Feral", "PvE", "2", "Feral Tank PvE", "feral-druid-melee-dps-and-tank-pve-spec-builds-talents", "gggggiijjjlllmmmnnpporsssvyyyyyzxxxxxwwquBBBBBCCCCC")
 Add("DRUID", "Feral", "PvE", "3", "Feral Cat PvE", "feral-druid-melee-dps-and-tank-pve-spec-builds-talents", "gggggiionnppsvwwssyyyyyBBBBBCCCCC11111454tthhhmmmqu")
 Add("DRUID", "Restoration", "PvE", "1", "Restoration PvE Build", "restoration-druid-healer-pve-spec-builds-talents", "0000055BBBBBCCCCCDDDGGGGGHJJJKMMMLOOOOOP11111447228")
 Planner.starters.HUNTER = Add("HUNTER", "Beast Mastery", "Leveling", "1", "Beast Mastery Leveling Build", "beast-mastery-hunter-leveling", "000002255144677a7779dd9999ceeefeiiiiilllllmmwwwwwjj")
@@ -68,35 +68,36 @@ Add("PRIEST", "Discipline", "Leveling", "1", "Discipline Leveling Build", "disci
 Add("PRIEST", "Holy", "Leveling", "1", "Holy Leveling Build", "holy-priest-leveling", "11BBBBBiiijjj22255555aaammmmnpmkkssrrrvuuwwxxxwwyw8")
 Planner.starters.PRIEST = Add("PRIEST", "Shadow", "Leveling", "1", "Shadow Leveling Build", "shadow-priest-leveling", "11BBBBBDDCCCGHHCzJIIIIIMMKKOOOOOP22222555aaaiiiKLzz")
 Add("PRIEST", "Discipline", "PvE", "1", "Discipline PvE Build", "discipline-priest-healer-pve-spec-builds-talents", "22222555558777aaa999dfffffeggghkkkkkmmmmmiiinpppssq")
-Add("PRIEST", "Holy", "PvE", "1", "Holy PvE Build", "holy-priest-healer-pve-spec-builds-talents", "jjjkkkkkmmmmmnpppssrrruuvwwwwwyxxx2222255555aaa8333")
+Add("PRIEST", "Holy", "PvE", "1", "Holy PvE Build", "holy-priest-healer-pve-spec-builds-talents", "jjjkkkkkmmmmmnppprrruuvwwwwwyxxx22222555aaa8333999d")
 Add("PRIEST", "Shadow", "PvE", "1", "Shadow PvE Build", "shadow-priest-ranged-dps-pve-spec-builds-talents", "zzzzzDDCCCCEGHHJIIIIIKKKMMLOOOOOPiii2222233355aaa55")
 Add("ROGUE", "Assassination", "Leveling", "1", "Assassination Leveling Build", "assassination-rogue-leveling", "1122233322c8855a9999gRRRRfffR9dAAAAAhhhjjmmmkkk66nn")
 Planner.starters.ROGUE = Add("ROGUE", "Combat", "Leveling", "1", "Combat Leveling Build", "combat-rogue-leveling", "iihhhmmlllom66nrvvwwtuuuusssssxuwSS1122233322c8855a")
 Add("ROGUE", "Subtlety", "Leveling", "1", "Subtlety Leveling Build", "subtlety-rogue-leveling", "AAAAAyyyLLJFFFKGKKzzNMBBBPPPPPQii2222233355chhhmmm5")
-Add("ROGUE", "Assassination", "PvE", "1", "Assassination PvE Build", "assassination-rogue-melee-dps-pve-spec-builds-talents", "2222233355c7788a99999RRRRRgfffdhhhjjmmmkkk66b5nnrvv")
-Add("ROGUE", "Combat", "PvE", "1", "Combat Strike PvE", "combat-rogue-melee-dps-pve-spec-builds-talents", "iihhhmmmpp66nnjrvvwwwSStuuuuusssssx2222233377555c8a")
-Add("ROGUE", "Combat", "PvE", "2", "Combat Dagger PvE", "combat-rogue-melee-dps-pve-spec-builds-talents", "iihhhkkkmmmnn66wwvvwrSStuuuuusssssx2222233377555c8a")
+Add("ROGUE", "Assassination", "PvE", "1", "Assassination PvE Build", "assassination-rogue-melee-dps-pve-spec-builds-talents", "22222333555c488999abbRRRRRgfffdiihhhkkkmmm66nnrwwwA")
+Add("ROGUE", "Combat", "PvE", "1", "Combat Strike PvE", "combat-rogue-melee-dps-pve-spec-builds-talents", "222223335554488ahhhiilmmmpp66nnrvvwwwSStuuuuusxssss")
+Add("ROGUE", "Combat", "PvE", "2", "Combat Dagger PvE", "combat-rogue-melee-dps-pve-spec-builds-talents", "iihhhkkkmmmnn66wwvvwrSStuuusssssx2222233355588AAAAA")
 Add("ROGUE", "Combat", "PvE", "3", "Combat Venom PvE", "combat-rogue-melee-dps-pve-spec-builds-talents", "hhhiilmmmppnn66rvvwwwSStusssss222223335554488a9999g")
-Add("ROGUE", "Subtlety", "PvE", "1", "Subtlety PvE Build", "subtlety-rogue-melee-dps-pve-spec-builds-talents", "AAAAAEEEBBKKKJLGByyNiiMFFFPPPPPQhhh1122233322c855L8")
+Add("ROGUE", "Subtlety", "PvE", "1", "Subtlety PvE Build", "subtlety-rogue-melee-dps-pve-spec-builds-talents", "AAAAADDLLyFFFJKKKGCCMNOPPPPPQhhiihm2222233355c5yymm")
 Add("SHAMAN", "Elemental", "Leveling", "1", "Elemental Leveling Build", "elemental-shaman-leveling", "111114445565000a8899cddd9eeeeefzzzzzAAADDGhhhhh00ii")
 Planner.starters.SHAMAN = Add("SHAMAN", "Enhancement", "Leveling", "1", "Enhancement Leveling Build", "enhancement-shaman-leveling", "hhhhhkkkiionnnisllrrvvtzzzzzAAAuuwCCG11111222556rrr")
 Add("SHAMAN", "Restoration", "Leveling", "1", "Restoration Leveling Build", "restoration-shaman-leveling", "zzzzzAAAyyGyyyFJHHHHLKKKHMMMMMNFFEEEhhhhhIIIIIiiiii")
 Add("SHAMAN", "Elemental", "PvE", "1", "Elemental Support PvE", "elemental-shaman-ranged-dps-pve-spec-builds-talents", "11111444000055568899dddceeeeef9hhhhzzzzzAAAGCCCCCBJ")
 Add("SHAMAN", "Elemental", "PvE", "2", "Elemental Damage PvE", "elemental-shaman-ranged-dps-pve-spec-builds-talents", "11111444000055568899dddceeeeef9hhhhzzzzzAAACCGh0iii")
 Add("SHAMAN", "Elemental", "World", "3", "Elemental World Build", "elemental-shaman-ranged-dps-pve-spec-builds-talents", "111114445565000a9998dddc8eeeeefzzzzzAAADDGhhhhh00ii")
-Add("SHAMAN", "Enhancement", "PvE", "1", "Enhancement Raid PvE", "enhancement-shaman-melee-dps-pve-spec-builds-talents", "hhhhhkkkiiinnnorrrrrsvvuutllwwwwwx11111555222336388")
-Add("SHAMAN", "Enhancement", "PvE", "2", "Enhancement Solo & Dungeons", "enhancement-shaman-melee-dps-pve-spec-builds-talents", "hhhhhiikkkonnnillsrrrrrvvuutwwxzzzzzAAA000005552226")
+Add("SHAMAN", "Enhancement", "PvE", "1", "Enhancement Raid PvE", "enhancement-shaman-melee-dps-pve-spec-builds-talents", "iiiiihhhhhkkkonrrrrrsllvvuutwwwwwx11111222555633388")
+Add("SHAMAN", "Enhancement", "PvE", "2", "Enhancement Solo & Dungeons", "enhancement-shaman-melee-dps-pve-spec-builds-talents", "hhhhhiiiiikkknoslrrlrrrvvuutwwwwwxzzzzzAAA000002225")
 Add("SHAMAN", "Restoration", "PvE", "1", "Restoration PvE Build", "restoration-shaman-healer-pve-spec-builds-talents", "zzzzzAAAyyGyyyFJHHHHLKKKHMMMMMNFFEEEhhhhhIIIIIiiiii")
 Planner.starters.WARLOCK = Add("WARLOCK", "Affliction", "Leveling", "1", "Affliction Leveling Build", "affliction-warlock-leveling", "111122222366999bbaaadjjjjjllnnnqaa30fffffg0eee55577")
 Add("WARLOCK", "Demonology", "Leveling", "1", "Demonology Leveling Build", "demonology-warlock-leveling", "kkkkkoonnnrrmmmuuutqwxxxlyyyyyz111122222066999aaaaa")
 Add("WARLOCK", "Destruction", "Leveling", "1", "Destruction Leveling Build", "destruction-warlock-leveling", "CCCCCFFFFFHAAGGKIIIJNNNMJOOOOOPJ1111jjjjjllnnnq00GG")
 Add("WARLOCK", "Affliction", "PvE", "1", "Affliction PvE Build", "affliction-warlock-ranged-dps-pve-spec-builds-talents", "00111112222266999aaaaabbdfffffgjjjjjllnnnqBBBBBeee8")
-Add("WARLOCK", "Demonology", "PvE", "1", "Demonology PvE Build", "demonology-warlock-ranged-dps-pve-spec-builds-talents", "CCCCCBBBBBGGGGGJJJ22kkkkkoonnnqppprruuuswxxxyyyyysz")
-Add("WARLOCK", "Destruction", "PvE", "1", "Destruction PvE Build", "destruction-warlock-ranged-dps-pve-spec-builds-talents", "1111122jjjjjllnnnqCCCCCFFFFFEEEGGGGGHJJJKMNNNOOOOOP")
+Add("WARLOCK", "Demonology", "PvE", "1", "Demonology PvE Build", "demonology-warlock-ranged-dps-pve-spec-builds-talents", "12jjjkkkkkonnnqpppssuuuxxxwyyyyyzCCCCCBBBBBGGGGGJJJ")
+Add("WARLOCK", "Destruction", "PvE", "1", "Destruction PvE Build", "destruction-warlock-ranged-dps-pve-spec-builds-talents", "0011111jjjjjllnnnq2CCCCCEEEFFGGGGGHKJJJMNNNFOOOOOPF")
+Add("WARLOCK", "Destruction", "PvE", "2", "Destruction Pandemic PvE", "destruction-warlock-ranged-dps-pve-spec-builds-talents", "001111122222999aaCCCCCFFFFFEEEGGGGGJJJHKMNNNOOOOOP8")
 Add("WARRIOR", "Arms", "Leveling", "1", "Arms Leveling Build", "arms-warrior-leveling", "22211553344467789997cbbddeedddgiiiiijjjjjqqqqqQyyaa")
 Planner.starters.WARRIOR = Add("WARRIOR", "Fury", "Leveling", "1", "Fury Leveling Build", "fury-warrior-leveling", "iiiiikkkkklllnnoooootnwwQppvvvxss11111334446yyqqqqq")
 Add("WARRIOR", "Protection", "Leveling", "1", "Protection Leveling Build", "protection-warrior-leveling", "zzzzzCCCDDFFDEHJIIIHNNNMHOOOOOP222iiiiikkkkkqqqqqQ1")
-Add("WARRIOR", "Arms", "PvE", "1", "Arms PvE Build", "arms-warrior-melee-dps-pve-spec-builds-talents", "0002224445567778999aabbcdddddeegiiiiikkkkkqqqqqQryy")
-Add("WARRIOR", "Fury", "PvE", "1", "Fury PvE Build", "fury-warrior-melee-dps-pve-spec-builds-talents", "000222444567775aaiiiiikkkkklllqqoooooQtssqppvvvx8qq")
+Add("WARRIOR", "Arms", "PvE", "1", "Arms PvE Build", "arms-warrior-melee-dps-pve-spec-builds-talents", "0002224445567778999aabbcdddddeegiiiiikkkkkqqqqqQrry")
+Add("WARRIOR", "Fury", "PvE", "1", "Fury PvE Build", "fury-warrior-melee-dps-pve-spec-builds-talents", "2220055444677708aaiiiiikkkkkqqllloooooQrrtssppvvxvq")
 Add("WARRIOR", "Protection", "PvE", "1", "Protection Raid PvE", "protection-warrior-tank-pve-spec-builds-talents", "zzzzzBBBBBEFFCCCHHHJLLMNNOOOOOP11111iiiiijjjjjqqqqq")
 Add("WARRIOR", "Protection", "PvE", "2", "Protection Dungeon PvE", "protection-warrior-tank-pve-spec-builds-talents", "zzzzzCCCDDEFFHHHDJKKNNNMLOOOOOPiiiiijjjjjmqqqqQqL11")

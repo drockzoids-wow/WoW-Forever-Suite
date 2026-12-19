@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.39"
+Suite.version = "1.0.40"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -193,11 +193,14 @@ events:SetScript("OnEvent", function(_, event, name, second)
         local itemReserves = Suite.ItemRules:InitializeCharacter(character.itemReserves)
         local chatHistory = Suite.ChatHistory:InitializeCharacter(character.chatHistory)
         local talentGuide = Suite.TalentPlanner:InitializeGuide(character.talentGuide)
+        local previousCharacter = WoWForeverSuiteCharDB
         WoWForeverSuiteCharDB = Suite.Macros:Initialize(character)
+        Suite.Mail:InitializeContactTip(previousCharacter, WoWForeverSuiteCharDB)
         WoWForeverSuiteCharDB.leveling = leveling
         WoWForeverSuiteCharDB.training = training
         WoWForeverSuiteCharDB.supplies = supplies
         WoWForeverSuiteCharDB.itemReserves = itemReserves
+        WoWForeverSuiteCharDB.vendorMarks = Suite.Vendor:LoadMarks(character.vendorMarks)
         WoWForeverSuiteCharDB.chatHistory = chatHistory
         WoWForeverSuiteCharDB.talentGuide = talentGuide
         WoWForeverSuiteCharDB.windowPositions = windowPositions
@@ -220,6 +223,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
     elseif event == "PLAYER_ENTERING_WORLD" then
         Suite.Leveling:OnWorld(name, second)
         Suite.Setup:OnLogin()
+        Suite.Mail:ShowContactTip()
     elseif event == "PLAYER_LOGOUT" then
         Suite.Profiles:SaveActive()
         Suite.Leveling:SaveSession()

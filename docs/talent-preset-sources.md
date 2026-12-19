@@ -1,5 +1,29 @@
 # Built-in talent preset sources
 
+## December 19, 2026
+
+The library now has 27 leveling and 48 endgame presets (45 PvE and three World/PvP). All 27 spec guides were checked. Twelve allocations changed and Pandemic is new. The remaining 35 endgame orders and all leveling schedules are unchanged. Survival Hunter keeps its existing IDs despite the guide reordering its four builds.
+
+| Preset | Tree points | Calculator |
+| --- | --- | --- |
+| Feral Tank PvE | 0/41/10 | [druid](https://www.icy-veins.com/wow-forever/druid-talent-calculator#tc-gggggiijjjlllmmmnnpporsssvyyyyyzxxxxxwwquBBBBBCCCCC~71346-414c5d92) |
+| Holy Priest | 19/32/0 | [priest](https://www.icy-veins.com/wow-forever/priest-talent-calculator#tc-jjjkkkkkmmmmmnppprrruuvwwwwwyxxx22222555aaa8333999d~70755-d1899b7d) |
+| Assassination PvE Build | 31/19/1 | [rogue](https://www.icy-veins.com/wow-forever/rogue-talent-calculator#tc-22222333555c488999abbRRRRRgfffdiihhhkkkmmm66nnrwwwA~70755-6b631983) |
+| Combat Strike PvE | 16/35/0 | [rogue](https://www.icy-veins.com/wow-forever/rogue-talent-calculator#tc-222223335554488ahhhiilmmmpp66nnrvvwwwSStuuuuusxssss~70755-6b631983) |
+| Combat Dagger PvE | 13/33/5 | [rogue](https://www.icy-veins.com/wow-forever/rogue-talent-calculator#tc-iihhhkkkmmmnn66wwvvwrSStuuusssssx2222233355588AAAAA~70755-6b631983) |
+| Subtlety PvE Build | 12/8/31 | [rogue](https://www.icy-veins.com/wow-forever/rogue-talent-calculator#tc-AAAAADDLLyFFFJKKKGCCMNOPPPPPQhhiihm2222233355c5yymm~71309-de92effd) |
+| Enhancement Raid PvE | 17/34/0 | [shaman](https://www.icy-veins.com/wow-forever/shaman-talent-calculator#tc-iiiiihhhhhkkkonrrrrrsllvvuutwwwwwx11111222555633388~71309-de92effd) |
+| Enhancement Solo & Dungeons | 9/34/8 | [shaman](https://www.icy-veins.com/wow-forever/shaman-talent-calculator#tc-hhhhhiiiiikkknoslrrlrrrvvuutwwwwwxzzzzzAAA000002225~71309-de92effd) |
+| Demonology PvE Build | 2/31/18 | [warlock](https://www.icy-veins.com/wow-forever/warlock-talent-calculator#tc-12jjjkkkkkonnnqpppssuuuxxxwyyyyyzCCCCCBBBBBGGGGGJJJ~71427-116dcc74) |
+| Destruction PvE Build | 8/11/32 | [warlock](https://www.icy-veins.com/wow-forever/warlock-talent-calculator#tc-0011111jjjjjllnnnq2CCCCCEEEFFGGGGGHKJJJMNNNFOOOOOPF~71427-116dcc74) |
+| Destruction Pandemic PvE | 18/0/33 | [warlock](https://www.icy-veins.com/wow-forever/warlock-talent-calculator#tc-001111122222999aaCCCCCFFFFFEEEGGGGGJJJHKMNNNOOOOOP8~71427-116dcc74) |
+| Arms PvE Build | 32/18/1 | [warrior](https://www.icy-veins.com/wow-forever/warrior-talent-calculator#tc-0002224445567778999aabbcdddddeegiiiiikkkkkqqqqqQrry~71427-116dcc74) |
+| Fury PvE Build | 18/33/0 | [warrior](https://www.icy-veins.com/wow-forever/warrior-talent-calculator#tc-2220055444677708aaiiiiikkkkkqqllloooooQrrtssppvvxvq~71427-116dcc74) |
+
+The Arms export spends two points in Improved Execute and one in Improved Bloodrage, giving 32/18/1 despite the prose saying 32/17/2. The Subtlety export resolves the guide's conflicting totals to 12/8/31. The first Destruction ID still selects Demonic Sacrifice. Variant 2 selects Pandemic. Spell and rank checks used the [calculator revision index](https://static.icy-veins.com/r2/icydb/wowf/talents/index.json) and [Zephras 71427 data, CC BY 4.0](https://zephras.com/data/forever/enUS/talents/1.60.1.71427.json).
+
+## Earlier reviews
+
 Endgame reviewed November 28, 2026. All 27 Icy Veins Forever spec guides supply 45 builds across nine classes. The library includes 42 PvE and three World/PvP allocations. Feral has separate hybrid, bear tank, and cat damage presets. Beast Mastery, Marksmanship, and Elemental have World/PvP variants.
 
 The refresh changes Balance Druid, Holy Paladin, Enhancement Shaman's solo and dungeon variant, and Affliction Warlock. Fury Warrior follows the updated point order with the same final ranks. Protection Warrior has separate raid and dungeon options. Each exported 51-point order was checked against the ranks displayed in its guide and against the spell IDs and rank limits in the nine current standalone calculators.
@@ -28,7 +52,7 @@ The build 71139 fixture validates all 74 presets. Sixteen endgame exports use a 
 
 Existing per-class default specs remain the legacy reference when old character guide state has no preset ID. New guides and passive references retain the specific source/variant ID; removed or foreign IDs do not fall back to another spec. The source links below are also available in-game, offline, in each preview.
 
-The Leveling Builds category contains the 27 point-by-point leveling schedules. The Endgame Builds category contains the 47 complete level-60 allocations, including PvE and World/PvP alternatives. Previews retain individual spec names and return to their matching category.
+The Leveling Builds category contains the 27 point-by-point leveling schedules. The Endgame Builds category contains the 48 complete level-60 allocations, including PvE and World/PvP alternatives. Previews retain individual spec names and return to their matching category.
 
 | Class | Spec | Leveling guide | Spec talent guide | Full-build variants |
 | --- | --- | --- | --- | ---: |
@@ -55,7 +79,7 @@ The Leveling Builds category contains the 27 point-by-point leveling schedules. 
 | Shaman | Restoration | [Leveling](https://www.icy-veins.com/wow-forever/restoration-shaman-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/restoration-shaman-healer-pve-spec-builds-talents) | 1 |
 | Warlock | Affliction | [Leveling](https://www.icy-veins.com/wow-forever/affliction-warlock-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/affliction-warlock-ranged-dps-pve-spec-builds-talents) | 1 |
 | Warlock | Demonology | [Leveling](https://www.icy-veins.com/wow-forever/demonology-warlock-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/demonology-warlock-ranged-dps-pve-spec-builds-talents) | 1 |
-| Warlock | Destruction | [Leveling](https://www.icy-veins.com/wow-forever/destruction-warlock-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/destruction-warlock-ranged-dps-pve-spec-builds-talents) | 1 |
+| Warlock | Destruction | [Leveling](https://www.icy-veins.com/wow-forever/destruction-warlock-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/destruction-warlock-ranged-dps-pve-spec-builds-talents) | 2 |
 | Warrior | Arms | [Leveling](https://www.icy-veins.com/wow-forever/arms-warrior-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/arms-warrior-melee-dps-pve-spec-builds-talents) | 1 |
 | Warrior | Fury | [Leveling](https://www.icy-veins.com/wow-forever/fury-warrior-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/fury-warrior-melee-dps-pve-spec-builds-talents) | 1 |
 | Warrior | Protection | [Leveling](https://www.icy-veins.com/wow-forever/protection-warrior-leveling) | [Spec builds](https://www.icy-veins.com/wow-forever/protection-warrior-tank-pve-spec-builds-talents) | 2 |

@@ -1228,6 +1228,54 @@ function Mail:Schedule()
     end)
 end
 
+-- Older character saves have no tip flag. Leave their existing login behavior intact.
+function Mail:InitializeContactTip(previous, character)
+    self.tipCharacter = nil
+    if not Suite.IsReadable(previous) then return end
+    local seen = Record(previous) and previous.contactsTipSeen
+    if previous == nil or (Suite.IsReadable(seen) and type(seen) == "boolean") then
+        character.contactsTipSeen = seen == true
+        self.tipCharacter = character
+    end
+end
+
+function Mail:ShowContactTip()
+    local character = self.tipCharacter
+    if not character or character.contactsTipSeen or self.contactTip then return end
+    Suite.AfterCombat("contactsTip", function()
+        if character ~= self.tipCharacter or character.contactsTipSeen or self.contactTip then return end
+        local panel = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+        self.contactTip = panel
+        panel:SetSize(400, 174)
+        panel:SetPoint("CENTER")
+        panel:SetFrameStrata("FULLSCREEN_DIALOG")
+        panel:SetToplevel(true)
+        panel:EnableMouse(true)
+        Suite.Theme:Panel(panel)
+        local title = Text(panel, 16, colors.accent)
+        title:SetPoint("TOPLEFT", 20, -18)
+        title:SetText("Finding your alts in Contacts")
+        local body = Text(panel, 13)
+        body:SetPoint("TOPLEFT", 20, -48)
+        body:SetSize(360, 76)
+        body:SetWordWrap(true)
+        body:SetJustifyV("TOP")
+        body:SetText("Missing alts? Type /wfs contacts and open Preferences. Change Server type from Automatic to the type shown on the character selection screen.")
+        local function Acknowledge()
+            character.contactsTipSeen = true
+            panel:Hide()
+        end
+        panel.preferences = Button(panel, 172, "Open Preferences", function()
+            Acknowledge()
+            self:OpenBook(nil, "preferences")
+        end)
+        panel.preferences:SetPoint("BOTTOMLEFT", 20, 18)
+        panel.accept = Suite.Theme:ActionButton(panel, "Got it", 104, 24, Acknowledge)
+        panel.accept:SetPoint("BOTTOMRIGHT", -20, 18)
+        panel:Show()
+    end)
+end
+
 function Mail:PromptContactRuleset()
     if not self.contactRulesetLogin or not Suite.db.mailHelper then return end
     local ruleset, missing = AutomaticRuleset()
@@ -1280,7 +1328,7 @@ function Mail:Apply()
                         if event == "PLAYER_ENTERING_WORLD" or event == "MAIL_SHOW" or event == "UNIT_NAME_UPDATE"
                             or event == "GAME_RULES_CHANGED" then self:RecordPlayer()
                         elseif event == "PLAYER_LEVEL_UP" then self:RecordPlayer(level) end
-                        if event == "PLAYER_ENTERING_WORLD" and Suite.IsReadable(level) and level == true then
+                        if event == "PLAYER_ENTERING_WORLD" and not self.tipCharacter and Suite.IsReadable(level) and level == true then
                             self.contactRulesetLogin = true
                         end
                         if event == "PLAYER_ENTERING_WORLD" or event == "UNIT_NAME_UPDATE" or event == "GAME_RULES_CHANGED" then
@@ -1533,9 +1581,28 @@ function Mail:SetContactRuleset(choice)
     return true
 end
 
-function Mail:ChooseContactRuleset()
+local function AltSummary(contacts, region, guid)
+    local counts, labels = {}, {}
+    for key, entry in pairs(contacts) do
+        if String(key, 200) and Record(entry) and String(entry.guid, 128) and entry.guid ~= guid
+            and Suite.IsReadable(entry.region) and entry.region == region
+            and key == Key(region, nil, nil, entry.guid) and Name(entry.name, true) then
+            local label = RulesetFromServer(entry.ruleset) or SavedChoice(region, entry.guid)
+            if label then counts[label] = (counts[label] or 0) + 1 end
+        end
+    end
+    for _, label in ipairs(contactRulesets) do
+        if counts[label] then labels[#labels + 1] = label .. " (" .. counts[label] .. ")" end
+    end
+    return #labels > 0 and "Saved alts in this region\n" .. table.concat(labels, " · ") .. "\n\n" or ""
+end
+
+function Mail:ChooseContactRuleset(inline)
     local book = self.book
-    if InCombatLockdown() or not book or not Shown(book.preferences)
+    if InCombatLockdown() or not book then return end
+    local pane = inline and book.content or book.preferences
+    local button = inline and book.chooseServer or book.rulesetButton
+    if not Shown(pane) or not Shown(button)
         or not Suite.Menus or type(Suite.Menus.CreateContextMenu) ~= "function" then return end
     if book.dirty then
         book.rulesetHint:SetText("Save or cancel the contact draft before changing server type.")
@@ -1544,15 +1611,15 @@ function Mail:ChooseContactRuleset()
     local region, guid = Region(), UnitGUID and UnitGUID("player")
     if not region or not String(guid, 128) then return end
     local function Select(choice)
-        if not Shown(book.preferences) or book.dirty or Region() ~= region then return end
+        if not Shown(pane) or not Shown(button) or book.dirty or Region() ~= region or (inline and Ruleset()) then return end
         local currentGUID = UnitGUID and UnitGUID("player")
         if not String(currentGUID, 128) or currentGUID ~= guid or not self:SetContactRuleset(choice) then return end
         book.page, book.confirm = 1, nil
         self:EditContact()
         self:Refresh()
     end
-    Suite.Menus.CreateContextMenu(book.rulesetButton, function(_, root)
-        root:CreateButton("Automatic", function() Select(nil) end)
+    Suite.Menus.CreateContextMenu(button, function(_, root)
+        if not inline then root:CreateButton("Automatic", function() Select(nil) end) end
         for _, label in ipairs(contactRulesets) do
             root:CreateButton(label, function() Select(label) end)
         end
@@ -1571,7 +1638,9 @@ function Mail:RefreshBook()
     book.subtitle:SetText("Your contacts and groups · " .. (ruleset or "Waiting for server type"))
     book.rulesetButton:SetEnabled(canChoose == true)
     book.rulesetButton.label:SetText("Server type: " .. (canChoose and ruleset or "Automatic"))
-    book.rulesetHint:SetText("Use the server type from character selection if WoW leaves it blank. This choice applies to Contacts for this character.")
+    local needsType = not ruleset and canChoose
+    local summary = needsType and AltSummary(self:Database(), Region(), UnitGUID("player")) or ""
+    book.rulesetHint:SetText(summary .. "Use the server type from character selection if WoW leaves it blank. This choice applies to this character.")
     book.details.label:SetText(hideDetails and "Contact row details: hidden" or "Contact row details: shown")
     for key, button in pairs(self.sortButtons) do
         button.label:SetText((key == "name" and "Name" or "Level") .. (self.sort == key and (self.ascending and " ^" or " v") or ""))
@@ -1643,7 +1712,10 @@ function Mail:RefreshBook()
     book.saveRecipient:SetShown(Suite.db.mailHelper and self.visit and Shown(SendMailFrame) or false)
     book.saveRecipient:SetEnabled(Suite.db.mailHelper and self.visit and Shown(SendMailFrame) and not self.sendPending and not book.dirty or false)
     book.previous:SetEnabled(book.page > 1); book.next:SetEnabled(book.page < pages)
-    book.empty:SetText(not ruleset and canChoose and "Choose your server type in Preferences to see and save contacts."
+    book.chooseServer:SetShown(needsType == true)
+    book.chooseServer:SetEnabled(not book.dirty)
+    book.empty:SetText(needsType and summary .. (book.dirty and "Cancel your draft to choose a server type."
+            or "Choose this character's server type to see matching contacts.")
         or not ruleset and "Waiting for WoW to provide your server type."
         or "No matching contacts. Clear the search, choose another group or add a contact.")
     book.empty:SetShown(#entries == 0)
@@ -1769,6 +1841,7 @@ function Mail:OpenBook(anchor, tab)
         book.count = Text(frame, 10, colors.muted); book.count:SetPoint("TOPLEFT", 200, -491)
         book.wheelArea = Suite.Theme:PageWheel(frame, book.rows, book.previous, book.next, book.next)
         book.empty = Text(frame, 11, colors.muted); book.empty:SetPoint("TOPLEFT", 172, -148); book.empty:SetSize(240, 90); book.empty:SetWordWrap(true)
+        book.chooseServer = Add(frame, "Choose server type", 172, -246, 240, function() self:ChooseContactRuleset(true) end)
         book.editState = Text(frame, 12, colors.accent); book.editState:SetPoint("TOPLEFT", 444, -12); book.editState:SetWidth(278)
         book.name = Input(frame, "First and last name", 444, -46, 278, 77)
         book.groupsChoose = Add(frame, "Groups: Choose...", 444, -118, 278, function() self:ChooseContactGroups() end)

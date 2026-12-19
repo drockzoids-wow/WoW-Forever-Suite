@@ -1,5 +1,28 @@
 # Forever Suite in game testing
 
+
+## Endgame builds — December 19, 2026 (native pending)
+
+Record build, Interface and scale. Open the [revised endgame builds](talent-preset-sources.md) and compare 51 points with each linked calculator. Check the two Combat and Enhancement variants separately, plus all four unchanged Survival choices. On Warlock, restore an existing Destruction comparison and confirm Demonic Sacrifice remains selected. Choose Destruction Pandemic PvE and confirm 18/0/33 with three Pandemic ranks. Start the guide, reload and verify the chosen variant, custom drafts and leveling references survive. Check both labels fit and no preview spends real points.
+
+## Mark a stack for the next vendor visit — December 19, 2026
+
+Pending in game. Record build, Interface and taint. With automatic junk sales off, verify Shift + middle-click does nothing. Enable it and try two identical expendable stacks in separate and combined bags. Mark one, inspect its tooltip, undo, mark again, move it and reload. At small UI scale with item levels on and off, check the upper-left coin follows only that stack, keeps counts readable and clears on undo, changed quantity, sale or disabling junk sales. Check another character stays unaffected. Verify Shift + right-click retains native behavior. Test quantity changes, keep rules, excluded bags, combat, early merchant close and replacement stacks. In Slow, verify the marked stack sells before grays within 12 sales. In Instant, test with and without grays. Check Buyback, journal entries, relog and reacquisition of the same item.
+
+## First login Contacts tip — December 13, 2026
+
+Pending in game. Record build and Interface. On a new Suite character, check that one notice appears above setup with legible wrapped text and both actions visible. Reload before acknowledgment and confirm the notice returns. Click Got it, zone, reload and relog. Confirm no repeat or automatic Contacts window. On another new character with Mailbox Contacts off, try Open Preferences and confirm the server type remains unchanged until selected. Check an existing character skips the notice.
+
+## New character Contacts — December 12, 2026
+
+Pending in game. Record build and Interface. Log into a new character with blank realm labels and previously recorded alts. Check counts in Preferences and Alts, choose the character's actual server type directly in Alts and confirm immediate matching rows. Verify Send Mail excludes self and other types. Reload and relog to confirm the choice sticks for this character only.
+
+## Raid death and border refresh — December 11, 2026
+
+Live verification pending on a build containing the fix. Record build and Interface. With the same raid and reminder settings, hover skinned buttons during combat, then check combat exit on death, release, resurrection and a normal encounter end. Confirm no forbidden SetColorTexture error and that other queued UI changes finish. After combat, change the border color and verify that ordinary borders and available buff icons update. Restore the original color.
+
+The focused test uses PLAYER_REGEN_ENABLED to cover an explicitly accessible texture whose SetTexture operation becomes restricted, an unreadable permission during combat, a rejected native setter and later recovery.
+
 ## 1.0.39 review follow-up
 
 With FS Pet Care on a Hunter, delete or manually edit the General macro and check that the pet-frame picker disappears. Explicitly restore the macro and check that the picker returns with the previous food. In a group, put a teammate with an expiring buff ahead of a teammate with no buff in roster order. Confirm that the tooltip names the same person the click buffs. Both cases have substitute tests and await live checks.

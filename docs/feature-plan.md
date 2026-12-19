@@ -1,5 +1,26 @@
 # Forever Suite feature plan
 
+
+## Endgame talent builds — December 19, 2026
+
+Offer 48 endgame builds across all 27 specs, including separate Destruction Fire and Pandemic options. Keep the original Destruction ID for Demonic Sacrifice and preserve all leveling schedules.
+
+## Mark a stack for the next vendor visit — December 19, 2026
+
+With Automatically sell junk enabled, Shift + middle-click a carried stack away from merchants and outside combat to toggle a one-time sale. A coin in the upper-left corner identifies marked stacks in your bags. Chat confirms changes and the tooltip explains each mark. The gesture preserves Blizzard's Shift + right-click actions. No item is deleted.
+
+## First login Contacts tip — December 13, 2026
+
+Show each new Suite character a brief explanation of how to find missing alts through /wfs contacts. Got it dismisses the notice. Open Preferences goes straight to the server type setting. Either choice replaces automatic opening of Preferences for these characters and leaves the server type unchanged.
+
+## New character Contacts — December 12, 2026
+
+With blank realm labels and no known server type, show regional alt counts by type and let the player choose directly in Contacts. Keep names and recipient selection scoped to the chosen type.
+
+## Border refresh after raid combat — December 11, 2026
+
+When the client restricts a border texture, skip that edge and continue repainting other borders and processing pending work. Allow the next ordinary theme refresh to recolor it when permitted. Keep the existing color preferences and combat hover feedback.
+
 ## Action button corners — December 11, 2026
 
 With Suite action bar skin enabled, keep square icon corners free of bright flecks and draw a uniform border even on empty buttons. Preserve button size, key labels, cooldown coverage and the existing hover effect. Disabling the skin restores native artwork.

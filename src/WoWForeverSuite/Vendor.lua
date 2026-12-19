@@ -1,5 +1,5 @@
 local _, Suite = ...
-local Vendor = { interval = 0.2, buybackLimit = 12 }
+local Vendor = { interval = 0.2, buybackLimit = 12, marks = {} }
 Suite.Vendor = Vendor
 table.insert(Suite.modules, Vendor)
 
@@ -101,20 +101,144 @@ function Vendor:BagExcluded(bag)
     return not Suite.IsReadable(excluded) or excluded ~= false
 end
 
-function Vendor:JunkInfo(bag, slot)
+function Vendor:LoadMarks(saved)
+    local marks = {}
+    if Suite.IsReadable(saved) and type(saved) == "table" then
+        for guid, mark in pairs(saved) do
+            if Suite.IsReadable(guid) and type(guid) == "string" and guid ~= ""
+                and Suite.IsReadable(mark) and type(mark) == "table"
+                and Number(mark.id) and mark.id > 0 and Number(mark.count) and mark.count > 0 then
+                marks[guid] = { id = mark.id, count = mark.count }
+            end
+        end
+    end
+    self.marks = marks
+    return marks
+end
+
+local function StackGUID(bag, slot)
+    local location = Read(ItemLocation and ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+    if not Suite.IsReadable(location) or not location then return end
+    local guid = Read(C_Item and C_Item.GetItemGUID, location)
+    if Suite.IsReadable(guid) and type(guid) == "string" and guid ~= "" then return guid end
+end
+
+local function Carried(bag, slot)
+    return Number(bag) and bag >= 0 and bag <= 5 and Number(slot) and slot > 0 and slot <= 200
+end
+
+function Vendor:MarkedGUID(bag, slot, info)
+    if not next(self.marks) then return end
+    local guid = StackGUID(bag, slot)
+    local mark = self.marks[guid]
+    if mark and mark.id == info.itemID and mark.count == info.stackCount then return guid end
+end
+
+-- Keep Blizzard's JunkIcon independent so merchant updates cannot erase a manual mark.
+local badges = {}
+function Vendor:UpdateBadge(button)
+    if not Suite.Items:UsableFrame(button) then return end
+    local badge = badges[button]
+    if badge then badge:Hide() end
+    local bag, slot = Read(button.GetBagID, button), Read(button.GetID, button)
+    if not Carried(bag, slot) then return end
+    local info = Read(C_Container and C_Container.GetContainerItemInfo, bag, slot)
+    if not Suite.IsReadable(info) or type(info) ~= "table" or not Number(info.itemID)
+        or not Number(info.stackCount) or not self:MarkedGUID(bag, slot, info) then return end
+    if not badge then
+        if InCombatLockdown() then
+            Suite.pending.vendorBadges = function() self:RefreshBadges() end
+            return
+        end
+        if type(button.CreateTexture) ~= "function" then return end
+        badge = button:CreateTexture(nil, "OVERLAY", nil, 7)
+        badge:SetAtlas("bags-junkcoin", true)
+        badge:SetPoint("TOPLEFT", button, "TOPLEFT", 1, 0)
+        badges[button] = badge
+    end
+    badge:Show()
+end
+
+function Vendor:RefreshBadges()
+    for button, badge in pairs(badges) do
+        if Suite.Items:UsableFrame(button) then badge:Hide() end
+    end
+    if Suite.db.autoSellJunk and next(self.marks) then
+        Suite.AfterCombat("vendorBadges", function() Suite.Items:ScanBags() end)
+    end
+end
+
+local function Clear(callback)
+    local value = Read(callback)
+    return Suite.IsReadable(value) and value == false
+end
+
+function Vendor:OnMouseDown(button)
+    if not Suite.IsReadable(button) or button ~= "MiddleButton" or not Suite.db.autoSellJunk
+        or InCombatLockdown() or self.visit or not Yes(Read(IsShiftKeyDown))
+        or not Clear(IsAltKeyDown) or not Clear(IsControlKeyDown) or not Clear(CursorHasItem) then return end
+    local foci = Read(GetMouseFoci)
+    if not Suite.IsReadable(foci) or type(foci) ~= "table" then return end
+    local owner, bag, slot = Suite.ProfessionHelper:Slot(foci[1])
+    if not owner or not Carried(bag, slot) then return end
+    local info = Read(C_Container and C_Container.GetContainerItemInfo, bag, slot)
+    if not Suite.IsReadable(info) or type(info) ~= "table" or not Number(info.itemID)
+        or not Number(info.stackCount) or info.stackCount <= 0 then return end
+    local guid = StackGUID(bag, slot)
+    if not guid then return Suite.Print("Cannot identify this stack for sale.") end
+    local name = Suite.IsReadable(info.hyperlink) and type(info.hyperlink) == "string" and info.hyperlink or "Item " .. info.itemID
+    if self.marks[guid] then
+        self.marks[guid] = nil
+        self:RefreshBadges()
+        return Suite.Print("Removed vendor mark from " .. name)
+    end
+    if not Number(info.quality) or info.quality < 0 or not Suite.IsReadable(info.isLocked) or info.isLocked ~= false
+        or not Suite.IsReadable(info.hasNoValue) or info.hasNoValue ~= false or self:BagExcluded(bag)
+        or not Suite.ItemRules:CanRemove(info.itemID, "sell", info.stackCount) then
+        return Suite.Print("Cannot mark this stack. Check its sale value, lock, bag exclusions and keep rules.")
+    end
+    if info.quality == 0 then return Suite.Print("Gray items already sell automatically.") end
+    self.marks[guid] = { id = info.itemID, count = info.stackCount }
+    self:RefreshBadges()
+    Suite.Print("Marked for the next vendor visit: " .. name .. " x" .. info.stackCount .. ". Shift + middle-click to undo.")
+end
+
+function Vendor:InstallMarkTooltip()
+    if self.markHook or not GameTooltip or type(GameTooltip.SetBagItem) ~= "function" then return end
+    hooksecurefunc(GameTooltip, "SetBagItem", function(tip, bag, slot)
+        if not Suite.db.autoSellJunk or not next(self.marks) or not Carried(bag, slot) then return end
+        local info = Read(C_Container and C_Container.GetContainerItemInfo, bag, slot)
+        if not Suite.IsReadable(info) or type(info) ~= "table" or not Number(info.itemID) or not Number(info.stackCount) then return end
+        local mark = self.marks[StackGUID(bag, slot)]
+        if not mark then return end
+        tip:AddLine(mark.id == info.itemID and mark.count == info.stackCount and "Marked for vendor sale" or "Stack changed - sale paused", 1, 0.75, 0.2)
+        tip:Show()
+    end)
+    self.markHook = true
+end
+
+function Vendor:JunkInfo(bag, slot, filter)
     if self:BagExcluded(bag) then return nil end
     local info = Read(C_Container and C_Container.GetContainerItemInfo, bag, slot)
     if not Suite.IsReadable(info) or type(info) ~= "table" then return nil end
     if not Number(info.itemID) or info.itemID <= 0 or not Number(info.stackCount) or info.stackCount <= 0
-        or not Suite.IsReadable(info.quality) or info.quality ~= 0
+        or not Number(info.quality) or info.quality < 0
         or not Suite.IsReadable(info.isLocked) or info.isLocked ~= false
         or not Suite.IsReadable(info.hasNoValue) or info.hasNoValue ~= false then return nil end
+    local guid
+    if info.quality == 0 then
+        if filter == "marked" then return nil end
+    else
+        if filter == "gray" then return nil end
+        guid = self:MarkedGUID(bag, slot, info)
+        if not guid then return nil end
+    end
     if not Suite.ItemRules:CanRemove(info.itemID, "sell", info.stackCount) then return nil end
-    return info
+    return info, guid
 end
 
-function Vendor:SnapshotJunk()
-    local queue = {}
+function Vendor:SnapshotJunk(filter)
+    local queue, gray = {}, {}
     local api = C_Container or {}
     local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS
     if not Number(last) then last = NUM_BAG_SLOTS end
@@ -124,16 +248,20 @@ function Vendor:SnapshotJunk()
             local slots = Read(api.GetContainerNumSlots, bag)
             if Number(slots) then
                 for slot = 1, math.min(200, slots) do
-                    local info = self:JunkInfo(bag, slot)
-                    if info then queue[#queue + 1] = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount } end
+                    local info, guid = self:JunkInfo(bag, slot, filter)
+                    if info then
+                        local list = guid and queue or gray
+                        list[#list + 1] = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount, guid = guid }
+                    end
                 end
             end
         end
     end
+    for _, item in ipairs(gray) do queue[#queue + 1] = item end
     return queue
 end
 
-function Vendor:SlowSale()
+function Vendor:SlowSale(filter)
     local visit, api = self.visit, C_Container or {}
     if visit.slowDone then return end
     if type(api.UseContainerItem) ~= "function" or type(api.GetContainerItemInfo) ~= "function" then
@@ -154,37 +282,44 @@ function Vendor:SlowSale()
             pending.waits = pending.waits + 1
             if pending.waits < 10 then return self.interval end
             visit.slowDone = true
-            self:Notice("saleNotice", "Slow junk selling stopped: the vendor did not complete the last sale.")
+            self:Notice("saleNotice", "The vendor did not complete the last sale. Mark the stack again if needed.")
             return
         end
         visit.pendingSale = nil
     end
     if visit.sent >= self.buybackLimit then
         visit.slowDone = true
-        self:Notice("saleNotice", "Slow junk selling stopped after 12 stacks. Buyback keeps only the last 12 sales; remaining junk stays in your bags.")
+        self:Notice("saleNotice", "Stopped after 12 individual sales. Later sales can replace them in Buyback.")
         return
     end
     -- Never turn a vendor sale into an item use or a manual single-item repair.
     local cursor, repairing = Read(CursorHasItem), Read(InRepairMode)
     if not Suite.IsReadable(cursor) or cursor ~= false or not Suite.IsReadable(repairing) or repairing ~= false then return end
-    if not visit.queue then visit.queue, visit.nextItem = self:SnapshotJunk(), 1 end
+    if not visit.queue then visit.queue, visit.nextItem = self:SnapshotJunk(filter), 1 end
     while visit.nextItem <= #visit.queue do
         local item = visit.queue[visit.nextItem]
         visit.nextItem = visit.nextItem + 1
-        local info = self:JunkInfo(item.bag, item.slot)
+        local info, guid = self:JunkInfo(item.bag, item.slot, filter)
         -- Revalidate the current slot immediately; sorting/replacing a queued item must not sell its replacement.
-        if info and info.itemID == item.id and info.stackCount == item.count then
+        if info and guid == item.guid and info.itemID == item.id and info.stackCount == item.count then
             item.waits = 0
             visit.pendingSale = item
             visit.sent = visit.sent + 1
             local journal = Suite.Journey:BeginVendor("sale", { item })
+            -- Consume once, even if the shop closes before the next bag update or the player buys it back.
+            if item.guid then self.marks[item.guid] = nil end
             api.UseContainerItem(item.bag, item.slot)
             Suite.Journey:EndVendor(journal)
+            if item.guid then self:RefreshBadges() end
             return self.interval
         end
     end
     visit.slowDone = true
-    if visit.sent > 0 then self:Notice("saleNotice", "Slow junk selling finished. Sold items can be recovered from Buyback until displaced by later sales.") end
+    if visit.sent > 0 then
+        self:Notice("saleNotice", filter == "marked"
+            and "Marked stacks sold. Check Buyback before later sales replace them. Instant gray sales are permanent."
+            or "Slow junk selling finished. Sold items can be recovered from Buyback until displaced by later sales.")
+    end
 end
 
 function Vendor:InstantAvailable()
@@ -200,7 +335,7 @@ function Vendor:SellInstant(callback)
         or InCombatLockdown() or not self:MerchantOpen() or not self:InstantAvailable() then return false end
     if not Suite.ItemRules:MayBulkSell() then return false end
     if self.visit then self.visit.fastSold = true end
-    local journal = Suite.Journey:BeginVendor("sale", self:SnapshotJunk())
+    local journal = Suite.Journey:BeginVendor("sale", self:SnapshotJunk("gray"))
     if callback then callback() else C_MerchantFrame.SellAllJunkItems() end
     Suite.Journey:EndVendor(journal)
     self:Queue(0.1)
@@ -237,7 +372,8 @@ function Vendor:Work()
             return self:SlowSale()
         end
         self:InstallPopupHook()
-        if not self.visit.fastSold then self:SellInstant() end
+        if not self.visit.fastSold and self:SellInstant() then return self.interval end
+        if next(self.marks) or self.visit.pendingSale then return self:SlowSale("marked") end
     else return self:SlowSale() end
 end
 
@@ -261,6 +397,7 @@ end
 
 function Vendor:Apply()
     self:Normalize()
+    self:RefreshBadges()
     Suite.pending.vendor = nil
     if not Enabled() then
         self:EndVisit()
@@ -286,7 +423,9 @@ function Vendor:Apply()
         if not Enabled() then return end
         if not self.events then
             self.events = CreateFrame("Frame")
-            self.events:SetScript("OnEvent", function(_, event)
+            self.events:SetScript("OnEvent", function(_, event, button)
+                if event == "GLOBAL_MOUSE_DOWN" then return self:OnMouseDown(button) end
+                if event == "BAG_UPDATE_DELAYED" and next(self.marks) then self:RefreshBadges() end
                 if event == "MERCHANT_SHOW" then self:BeginVisit()
                 elseif event == "MERCHANT_CLOSED" or event == "PLAYER_ENTERING_WORLD" then self:EndVisit()
                 elseif event == "PLAYER_REGEN_DISABLED" then
@@ -298,6 +437,10 @@ function Vendor:Apply()
             end)
         end
         self:InstallPopupHook()
+        if Suite.db.autoSellJunk then
+            self:InstallMarkTooltip()
+            self.events:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        else self.events:UnregisterEvent("GLOBAL_MOUSE_DOWN") end
         for _, event in ipairs({ "ADDON_LOADED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MERCHANT_UPDATE", "PLAYER_MONEY",
             "GUILDBANK_UPDATE_MONEY", "GUILDBANK_UPDATE_WITHDRAWMONEY",
             "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_SLOT_FLAGS_UPDATED", "PLAYER_REGEN_DISABLED",

@@ -1,5 +1,12 @@
 # Forever Suite
 
+## 1.0.40 — December 19, 2026
+
+- With **Automatically sell junk** enabled, Shift + middle-click a stack in your bags away from a vendor to mark it for one sale. A coin shows the mark. Repeat to undo. Instant mode sells grays permanently and marked stacks separately through normal Buyback.
+- New characters get a one-time Contacts tip. If your alts are missing, open **/wfs contacts** to see regional counts and choose your server type.
+- Updated endgame talent builds and added Destruction Pandemic PvE. Existing Destruction selections keep Demonic Sacrifice.
+- Fixed a border refresh error that could interrupt other updates after raid combat.
+
 ## 1.0.39 — December 11, 2026
 
 - Try **Automatically downrank buffs** in Action Bars. Supported Druid, Mage, Paladin and Priest spells choose a learned rank for a friendly mouseover or target outside combat. Keep your existing Blizzard buttons and keybinds without using a macro slot. Optional Auto rank macros are also available.

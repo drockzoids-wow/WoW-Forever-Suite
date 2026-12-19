@@ -1787,7 +1787,7 @@ assert(loadfile("tests/window_layers_spec.lua"))(Suite, equal, Frame, function(v
 assert(loadfile("tests/settings_profiles_spec.lua"))(Suite, equal, Frame, function(value) combat = value end, frames[1])
 assert(loadfile("tests/nameplates_spec.lua"))(Suite,equal,function(value) combat=value end)
 assert(loadfile("tests/chat_history_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
-assert(loadfile("tests/theme_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
+assert(loadfile("tests/theme_spec.lua"))(Suite, equal, Frame, function(value) combat = value end, frames[1])
 assert(loadfile("tests/journey_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/training_catalog_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/combat_indicator_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)

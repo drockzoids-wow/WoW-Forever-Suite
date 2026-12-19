@@ -122,7 +122,7 @@ local synonyms = { characterDashboard = "recorded characters dashboard alts mone
     minimapStats = "performance fps ping latency", showLatency = "ping connection", windowTools = "move drag position resize scale",
     vendorKnownItems = "vendor merchant already known owned collected green highlight recipe pet mount cosmetic",
     autoVendor = "auto talk gossip vendor merchant shop browse goods dialogue skip click",
-    autoSellJunk = "vendor sell gray grey trash", playerBuffBorders = "buff aura icon outline border top right player",
+    autoSellJunk = "vendor sell gray grey trash mark safe delete middle click", playerBuffBorders = "buff aura icon outline border top right player",
     bagSpaceAlert = "trash discard delete destroy gray grey white slots full bags",
     reverseCombinedBags = "reverse combined all in one bag order backpack bottom ammo quiver",
     reverseBagSlots = "reverse sort order direction slots within bag hearthstone bottom right backpack",

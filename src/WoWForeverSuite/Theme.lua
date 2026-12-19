@@ -158,7 +158,19 @@ function Theme:Paint(object, style, feedback)
     elseif Color(style.color) then
         r, g, b = style.color.r, style.color.g, style.color.b
     else r, g, b = self:RGB() end
-    object[style.method](object, r, g, b, style.alpha)
+    if style.method == "SetColorTexture" then
+        -- A texture can forbid SetTexture independently of IsForbidden, even
+        -- after combat ends. Recheck on each paint, including hover feedback.
+        local aspect = Enum and Enum.ForbiddenAspect and Enum.ForbiddenAspect.SetTexture
+        if aspect and type(object.HasAnyForbiddenAspects) == "function" then
+            local ok, blocked = pcall(object.HasAnyForbiddenAspects, object, aspect)
+            if not ok or not Suite.IsReadable(blocked) or blocked ~= false then return end
+        end
+        -- A rejected native write must not abort other borders or queued work.
+        if not pcall(object.SetColorTexture, object, r, g, b, style.alpha) then return end
+    else
+        object[style.method](object, r, g, b, style.alpha)
+    end
     style.r, style.g, style.b = r, g, b
 end
 

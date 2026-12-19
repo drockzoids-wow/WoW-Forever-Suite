@@ -360,6 +360,113 @@ equal(#hidden, nativeHidden, "blocked native junk warnings remain open for the u
 Close()
 
 Suite.db.autoSellJunk = false; vendor:Apply()
+do
+    local oldItem, oldLocation, oldFocus = C_Item, ItemLocation, GetMouseFoci
+    local shift, ctrl, alt, marks = IsShiftKeyDown, IsControlKeyDown, IsAltKeyDown, vendor.marks
+    local tooltip, hooked = GameTooltip, vendor.markHook
+    vendor.markHook = nil
+    GameTooltip = { SetBagItem = function() end, AddLine = function(self, text) self.line = text end, Show = function() end }
+    local function Stack(guid)
+        local item = Junk(808, 3)
+        item.guid, item.quality = guid, 2
+        return item
+    end
+    bags, excluded, sales = { [0] = { slots = 3, Stack("first"), Stack("other"), Junk(123) } }, {}, {}
+    C_Item = { GetItemGUID = function(loc) return loc.guid end }
+    ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return bags[bag][slot] end }
+    local button = { IsForbidden = function() return false end, GetBagID = function() return 0 end, GetID = function() return 1 end }
+    local combined, separate = ContainerFrameCombinedBags, ContainerFrameContainer
+    local second = { GetBagID = button.GetBagID, GetID = function() return 2 end }
+    local function Texture(owner)
+        local icon = Frame()
+        icon.SetAtlas = function(self, atlas) self.atlas = atlas end
+        owner.coin = icon
+        return icon
+    end
+    button.CreateTexture, second.CreateTexture = Texture, Texture
+    ContainerFrameCombinedBags, ContainerFrameContainer = Frame(), nil
+    ContainerFrameCombinedBags.EnumerateValidItems = function() return ipairs({button, second}) end
+    ContainerFrameCombinedBags:Show()
+    GetMouseFoci = function() return { button } end
+    IsShiftKeyDown = function() return true end
+    IsControlKeyDown = function() return false end
+    IsAltKeyDown = IsControlKeyDown
+    local function Toggle() vendor.events:OnEvent("GLOBAL_MOUSE_DOWN", "MiddleButton") end
+    vendor:LoadMarks(nil)
+    Toggle()
+    equal(next(vendor.marks), nil, "disabled selling ignores marks")
+    Suite.db.autoSellJunk, Suite.db.junkMode = true, "slow"
+    vendor:Apply()
+    vendor.events:OnEvent("GLOBAL_MOUSE_DOWN", "RightButton")
+    equal(next(vendor.marks), nil, "native right clicks stay untouched")
+    Toggle()
+    equal(button.coin.atlas, "bags-junkcoin", "sale mark uses the bag coin with item levels off")
+    equal(button.coin:IsShown(), true, "mark displays immediately")
+    equal(second.coin, nil, "identical unmarked stack stays clear")
+    GameTooltip:SetBagItem(0, 1)
+    equal(GameTooltip.line, "Marked for vendor sale", "marked stack shows tooltip")
+    Toggle()
+    equal(button.coin:IsShown(), false, "undo hides the coin immediately")
+    equal(next(vendor.marks), nil, "repeat gesture cancels sale")
+    Toggle()
+    vendor:LoadMarks(vendor.marks)
+    bags[0][1], bags[0][2] = bags[0][2], bags[0][1]
+    Fire("BAG_UPDATE_DELAYED")
+    equal(button.coin:IsShown(), false, "reused slot clears the coin")
+    equal(second.coin:IsShown(), true, "coin follows the moved stack")
+    Suite.db.autoSellJunk = false; vendor:Apply()
+    equal(second.coin:IsShown(), false, "disabling sales clears coins")
+    ContainerFrameCombinedBags:Hide()
+    Suite.db.autoSellJunk = true; vendor:Apply()
+    ContainerFrameCombinedBags:Show()
+    ContainerFrameCombinedBags:OnShow()
+    equal(second.coin:IsShown(), true, "reopening bags restores saved marks")
+    bags[0][2].stackCount = 4
+    Fire("BAG_UPDATE_DELAYED")
+    equal(second.coin:IsShown(), false, "changed stack no longer shows an active sale")
+    equal(vendor:JunkInfo(0, 2), nil, "growing a stack pauses its sale")
+    bags[0][2].stackCount = 3
+    Fire("BAG_UPDATE_DELAYED")
+    excluded[0] = true
+    equal(vendor:JunkInfo(0, 2), nil, "marked stacks respect exclusions")
+    excluded[0] = false
+    Open(); Advance(1); Close()
+    equal(second.coin:IsShown(), false, "sale clears its badge")
+    equal(#sales, 2, "marked stack sells alongside gray")
+    equal(sales[1].slot, 2, "moved mark follows exact stack before gray")
+    equal(next(vendor.marks), nil, "completed sale clears mark")
+    Toggle()
+    local queue = vendor:SnapshotJunk()
+    bags[0][1] = Stack("replacement")
+    Open(); vendor.visit.queue, vendor.visit.nextItem = queue, 1
+    Advance(1); Close()
+    equal(#sales, 2, "identical replacement cannot inherit queued mark")
+    Suite.db.junkMode, junkCount = "instant", 0
+    vendor:Apply(); Toggle()
+    Open(); Advance(1)
+    equal(vendor.visit.pendingSale, nil, "last marked sale reconciles even after consuming its mark")
+    Close()
+    equal(#sales, 3, "instant visits also sell marked stacks without grays")
+    bags[0][1], bags[0][3], junkCount = Stack("buyback"), Junk(123), 1
+    C_MerchantFrame.SellAllJunkItems = function() bags[0][3] = nil end
+    Toggle()
+    Open(); Advance(0.31); Close()
+    equal(bags[0][3], nil, "instant still sells grays through Blizzard")
+    equal(#sales, 4, "instant sells the marked item separately")
+    bags[0][1], junkCount = Stack("buyback"), 0
+    Open(); Advance(1); Close()
+    equal(#sales, 4, "immediate close and buyback cannot repeat a marked sale")
+    bags[0][1], bags[0][3], junkCount = Stack("mixed"), Junk(124), 1
+    Toggle()
+    Open(); Advance(1); Close()
+    equal(#sales, 5, "mixed visit completes the individual sale")
+    equal(messages[#messages]:find("Instant gray sales are permanent", 1, true) ~= nil, true, "Buyback notice excludes bulk sales")
+    C_Item, ItemLocation, GetMouseFoci = oldItem, oldLocation, oldFocus
+    IsShiftKeyDown, IsControlKeyDown, IsAltKeyDown, vendor.marks = shift, ctrl, alt, marks
+    ContainerFrameCombinedBags, ContainerFrameContainer = combined, separate
+    GameTooltip, vendor.markHook = tooltip, hooked
+    Suite.db.autoSellJunk = false; vendor:Apply()
+end
 -- GUI rows must expose both funding choices, both modes and the recovery limit.
 Suite.db.junkMode = "slow"
 Suite.GUI:OpenPage("vendor")

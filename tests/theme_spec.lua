@@ -1,4 +1,4 @@
-local Suite, equal, Frame, SetCombat = ...
+local Suite, equal, Frame, SetCombat, core = ...
 local theme, gui = Suite.Theme, Suite.GUI
 local saved = { mode = Suite.db.borderColorMode, color = Suite.db.customBorderColor,
     unit = UnitClass, classes = C_ClassColor, raid = RAID_CLASS_COLORS, picker = ColorPickerFrame,
@@ -199,6 +199,44 @@ pane.IsForbidden = function() return secret end
 before = writes; theme:SetMode("default")
 equal(writes, before, "unreadable forbidden state blocks a previously registered write")
 pane.IsForbidden = nil
+do
+    local oldEnum = Enum
+    Enum = { ForbiddenAspect = { SetTexture = 2048 } }
+    local edge, allowed = Frame(), Frame()
+    local restricted, rejected, attempts = false, false, 0
+    edge.IsForbidden = function() return false end
+    edge.HasAnyForbiddenAspects = function(_, aspect)
+        if aspect ~= Enum.ForbiddenAspect.SetTexture then error("unexpected aspect") end
+        return restricted
+    end
+    edge.SetColorTexture = function(self, red)
+        attempts = attempts + 1
+        if restricted or rejected then error("Attempt to access forbidden object from code tainted by an AddOn") end
+        self.red = red
+    end
+    allowed.SetColorTexture = function(self, red) self.red = red end
+    theme:Texture(edge, 0.8); theme:Texture(allowed, 0.8)
+    equal(attempts, 1, "ordinary texture writes still work")
+    SetCombat(true)
+    restricted = true
+    theme:SetCustom(0.7, 0.4, 0.2)
+    SetCombat(false)
+    core:OnEvent("PLAYER_REGEN_ENABLED")
+    equal(attempts, 1, "combat exit skips a newly restricted texture even when IsForbidden is false")
+    equal(allowed.red, 0.7, "a restricted border does not stop the rest of the refresh")
+    restricted = secret
+    SetCombat(true); theme:Texture(edge, 0.8); SetCombat(false)
+    equal(attempts, 1, "unreadable texture permissions prevent hover writes")
+    restricted, rejected = false, true
+    core:OnEvent("PLAYER_REGEN_ENABLED")
+    equal(attempts, 2, "native setter can still reject an apparently allowed texture")
+    equal(theme.borders[edge].r, 0.41, "a rejected write preserves the last successful combat color")
+    rejected = false
+    theme:Refresh()
+    equal(edge.red, 0.7, "the next safe refresh restores the current theme")
+    Enum = oldEnum
+    theme:SetMode("default")
+end
 local picker = Frame(); picker.shown = false
 picker.SetupColorPickerAndShow = function(self, info)
     self.info, self.swatchFunc, self.cancelFunc = info, info.swatchFunc, info.cancelFunc

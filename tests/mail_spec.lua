@@ -771,6 +771,37 @@ do
     mail.contactRulesetLogin = true
     mail:PromptContactRuleset(); mail:PromptContactRuleset()
     equal(prompts, 1, "an unresolved login prompts once")
+    do
+        local fresh, restored, legacy = {}, {}, {}
+        mail:InitializeContactTip({ suiteProfile = {} }, legacy)
+        mail:ShowContactTip()
+        equal(mail.contactTip, nil, "existing characters skip the new character notice")
+        mail:InitializeContactTip(nil, fresh)
+        SetCombat(true)
+        mail:ShowContactTip()
+        equal(mail.contactTip, nil, "first login notice waits for combat")
+        SetCombat(false)
+        Suite.pending.contactsTip()
+        Suite.pending.contactsTip = nil
+        local tip = mail.contactTip
+        mail:ShowContactTip()
+        equal(mail.contactTip, tip, "repeated world entry creates no second notice")
+        equal(fresh.contactsTipSeen, false, "showing the notice does not acknowledge it")
+        tip.accept.OnClick()
+        equal(tip:IsShown(), false, "Got it dismisses the notice")
+        equal(prompts, 1, "Got it leaves the book closed")
+        mail.contactTip = nil
+        mail:InitializeContactTip(Suite.Copy(fresh), restored)
+        mail:ShowContactTip()
+        equal(mail.contactTip, nil, "acknowledgment survives reload")
+        local other = {}
+        mail:InitializeContactTip(nil, other)
+        mail:ShowContactTip()
+        mail.contactTip.preferences.OnClick()
+        equal(other.contactsTipSeen, true, "Preferences acknowledges the second character independently")
+        equal(prompts, 2, "shortcut opens Contacts preferences")
+        mail.contactTip, mail.tipCharacter, prompts = nil, nil, 1
+    end
     equal(mail:SetContactRuleset("Unknown"), false, "unsupported server type cannot be saved")
     equal(mail:SetContactRuleset("PvE"), true, "the player can choose the server type when name APIs are blank")
     equal(Find("Same Realm").ruleset, "PvE", "the saved choice restores the matching scope")
@@ -1574,6 +1605,32 @@ equal(mail:GroupDefinitions()["category:Family"], nil, "old category alias canno
 book.close.OnClick(); Suite.Menus = savedMenus
 
 -- Unified directory: a saved contact is immediately addressable with no transfer step.
+do
+    local realm, nativeRealm, menus = player.realm, GetRealmName, Suite.Menus
+    Suite.db = Suite.InitializeDB(nil)
+    player.realm, GetRealmName = "", function() return "" end
+    Suite.db.inventory.characters = {
+        ["Recorded"] = { region = player.region, fullName = "Recorded Alt", realm = "ForeverPvE" },
+    }
+    mail:Store("Different Alt", "PvP", player.region, "Different")
+    mail:Store("Outside Region", "PvE", 1, "Outside")
+    mail:Store("Manual Contact", "PvE", player.region)
+    mail:RecordPlayer()
+    mail:OpenBook(); mail:EditContact(); book.search:SetText(""); mail:SelectContactTab("alts")
+    equal(book.chooseServer:IsShown(), true, "a new character can resolve blank labels directly in Alts")
+    equal(book.empty.text:find("PvE (1) · PvP (1)", 1, true) ~= nil, true, "only regional account alts count")
+    equal(mail:ResolvedRuleset(), nil, "preview does not assign a server type")
+    local choose
+    Suite.Menus = { CreateContextMenu = function(owner, generate)
+        generate(owner, { CreateButton = function(_, label, callback) if label == "PvE" then choose = callback end end })
+    end }
+    book.chooseServer.OnClick(); choose()
+    equal(book.chooseServer:IsShown(), false, "choice refreshes the open list")
+    equal(#mail:ContactList("alts", ""), 1, "only matching alts are available as recipients")
+    equal(mail:ContactList("alts", "")[1].name, "Recorded Alt", "inventory alt is available immediately")
+    player.realm, GetRealmName, Suite.Menus = realm, nativeRealm, menus
+    book.close.OnClick()
+end
 Suite.db = Suite.InitializeDB(nil); mail:Apply(); mail:EndVisit()
 MailFrame = NewMailFrame(); SendMailFrame:Hide(); book.frame:Hide()
 mail.guildEntries, mail.dismissed = nil, nil
