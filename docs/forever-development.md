@@ -1,5 +1,34 @@
 # WoW Forever addon development reference
 
+## Bank opening audit — December 20, 2026
+
+Reviewed [Forever 71542](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5/Interface/AddOns/Blizzard_UIPanels_Game), matching the installed executable. Local copy under .cache/bank-71542. The live build still needs confirmation.
+
+Mainline/BankFrameTemplates.lua registers BankFrame_Open for banker interactions. ShowUIPanel runs Camelot/BankFrame.lua OnShow, which enters BankFrameBaseMixin.OnShow (lines 97–102). It registers callbacks, opens bags, refreshes tab visibility and selects the default tab. On the tabless path SetTab(1) passes TabIDToBankType[1] to SetBankType (line 860 writes bankType), then writes currentPage. Camelot next checks the free slot and refreshes bank contents. ContainerFrame.lua line 1611 passes the retained type into the bag action. No Suite assignment to the live bank type or replacement of these handlers was found.
+
+| Path | Work during a visit |
+| --- | --- |
+| Inventory, OfflineBank | Set visit flags, queue captures, hide the saved viewer. Custom columns can immediately change native geometry on visible open or show. The page callback queues layout. Parent OnShow post-hooks follow default selection. |
+| Windows | Observes panel positioning, frame anchors, scale and size. May reapply saved geometry synchronously. OpenAllBags and OpenBag post-hooks queue discovery. The anchor post-hook can immediately reposition bags. |
+| CombinedBags, InventorySelectors | Item layout post-hook reanchors slots and optionally resizes. The selector adjusts search geometry and schedules refresh. Removed full native search updates from refresh and opt-out. |
+| Items, Vendor, BagSort | Quality, container and show hooks update item levels and mark overlays. Bag opening queues sorting. No vendor sale runs from opening the bank. |
+| BankDeposit, BagMoney, InventorySearch | Defer Camelot button layout, money tooltip attachment and search discovery. Deposit requires an explicit request. AutoOpen waits for usable inventory and checks bank state. |
+| Saved views and diagnostics | Switching character views can explicitly close bags or reopen the backpack. Opening a live bank does not request that switch. Diagnostics sample field security and observe the saved-bank toggle. |
+
+ContainerFrame.lua 1122–1146 writes BagItemSearchBox.anchorBag, changes parents and shows widgets. Suite previously ran that code when refreshing selector width. The combined branch overwrites anchorBag before the alternative branch can read it, so this is a confirmed unnecessary native write with no demonstrated causal link to bankType. Keep the existing native SetSearchBoxPoint post-hook and restore only geometry. Inspect the opening samples before attributing blame to a particular hook.
+
+## Bag click recurrence — December 20, 2026
+
+The afternoon reload preserved the development capture. Auction close and BANKFRAME_OPENED were clean. At server time 1797798272 the deferred opening sample already attributed bankType to Suite. Close followed 39 seconds later and the block another 255 seconds later. The raw log begins after reload. The player stack shows the combined bag, bag 1 slot 5, RightButton and isReagentBankOpen false. The cached 71309 ContainerFrame.lua passes the bank type independently of that flag. BankFrameBaseMixin.OnShow opens bags before selecting the default tab. SetTab passes TabIDToBankType[1] on the tabless path and writes currentPage immediately after SetBankType. Compare those fields across opening without hooking native selection. The initiating operation is still unknown.
+
+The 12:26:14.703 log names BankFrameTemplates.lua line 869 immediately before the Suite-attributed UseContainerItem block at ContainerFrame.lua line 1611. Installed executable 1.60.1.71542, Interface 16001 in the TOC. The earlier 71309 source matches the stack locations. The saved trace shows a clean first bank visit and a secure bankType at the second open. Only bankType was tainted at close 25 seconds later. It stayed tainted through a third visit and the forbidden action 375 seconds after that close. Event order leaves native initialization inside the suspect interval. Neither the originating write nor the role of Esc or auction posting is established.
+
+## Bank and combined bag width — December 20, 2026 (in-game checks pending)
+
+The ten-column screenshot showed the footer left behind as the bank widened. Camelot anchors the price and Purchase to BagCost, with Suite’s deposit button following Purchase. Convert BagCost, BagText and the first bag button to bottom-right offsets using the native 480 width and the button’s own scale. Recheck pooled buttons after BANK_TABS_CHANGED and restore native anchors at eight columns or close.
+
+The cached build 71309 BankFrameTemplates.lua lays out the personal bank eight across. The player saw the eight-column bank briefly before a ten-column selection took effect. Apply the grid in the bank and panel OnShow callbacks and on a visible BANKFRAME_OPENED. PageInfoChanged fires before button acquisition, so retain the timer for delayed data and page changes. Sort active buttons by purchased tab order and slot. Preserve the 88-slot page, 50 by 47 spacing and 460 minimum height. Avoid hooks on bank selection and purchase paths. ContainerFrame.lua uses ten columns for the combined bag. Reuse the existing desktop UpdateItemLayout hook and adjust native dimensions by the column and row differences to preserve currency and header space. No native slot IDs or inventory records change.
+
 
 ## Endgame talent audit — December 19, 2026
 

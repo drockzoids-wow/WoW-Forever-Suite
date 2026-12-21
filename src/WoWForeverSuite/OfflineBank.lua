@@ -9,7 +9,7 @@ Suite.OfflineBank = Bank
 Suite.OfflineBags = Bags
 table.insert(Suite.modules, Bank)
 
-local PAGE_SIZE, COLUMNS = 88, 8
+local PAGE_SIZE = 88
 local FRAME_NAME = Bank.frameName
 local pageIcons = { "INV_SideTab_Bank_c60", "ACHIEVEMENT_GUILDPERK_MOBILEBANKING",
     "TRADE_ARCHAEOLOGY_CHESTOFTINYGLASSANIMALS", "Ability_Racial_PackHobgoblin" }
@@ -65,6 +65,109 @@ local function Visible(frame)
     if not frame or not frame.IsShown then return false end
     local shown = frame:IsShown()
     return Suite.IsReadable(shown) and shown == true
+end
+
+local function GridSize(columns, slots)
+    return 480 + (columns - 8) * 50, 460 + math.max(0, math.ceil(slots / columns) - 6) * 47
+end
+
+local function PlaceSlot(button, parent, index, columns)
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT", parent, "TOPLEFT", 47 + ((index - 1) % columns) * 50,
+        -63 - math.floor((index - 1) / columns) * 47)
+end
+
+local function Accessible(frame)
+    if not Suite.IsReadable(frame) or not frame or type(frame.IsForbidden) ~= "function" then return false end
+    local forbidden = frame:IsForbidden()
+    return Suite.IsReadable(forbidden) and forbidden == false
+end
+
+-- Keep the offsets from the original 480-wide bank. Only move the roots of
+-- the native chains so the price, Purchase and Deposit Reagents still follow Cost.
+local function FooterAnchor(frame, region, wide, scaled)
+    if not Suite.IsReadable(region) or not region or type(region.GetPoint) ~= "function"
+        or type(region.GetNumPoints) ~= "function" then return end
+    local count = region:GetNumPoints()
+    if not Suite.IsReadable(count) or count ~= 1 then return end
+    local point, relative, edge, x, y = region:GetPoint(1)
+    local from = wide and "BOTTOMLEFT" or "BOTTOMRIGHT"
+    if not Suite.IsReadable(point) or not Suite.IsReadable(relative) or relative ~= frame
+        or not Suite.IsReadable(edge) or edge ~= from or not Number(x) or not Number(y) then return end
+    -- Bank bag buttons use 0.75 scale. SetPoint offsets use the child's units.
+    local scale = 1
+    if scaled then
+        if type(region.GetScale) ~= "function" then return end
+        scale = region:GetScale()
+        if not Number(scale) or scale <= 0 then return end
+    end
+    region:ClearAllPoints()
+    region:SetPoint(point, frame, wide and "BOTTOMRIGHT" or "BOTTOMLEFT",
+        x + (wide and -480 or 480) / scale, y)
+end
+
+local function LayoutFooter(frame, wide)
+    FooterAnchor(frame, frame.BagText, wide)
+    FooterAnchor(frame, frame.BagCost, wide)
+    local pool = frame.itemButtonBagPool
+    if not Suite.IsReadable(pool) or not pool or type(pool.EnumerateActive) ~= "function" then return end
+    for button in pool:EnumerateActive() do
+        if Accessible(button) then FooterAnchor(frame, button, wide, true) end
+    end
+end
+
+function Bank:LayoutLive()
+    if InCombatLockdown() or not Suite.LiveBankReady() or not Accessible(BankFrame) then return end
+    local panel = BankFrame.BankPanel
+    if not Accessible(panel) or type(panel.EnumerateValidItems) ~= "function" then return end
+    local columns = Suite.db.bankColumns
+    if columns == 8 and not self.widePanel then return end
+    if not Visible(BankFrame) then
+        if self.widePanel == panel then
+            panel:SetWidth(480)
+            BankFrame:SetWidth(480)
+            LayoutFooter(BankFrame, false)
+            self.widePanel = nil
+        end
+        return
+    end
+    if not C_Bank or type(C_Bank.ShouldUsePlayerBagsInBank) ~= "function" then return end
+    local combined = C_Bank.ShouldUsePlayerBagsInBank()
+    local tabs = panel.purchasedBankTabData
+    if not Suite.IsReadable(combined) or combined ~= true or not Suite.IsReadable(tabs) or type(tabs) ~= "table" then return end
+    -- Pool enumeration is unordered. Follow the same tab order as the native page generator.
+    local order, slots = {}, {}
+    for index, tab in ipairs(tabs) do
+        if not Suite.IsReadable(tab) or type(tab) ~= "table" or not Integer(tab.ID, -100, 1000) then return end
+        order[tab.ID] = index
+    end
+    for button in panel:EnumerateValidItems() do
+        if not Accessible(button) or type(button.GetBankTabID) ~= "function"
+            or type(button.GetContainerSlotID) ~= "function" or #slots >= PAGE_SIZE then return end
+        local tab, slot = button:GetBankTabID(), button:GetContainerSlotID()
+        if not Suite.IsReadable(tab) or not order[tab] or not Integer(slot, 1, 1000) then return end
+        slots[#slots + 1] = { button = button, tab = order[tab], slot = slot }
+    end
+    if #slots == 0 then return end
+    table.sort(slots, function(a, b)
+        if a.tab ~= b.tab then return a.tab < b.tab end
+        return a.slot < b.slot
+    end)
+    local width, height = GridSize(columns, #slots)
+    BankFrame:SetSize(width, height)
+    panel:SetSize(width, height)
+    LayoutFooter(BankFrame, columns ~= 8)
+    for index, record in ipairs(slots) do PlaceSlot(record.button, panel, index, columns) end
+    self.widePanel = columns ~= 8 and panel or nil
+end
+
+function Bank:QueueLayout()
+    -- PageInfoChanged fires before the native pool has finished acquiring buttons.
+    if self.gridTimer or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
+    self.gridTimer = C_Timer.NewTimer(0, function()
+        self.gridTimer = nil
+        Suite.AfterCombat("bankGrid", function() self:LayoutLive() end)
+    end)
 end
 
 local function SearchText(box)
@@ -269,7 +372,19 @@ function Bank:WatchLayout()
         end
     end
     -- Remember final shown geometry independently of item-data timers. Hidden reflows are ignored.
-    frame:HookScript("OnShow", Remember)
+    -- The parent builds the bag row and the child resets its item pool on show.
+    -- Either may finish last. Apply the selected grid before the first paint.
+    local function OpenGrid()
+        if frame == BankFrame and Suite.db.bankColumns ~= 8 then self:LayoutLive() end
+    end
+    frame:HookScript("OnShow", function()
+        OpenGrid()
+        Remember()
+    end)
+    local panel = frame.BankPanel
+    if Accessible(panel) and type(panel.HookScript) == "function" then
+        panel:HookScript("OnShow", OpenGrid)
+    end
     frame:HookScript("OnSizeChanged", Remember)
     for _, method in ipairs({ "SetPoint", "SetScale", "StopMovingOrSizing" }) do
         if type(frame[method]) == "function" then hooksecurefunc(frame, method, Remember) end
@@ -451,7 +566,8 @@ function View:CreateView()
     Suite.Theme:PanelLabel(self.status, 11); self.status:SetWidth(438); self.status:SetJustifyH("LEFT")
     self.empty = Font(frame, "GameFontHighlight", "CENTER", 0, 0)
     Suite.Theme:PanelLabel(self.empty, 13); self.empty:SetSize(370, 80); self.empty:SetWordWrap(true)
-    self.bagLabel = Font(frame, "GameFontNormalLarge2", "BOTTOMLEFT", 43, 80)
+    self.bagLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge2")
+    self.bagLabel:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", 43 - 480, 80)
     Suite.Theme:Font(self.bagLabel, 15)
     self.bagLabel:SetText(BAGSLOTTEXT_COLON or "Bag Slots:")
     local search = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
@@ -478,7 +594,6 @@ function View:CreateView()
         local button = CreateFrame("ItemButton", nil, frame, "WoWForeverSuiteBankSlotTemplate")
         self.buttons[index] = button
         button:SetSize(37, 37)
-        button:SetPoint("TOPLEFT", 47 + ((index - 1) % COLUMNS) * 50, -63 - math.floor((index - 1) / COLUMNS) * 47)
         button.Background = button:CreateTexture(nil, "BACKGROUND")
         button.Background:SetAllPoints(button); button.Background:SetAtlas("bags-item-bankslot64")
         -- No live bag/slot methods, item locations, pickup, use, split or receive-drag handlers.
@@ -525,8 +640,12 @@ function View:Refresh()
     self.page = math.max(1, math.min(self.page, pages))
     local slots = snapshot and self:Slots(snapshot, self.page) or {}
     local slotsPerPage = snapshot and math.min(snapshot.totalSlots, PAGE_SIZE) or 0
-    local height = 460 + math.max(0, math.ceil(slotsPerPage / COLUMNS) - 6) * 47
-    self.frame:SetHeight(height)
+    local columns = self.bagMode and 8 or Suite.db.bankColumns
+    self.frame:SetSize(GridSize(columns, slotsPerPage))
+    if self.columns ~= columns then
+        for index, button in ipairs(self.buttons) do PlaceSlot(button, self.frame, index, columns) end
+        self.columns = columns
+    end
     local title = self.bankType == 2 and (ACCOUNT_BANK_PANEL_TITLE or "Account Bank") or (BANK or "Bank")
     if self.bagMode then title = "Saved bags" end
     if self.viewGUID and self.bankType ~= 2 then
@@ -747,10 +866,20 @@ function Bank:OnEvent(event)
         if self.hovered and self.hovered.bankItem then self:ShowTooltip(self.hovered) end
         return
     elseif event == "BANKFRAME_OPENED" then
+        if Suite.db.bankColumns ~= 8 then
+            -- Cover a late-loaded bank or the first visit after the free tab grant.
+            self:WatchLayout()
+            if Visible(BankFrame) then self:LayoutLive() end
+            self:QueueLayout()
+        end
         self.bankOpen, self.requested = true, {}
         if self.frame then self.frame:Hide() end
+    elseif event == "BANK_TABS_CHANGED" and Suite.db.bankColumns ~= 8 then
+        -- RefreshBagButtons recycles the anchors even if the item page is unchanged.
+        self:QueueLayout()
     elseif event == "BANKFRAME_CLOSED" then
         -- The close event can arrive after the client has already cleared its bank containers.
+        if self.widePanel then self:QueueLayout() end
         self.bankOpen = false; self:Cancel(); return
     elseif event == "PLAYER_LOGOUT" then self:Cancel(); self:Capture(); return
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -765,6 +894,19 @@ function Bank:OnEvent(event)
 end
 
 function Bank:Apply()
+    local wide = Suite.db.bankColumns ~= 8
+    if wide and not self.gridRegistered and EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
+        EventRegistry:RegisterCallback("BankPanelMixin.PageInfoChanged", self.QueueLayout, self)
+        self.gridRegistered = true
+    elseif not wide and self.gridRegistered then
+        EventRegistry:UnregisterCallback("BankPanelMixin.PageInfoChanged", self)
+        self.gridRegistered = nil
+    end
+    if self.gridColumns ~= Suite.db.bankColumns then
+        self.gridColumns = Suite.db.bankColumns
+        if wide or self.widePanel then self:QueueLayout() end
+        if Visible(self.frame) then self:Refresh() end
+    end
     local header = self.frame and self.frame.suiteDragHeader
     if header then
         Suite.AfterCombat("bankWindowHeader", function()

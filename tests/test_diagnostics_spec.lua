@@ -60,6 +60,8 @@ issecurevariable = function(owner, key)
     return true
 end
 WoWForeverSuiteTestDiagnosticsDB = nil
+local oldTimers, pending = C_Timer, {}
+C_Timer = { After = function(_, callback) pending[#pending + 1] = callback end }
 Load()
 fake.TestDiagnostics:StartBankTrace()
 frame.callback(frame, "BANKFRAME_OPENED")
@@ -101,6 +103,40 @@ frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UNKNOWN()")
 captured = WoWForeverSuiteTestDiagnosticsDB
 equal(captured and captured.action, "UNKNOWN()", "an unnamed native bag block still saves a trace")
 equal(captured and captured.stack, nil, "the diagnostic does not retain the raw stack")
+
+pending = {}
+tainted = false
+local oldCombined = ContainerFrameCombinedBags
+ContainerFrameCombinedBags = { IsShown = function() return tainted end }
+BankFrame.TabIDToBankType = { [1] = 0 }
+Load()
+fake.TestDiagnostics:StartBankTrace()
+frame.callback(frame, "BANKFRAME_OPENED")
+frame.callback(frame, "BANKFRAME_CLOSED")
+frame.callback(frame, "BANKFRAME_OPENED")
+tainted = true
+pending[1]()
+equal(#fake.TestDiagnostics.bankEvents, 4, "an old visit cannot sample a reopened bank")
+pending[2]()
+local opening = WoWForeverSuiteTestDiagnosticsDB.taintedOpening
+equal(opening.before.bankType, "secure", "retain opening state before any forbidden action")
+equal(opening.after.bankType, "tainted: WoWForeverSuite", "capture a transition without requiring a blocked click")
+equal(opening.after.bagItems, "secure", "check the native item table without reading its contents")
+equal(WoWForeverSuiteTestDiagnosticsDB.action, "UNKNOWN()", "opening samples preserve the prior failure")
+frame.callback(frame, "BANKFRAME_CLOSED")
+frame.callback(frame, "BAG_UPDATE_DELAYED")
+frame.callback(frame, "AUCTION_HOUSE_SHOW")
+frame.callback(frame, "ADDON_ACTION_FORBIDDEN", "WoWForeverSuite", "UseContainerItem()")
+captured = WoWForeverSuiteTestDiagnosticsDB
+equal(captured.firstTaint.observed.reason, "After bank open", "the trace distinguishes opening taint from closing taint")
+equal(captured.firstTaint.previous.combinedShown, false, "the initial closed bag state survives capture")
+equal(captured.firstTaint.observed.combinedShown, true, "the trace records bags opening with the bank")
+equal(captured.firstTaint.observed.defaultTab, "secure", "the default bank tab is checked separately")
+equal(captured.firstTaint.observed.currentPage, "secure", "the next native write is sampled independently")
+ContainerFrameCombinedBags = oldCombined
+equal(captured.events[5].reason, "After bank open", "a deferred sample follows native bank initialization")
+equal(captured.events[7].reason, "AUCTION_HOUSE_SHOW", "auction context survives without unrelated inventory updates")
+C_Timer = oldTimers
 
 local oldAddOns, oldGC, oldGCInfo, oldCombat = C_AddOns, collectgarbage, gcinfo, InCombatLockdown
 local oldUpdateMemory, oldGetMemory = UpdateAddOnMemoryUsage, GetAddOnMemoryUsage

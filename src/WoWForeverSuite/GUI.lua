@@ -286,6 +286,15 @@ function GUI:Action(action, anchor)
     elseif action == "audioRefresh" then Suite.Audio:SyncNow()
     elseif action == "reset" then Suite.Windows:ResetAll()
     elseif action == "bagSpaceReset" then Suite.BagSpace:ResetBlacklist()
+    elseif action == "bankColumns" or action == "combinedBagColumns" then
+        local options = {}
+        for n = 8, 20 do
+            options[#options + 1] = { value = n, label = n .. " slots" .. (n == Suite.defaults[action] and " (default)" or "") }
+        end
+        self:Choose(anchor, options, Suite.db[action], function(value)
+            Suite.Set(action, value)
+            self:Select("bags")
+        end)
     elseif action == "bankView" then Suite.OfflineBank:Toggle()
     elseif action == "bankBindings" then
         if InCombatLockdown() then Suite.Print("Open keybinding settings outside combat."); return end
@@ -527,7 +536,8 @@ function GUI:Select(key, view)
                 row.switch.knob:SetPoint(active and "RIGHT" or "LEFT", active and -3 or 3, 0)
                 row:SetScript("OnClick", function() Suite.Set(data.key, not Suite.db[data.key]); self:Select(key) end)
             else
-                row.value:SetText(data.action == "buffWarning" and (Suite.db.missingBuffWarning .. "s")
+                row.value:SetText((data.action == "bankColumns" or data.action == "combinedBagColumns") and (Suite.db[data.action] .. " slots")
+                    or data.action == "buffWarning" and (Suite.db.missingBuffWarning .. "s")
                     or data.action == "navigationPreview" and (preview and "On" or "Off")
                     or data.action == "disenchantModifier" and Suite.ProfessionHelper:Modifier():upper()
                     or data.action == "campingPose" and Suite.Camping:GetPose().label

@@ -1,5 +1,10 @@
 # Forever Suite
 
+## 1.0.41 — December 21, 2026
+
+- In **Bags & Bank**, choose 8 to 20 slots per row independently for the bank and combined bag. The bank starts at 8 and the combined bag at 10. Saved banks follow your bank width. Separate bags keep their usual layout.
+- Bag search now leaves search ownership and sort-button visibility to Blizzard. Blocked right-clicks after visiting a bank are still under investigation.
+
 ## 1.0.40 — December 19, 2026
 
 - With **Automatically sell junk** enabled, Shift + middle-click a stack in your bags away from a vendor to mark it for one sale. A coin shows the mark. Repeat to undo. Instant mode sells grays permanently and marked stacks separately through normal Buyback.

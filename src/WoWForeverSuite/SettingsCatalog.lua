@@ -123,6 +123,7 @@ local synonyms = { characterDashboard = "recorded characters dashboard alts mone
     vendorKnownItems = "vendor merchant already known owned collected green highlight recipe pet mount cosmetic",
     autoVendor = "auto talk gossip vendor merchant shop browse goods dialogue skip click",
     autoSellJunk = "vendor sell gray grey trash mark safe delete middle click", playerBuffBorders = "buff aura icon outline border top right player",
+    bankColumns = "bank columns wider grid", combinedBagColumns = "bag columns wider grid all in one",
     bagSpaceAlert = "trash discard delete destroy gray grey white slots full bags",
     reverseCombinedBags = "reverse combined all in one bag order backpack bottom ammo quiver",
     reverseBagSlots = "reverse sort order direction slots within bag hearthstone bottom right backpack",
@@ -164,8 +165,10 @@ function Catalog:Configure(pages)
         { key = "reverseCombinedBags", label = "Reverse combined bag order", help = "Show equipped bags first and the backpack last in the combined bag.\nKeeps each bag's slot order. Changing this choice waits until combat ends." },
         { key = "reverseBagSlots", label = "Reverse slots within each bag", help = "Display each bag's first slot at its bottom-right end. Items stay in the same bag.\nCombine with reversed bag order to put the backpack's first slot at the bottom right." },
         { key = "bankDepositReagents", label = "Deposit Reagents button", help = "Add a button beside Purchase at your personal bank.\nClick to move carried crafting reagents that fit. Stops on combat or closing the bank." },
+        { action = "bankColumns", label = "Bank width", help = "Choose 8 to 20 slots per row in the personal bank and saved bank. Default is 8." },
+        { action = "combinedBagColumns", label = "Combined bag width", help = "Choose 8 to 20 slots per row in the all-in-one bag. Default is 10. Separate bags stay unchanged." },
     }, note = "Log into alts and visit their banks to update records. Hover over player coins for recorded balances." }
-    self.sections.bags = { [1] = "Bag tools", [2] = "Saved bank", [4] = "Bag space & organization", [9] = "Bank deposits" }
+    self.sections.bags = { [1] = "Bag tools", [2] = "Saved bank", [4] = "Bag space & organization", [9] = "Bank deposits", [10] = "Slots per row" }
     self.sections.items = { [1] = "Item levels", [4] = "Equipment sets" }
     self.sections.actionbars = { [1] = "Action buttons", [4] = "Proc popups" }
     pages.buffs.rows[#pages.buffs.rows + 1] = { key = "missingBuffSmart", label = "Class-aware buff targets",

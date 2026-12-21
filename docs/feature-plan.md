@@ -1,5 +1,19 @@
 # Forever Suite feature plan
 
+## Bag right-click investigation — December 20, 2026
+
+Keep bag search ownership and sort-button visibility under Blizzard control. Selector refresh only changes geometry. Development builds retain the last opening and latest clean-to-tainted opening independently of blocked clicks. The exact initiating operation remains unconfirmed.
+
+The afternoon capture places the first observed change during bank opening. Compare combined bag visibility, bag-opening state, the default tab mapping and page security across opening in development builds only. Preserve the existing first-taint selection.
+
+Keep Blizzard's item input intact. The development trace now samples bank security on the next frame after opening, during inventory updates at the bank, on bank tab changes and at auction house open and close. Preserve the first tainted observation across visits. The cause remains open.
+
+## Bank and combined bag width — December 20, 2026 (in-game checks pending)
+
+Open the bank directly at its selected width when slots are available. Keep the Bag Slots label, bag icons, Cost, Purchase and Deposit Reagents at their original distance from the right edge as bank width changes. Match the saved bank’s bag row to its own original inset.
+
+Players choose 8–20 slots per row independently for the bank and combined bag under Bags & Bank. Keep eight for live and saved banks and ten for the combined bag by default. Separate bags, saved bag snapshots and controller-specific bag layouts retain their existing grids. Preserve item order, bag membership and page capacity.
+
 
 ## Endgame talent builds — December 19, 2026
 

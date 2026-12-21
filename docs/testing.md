@@ -1,5 +1,19 @@
 # Forever Suite in game testing
 
+## Bank visits before auction posting — December 20, 2026
+
+On build 71542 compare two fresh UI sessions with the same settings. First open the banker with combined bags closed. In the second session open the bags manually first. After each visit reload and inspect WoWForeverSuiteTestDiagnosticsDB.lastOpening by timestamp. A clean-to-tainted transition also retains taintedOpening. No blocked click is needed. Only infer bag generation from the field sequence when the bags actually opened. Compare bagSetup, bagSize, bagItems, searchOwner, bagRefresh and bagsShown with the tab map, bankType and currentPage. A later refresh can overwrite a field. Check combined and separate search position, typed search, sorting, controller switching and opt-out while bags are visible. Verify ordinary right-click after leaving the banker.
+
+The afternoon reload retained the first-taint pair but replaced the raw log. Repeat from fresh sessions with combined bags already open and with bags closed before visiting the banker. Compare combinedShown, bagsShown, openBags, tabMap, defaultTab and currentPage on both opening samples. An absent combinedShown is unknown. Save the raw log before reload if possible. In the observed failure the bank was already tainted before close.
+
+The development trace persisted through logout and captured the blocked bag click. Record the running build and Interface. After a fresh login, open and close the bank three times, including a quick reopen after Esc. Try a normal bag right-click after each close with a safe item. Repeat around auction posting. If blocked, exit normally before reloading. Compare the saved firstTaint with BANKFRAME_OPENED, After bank open, inventory updates, BANKFRAME_CLOSED and auction events. Check that a quick close never records a delayed sample from the preceding visit. Native retest pending.
+
+## Bank and combined bag width — December 20, 2026 (in-game checks pending)
+
+With the bank set to 10, check the first opening after reload and repeated visits for a visible eight-column flash. Compare the bank footer at 8, 10 and 20 columns. Check the right margins of the bag icons and Deposit Reagents, including after buying a slot, reopening and returning to 8. Confirm the price and Purchase remain visible and clickable. Repeat with all slots purchased and check the saved bank’s bag row. Verify no blocked actions or taint.
+
+Record build and Interface. Check fresh and existing profiles under Bags & Bank. Confirm eight bank columns and ten combined bag columns initially. Choose 13 and 20 independently, scrolling the menu to reach 20. Verify wrapping, empty slots, tooltips, deposits, withdrawals, bag reversal and search. Page through live and saved banks and compare the last page. Keep a separate reagent bag open and check that its slots stay put. Check the smallest UI scale, window dragging, money, extra slots, bag purchases and close buttons. Reopen during combat, leave combat, reload, switch profiles and restore defaults. Check for blocked actions and taint after closing the bank and using a bag item.
+
 
 ## Endgame builds — December 19, 2026 (native pending)
 

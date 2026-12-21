@@ -231,6 +231,77 @@ equal(bank.buttons[1].template, "WoWForeverSuiteBankSlotTemplate", "slot normal 
 equal(bank.buttons[2].normal.atlas, "bank-frame-item-slotframe", "empty slot has native Forever art")
 equal(bank.buttons[1].Background.atlas, "bags-item-bankslot64", "personal slots use native character-bank background")
 equal(bank.frame.height, 695, "native 88-slot page height")
+do
+    Suite.db.bankColumns = 20
+    bank:Refresh()
+    equal(bank.frame:GetWidth(), 1080, "twenty-column saved bank")
+    equal(bank.frame:GetHeight(), 460, "wide bank keeps minimum space for bag controls")
+    equal(bank.buttons[20].point[4], 997, "last column")
+    equal(bank.buttons[21].point[4], 47, "slot 21 wraps")
+    local original, useBags = BankFrame, C_Bank.ShouldUsePlayerBagsInBank
+    local panel, buttons = Frame(), {}
+    BankFrame = Frame()
+    BankFrame.shown, BankFrame.BankPanel = true, panel
+    C_Bank.ShouldUsePlayerBagsInBank = function() return true end
+    local function Allowed() return false end
+    BankFrame.IsForbidden, panel.IsForbidden = Allowed, Allowed
+    BankFrame.BagText, BankFrame.BagCost = Frame(), Frame()
+    BankFrame.BagText:SetPoint("BOTTOMLEFT", BankFrame, "BOTTOMLEFT", 15, 67)
+    BankFrame.BagCost:SetPoint("BOTTOMLEFT", BankFrame, "BOTTOMLEFT", 101, 45)
+    local first, second = Frame(), Frame()
+    first.IsForbidden, second.IsForbidden = Allowed, Allowed
+    first:SetScale(0.75)
+    first:SetPoint("LEFT", BankFrame, "BOTTOMLEFT", 200, 115)
+    second:SetPoint("TOPLEFT", first, "TOPLEFT", 50, 0)
+    BankFrame.itemButtonBagPool = { EnumerateActive = function()
+        return next, { [first] = true, [second] = true }, nil
+    end }
+    panel.purchasedBankTabData = { { ID = 9 }, { ID = 6 } }
+    for i = 1, 88 do
+        local b = Frame()
+        b.IsForbidden = Allowed
+        b.GetBankTabID = function() return i <= 16 and 9 or 6 end
+        b.GetContainerSlotID = function() return i <= 16 and i or i - 16 end
+        buttons[i] = b
+    end
+    panel.EnumerateValidItems = function()
+        local i = 89
+        return function() i = i - 1; return buttons[i] end
+    end
+    local oldFrame = bank.layoutFrame
+    panel.OnShow = function()
+        BankFrame:SetSize(480, 695)
+        panel:SetSize(480, 695)
+    end
+    bank:WatchLayout()
+    panel:OnShow()
+    equal(BankFrame:GetWidth(), 1080, "native OnShow finishes at saved width before timers run")
+    bank.layoutFrame = oldFrame
+    equal(buttons[17].point[4], 847, "second bank bag continues in tab order")
+    equal(buttons[21].point[5], -110, "live second row")
+    equal(bank.bagLabel.point[3], "BOTTOMRIGHT", "saved bag slot label follows bank width")
+    equal(BankFrame.BagText.point[4], -465, "bag label preserves its original right offset")
+    equal(BankFrame.BagCost.point[3], "BOTTOMRIGHT", "cost and purchase chain follows right edge")
+    equal(BankFrame.BagCost.point[4], -379, "cost retains native right inset")
+    equal(first.point[4] * first:GetScale(), -330, "scaled first bag retains native right inset")
+    equal(first.point[5], 115, "scaled bag row retains its height")
+    equal(second.point[2], first, "later bag buttons remain chained")
+    first:SetPoint("LEFT", BankFrame, "BOTTOMLEFT", 200, 115)
+    Suite.db.bankColumns = 10
+    bank:LayoutLive()
+    equal(first.point[4], -440, "recycled first button returns to the right")
+    equal(BankFrame.BagCost.point[4], -379, "repeated resizing never compounds the offset")
+    equal(buttons[21].point[5], -157, "ten columns put slot 21 on row three")
+    Suite.db.bankColumns = 8
+    bank:LayoutLive()
+    equal(panel:GetWidth(), 480, "native panel width restored")
+    equal(BankFrame.BagCost.point[3], "BOTTOMLEFT", "native footer anchor restored")
+    equal(BankFrame.BagCost.point[4], 101, "original cost position restored")
+    equal(first.point[4], 200, "original scaled bag position restored")
+    equal(BankFrame:GetHeight(), 695, "live height restored")
+    BankFrame, C_Bank.ShouldUsePlayerBagsInBank = original, useBags
+    bank:Refresh()
+end
 Near(bank.frame.point[4], 120, "recorded snapshot inherits visible bank horizontal position at non-default UI scale")
 equal(bank.frame.scale, 1.25, "recorded snapshot inherits visible native bank scale")
 Near(bank.frame.point[5], -204, "larger saved bank page preserves the native top edge")
@@ -747,7 +818,34 @@ equal(search:GetParent(), combined, "shortened native search retains its parent"
 equal(search:GetScript("OnTextChanged"), nativeChanged, "shortened native search retains native filtering")
 equal(search:GetWidth(), 145, "combined search uses requested right-side short field")
 equal(search.point[1], "TOPRIGHT", "combined search occupies right side")
+Suite.db.combinedBagColumns = 8
+selectors:LayoutSearch(combined, search)
+equal(search:GetWidth(), 96, "narrow grid leaves room for the selector reset button")
+Suite.db.combinedBagColumns = 10
 equal(selectors.watched[combined].point[4], 28, "combined character selector occupies left side")
+do
+    local oldSearch, oldHooks, oldEnabled = BagItemSearchBox, selectors.searchHooks, Suite.Inventory.Enabled
+    BagItemSearchBox, selectors.searchHooks = search, { [combined] = true }
+    combined.UpdateSearchBox = function() error("selector must not run the native search ownership update") end
+    local restores = 0
+    combined.SetSearchBoxPoint = function(_, box)
+        restores = restores + 1
+        box:SetPoint("TOPLEFT", combined, "TOPLEFT", 62, -37)
+        box:SetWidth(330)
+    end
+    search:SetWidth(330)
+    selectors:RefreshSearch()
+    equal(search:GetWidth(), 145, "bank-triggered selector refresh only adjusts search geometry")
+    Suite.Inventory.Enabled = function() return false end
+    SetCombat(true); selectors:RefreshSearch(); SetCombat(false)
+    equal(restores, 0, "native search restoration waits for combat to end")
+    selectors:RefreshSearch(); selectors:RefreshSearch()
+    equal(restores, 1, "only restore a search layout that Suite changed")
+    equal(search:GetWidth(), 330, "disabling bag selectors restores the native width")
+    equal(search:GetParent(), combined, "layout refresh never reparents the native search")
+    combined.UpdateSearchBox, combined.SetSearchBoxPoint = nil, nil
+    BagItemSearchBox, selectors.searchHooks, Suite.Inventory.Enabled = oldSearch, oldHooks, oldEnabled
+end
 search.parent = single
 selectors:LayoutSearch(single, search)
 equal(search:GetWidth(), 96, "individual search preserves native width")

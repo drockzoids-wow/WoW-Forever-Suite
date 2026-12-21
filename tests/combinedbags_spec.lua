@@ -312,6 +312,30 @@ equal(Suite.db.reverseCombinedBags, false, "bag order switch saves disabling")
 equal(Suite.db.sortBagsOnOpen, false, "reversal does not enable sorting items")
 equal(Suite.db.windowTools, false, "reversal does not require window tools")
 equal(Order(late), original, "the setting restores native display immediately")
+equal(Suite.db.combinedBagColumns, 10, "native combined width on existing profiles")
+equal(Suite.InitializeDB({ combinedBagColumns = 21 }).combinedBagColumns, 10, "reject invalid bag width")
+equal(Suite.InitializeDB({ bankColumns = 11.5 }).bankColumns, 8, "reject fractional bank width")
+equal(Suite.InitializeDB({ bankColumns = 19 }).bankColumns, 19, "bank width survives reload")
+equal(Suite.GUI.rows[10].label.text, "Bank width", "bank has its own width menu")
+equal(Suite.GUI.rows[11].label.text, "Combined bag width", "combined width is independent")
+late.layout.stride = 10
+late.GetBagSize = function(self) return #self.Items end
+late.CalculateWidth = function() return 430 end
+late.CalculateHeight = function() return 180 end
+late.UpdateFrameSize = function(self) self:SetSize(430, 180) end
+Suite.Set("combinedBagColumns", 13)
+equal(late:GetWidth(), 556, "combined bag grows by three slot pitches")
+equal(late:GetHeight(), 138, "13 items fit one row")
+equal(late.layout.stride, 10, "native layout stays unchanged")
+equal(late.Items[1].point[5], late.Items[13].point[5], "all 13 slots share a row")
+Suite.Set("reverseBagSlots", true)
+equal(late:GetWidth(), 556, "order change does not compound width")
+Suite.Set("combinedBagColumns", 8)
+equal(late:GetWidth(), 346, "eight-column bag width")
+equal(late:GetHeight(), 180, "second row restored")
+Suite.Set("combinedBagColumns", 10)
+equal(late:GetWidth(), 430, "native width restored with reversal enabled")
+Suite.Set("reverseBagSlots", false)
 Suite.Apply, Suite.db, Suite.pending = oldApply, oldDB, oldPending
 for _, name in ipairs(names) do _G[name] = saved[name] end
 SetCombat(false)

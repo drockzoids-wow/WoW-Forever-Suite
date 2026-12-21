@@ -191,16 +191,20 @@ function Selectors:LayoutSearch(frame, search)
     if GamepadLayout() then
         local control = self.watched[frame]
         if control then control:Hide() end
+        self.searchOwner = nil
         return
     end
     local control = self.watched[frame] or self:Attach(frame, "bags")
     if not control then return end
     local combined = frame == ContainerFrameCombinedBags
+    self.searchOwner = frame
     search:ClearAllPoints()
     control:ClearAllPoints()
     if combined then
         search:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -38, -37)
-        search:SetWidth(145)
+        -- Reserve space for the character selector and its reset button on narrower grids.
+        local columns = Suite.db.combinedBagColumns
+        search:SetWidth(columns == 8 and 96 or columns == 9 and 128 or 145)
         control:SetSize(146, 20)
         control:SetPoint("TOPLEFT", frame, "TOPLEFT", 28, -36)
     else
@@ -215,11 +219,26 @@ function Selectors:LayoutSearch(frame, search)
     control:Show()
 end
 
+-- UpdateSearchBox also writes Blizzard's anchorBag, reparents widgets and
+-- changes sort-button visibility. Only the search geometry belongs here.
+function Selectors:RefreshSearch()
+    if InCombatLockdown() or not Accessible(BagItemSearchBox) then return end
+    local parent = BagItemSearchBox:GetParent()
+    if not Accessible(parent) or not self.searchHooks or not self.searchHooks[parent] then return end
+    if self:Enabled("bags") and not GamepadLayout() then
+        self:LayoutSearch(parent, BagItemSearchBox)
+    elseif self.searchOwner == parent and type(parent.SetSearchBoxPoint) == "function" then
+        self.searchOwner = nil
+        BagItemSearchBox:ClearAllPoints()
+        parent:SetSearchBoxPoint(BagItemSearchBox)
+    end
+end
+
 function Selectors:Refresh()
     if InCombatLockdown() then return end
     self:UpdateLabels()
-    if not self:Enabled("bank") and not self:Enabled("bags") then return end
     if self:Enabled("bank") and Accessible(BankFrame) then self:Attach(BankFrame, "bank") end
+    if not self:Enabled("bags") then self:RefreshSearch(); return end
     for _, frame in ipairs({ ContainerFrameCombinedBags or false, ContainerFrame1 or false }) do
         if Accessible(frame) and type(frame.SetSearchBoxPoint) == "function" then
             if not self.searchHooks then self.searchHooks = {} end
@@ -230,13 +249,7 @@ function Selectors:Refresh()
             end
         end
     end
-    if Accessible(BagItemSearchBox) then
-        local parent = BagItemSearchBox:GetParent()
-        if self.searchHooks and self.searchHooks[parent] then
-            if parent.UpdateSearchBox then parent:UpdateSearchBox()
-            else self:LayoutSearch(parent, BagItemSearchBox) end
-        end
-    end
+    self:RefreshSearch()
 end
 
 function Selectors:Schedule()
@@ -266,10 +279,6 @@ function Selectors:Apply()
         end
         self:Refresh()
         if not self:Enabled("bags") then
-            if Accessible(BagItemSearchBox) then
-                local parent = BagItemSearchBox:GetParent()
-                if Accessible(parent) and parent.UpdateSearchBox then parent:UpdateSearchBox() end
-            end
             local view = Suite.OfflineBags.frame
             if view then view:Hide() end
         end

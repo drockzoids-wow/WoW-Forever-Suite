@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.40"
+Suite.version = "1.0.41"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -14,6 +14,7 @@ Suite.defaults = {
     minimapButton = true, minimapButtonAngle = 225,
     minimapDrawer = false, minimapDrawerAngle = 225, minimapDrawerMoved = false,
     showFPS = true, showLatency = true, showCoordinates = true, showClock = true,
+    bankColumns = 8, combinedBagColumns = 10,
     windowTools = false, guiPosition = {}, navigationPreview = false, bankDepositReagents = false,
     fullButtonRange = false, actionBarSkin = false, hideMacroNames = false, autoRankBuffs = false, classHealthBars = false, targetThreat = false,
     customNameplates = false, nameplateDebuffs = "all", nameplateCastHeight = 12,
@@ -120,6 +121,10 @@ function Suite.InitializeDB(saved)
     db.coordinateTellHistory = Suite.Minimap:CoordinateRecipients(db.coordinateTellHistory)
     db.chatFontSize, db.chatOpacity = Suite.Chat:Options(db)
     db.keybindFont, db.keybindSize, db.keybindOutline, db.keybindBold = Suite.Keybinds:Options(db)
+    for _, key in ipairs({ "bankColumns", "combinedBagColumns" }) do
+        local columns = db[key]
+        if columns < 8 or columns > 20 or columns % 1 ~= 0 then db[key] = Suite.defaults[key] end
+    end
     db.procAlertIconSize = Suite.ProcAlerts:IconSize(db)
     db.progressBarWidth, db.progressBarHeight = Suite.HUDSkin:Options(db)
     db.progressBarSegmentPercent = Suite.HUDSkin:SegmentPercent(db)
