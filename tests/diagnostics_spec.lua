@@ -156,6 +156,7 @@ Global("CreateFrame", function(kind, name, parent, template)
     widget.SetFocus = function(self) self.focused = true end
     widget.ClearFocus = function(self) self.focused = false end
     widget.HighlightText = function(self) self.highlighted = true end
+    widget.SetCursorPosition = function(self, position) self.cursor = position; self.highlighted = false end
     widget.RegisterEvent = function(self, event) self.event = event end
     widget.UnregisterAllEvents = function(self) self.event = nil end
     if template == "InputScrollFrameTemplate" then
@@ -169,6 +170,8 @@ Combat(true); support:Open(); equal(made, 0, "combat open creates no widgets and
 local combatReport = support.captured
 Combat(false); support:Open()
 equal(support.frame:IsShown(), true, "copyable report opens outside combat")
+equal(support.frame.topLevel and support.frame.raises, 1, "report opens above its launcher")
+equal(support.edit.cursor, 0, "report starts at the client build")
 assert(loadfile("tests/window_drag_fixture.lua"))(support.frame, equal, "support report")
 equal(support.body, combatReport, "post-combat open copies the exact captured combat reasons and timestamp")
 equal(support.captured, nil, "opening consumes the pending combat snapshot")

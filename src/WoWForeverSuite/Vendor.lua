@@ -39,6 +39,24 @@ end
 
 function Vendor:EndVisit()
     Suite.Journey:ReconcileVendor(Suite.Leveling, true)
+    local totals = self.visit and self.visit.confirmed
+    local visit = self.visit
+    local attempted = visit and (visit.repairRequested or visit.fastSold or (visit.sent or 0) > 0)
+    if totals then
+        local function Money(amount) return Suite.CharacterDashboard:Money(amount) end
+        local parts = {}
+        if totals.sales then parts[#parts + 1] = "Sales +" .. Money(totals.sales) end
+        if totals.repairs then parts[#parts + 1] = "Repairs −" .. Money(totals.repairs) end
+        if totals.guild then parts[#parts + 1] = "Guild repairs " .. Money(totals.guild) end
+        if totals.restock then parts[#parts + 1] = "Supplies −" .. Money(totals.restock) end
+        local title = "Last visit · confirmed Suite actions only"
+        if visit.journalOff then title = "Last visit · journal off for some actions, confirmed totals only" end
+        self.lastSummary = title .. "\n" .. table.concat(parts, "     ")
+    elseif attempted then
+        self.lastSummary = visit.journalOff
+            and "Last visit · Sales and repair totals unavailable because the leveling journal was off."
+            or "Last visit · No sale or repair totals could be confirmed."
+    end
     self:CancelTimer()
     self.visit = nil
     self.eventPending = nil
@@ -46,8 +64,17 @@ end
 
 function Vendor:BeginVisit()
     self:EndVisit()
+    self.lastSummary = nil
     self.visit = { sent = 0 }
     self:Queue(0.1)
+end
+
+-- A session-only receipt, fed by existing confirmation paths. No inferred
+-- gold deltas or pending requests, and no extra merchant hooks.
+function Vendor:Confirmed(key, cost, visit)
+    if not visit or visit ~= self.visit or not Number(cost) or cost < 0 then return end
+    visit.confirmed = visit.confirmed or {}
+    visit.confirmed[key] = (visit.confirmed[key] or 0) + cost
 end
 
 function Vendor:Notice(key, text)
@@ -82,6 +109,7 @@ function Vendor:Repair()
     end
     -- The native guild path can charge personal gold for a shortfall. Require full guild coverage first.
     visit.repairRequested = true
+    if not Suite.Leveling:Enabled() then visit.journalOff = true end
     local journal = Suite.Journey:BeginVendor("repair", nil, cost, guild)
     RepairAllItems(guild)
     Suite.Journey:EndVendor(journal)
@@ -305,6 +333,7 @@ function Vendor:SlowSale(filter)
             item.waits = 0
             visit.pendingSale = item
             visit.sent = visit.sent + 1
+            if not Suite.Leveling:Enabled() then visit.journalOff = true end
             local journal = Suite.Journey:BeginVendor("sale", { item })
             -- Consume once, even if the shop closes before the next bag update or the player buys it back.
             if item.guid then self.marks[item.guid] = nil end
@@ -335,6 +364,7 @@ function Vendor:SellInstant(callback)
         or InCombatLockdown() or not self:MerchantOpen() or not self:InstantAvailable() then return false end
     if not Suite.ItemRules:MayBulkSell() then return false end
     if self.visit then self.visit.fastSold = true end
+    if self.visit and not Suite.Leveling:Enabled() then self.visit.journalOff = true end
     local journal = Suite.Journey:BeginVendor("sale", self:SnapshotJunk("gray"))
     if callback then callback() else C_MerchantFrame.SellAllJunkItems() end
     Suite.Journey:EndVendor(journal)

@@ -108,7 +108,8 @@ function Indicator:StopDrag(save)
         local width, height = Read(UIParent.GetWidth, UIParent), Read(UIParent.GetHeight, UIParent)
         if ok and Number(x) and Number(y) and Number(scale) and Number(parentScale) and scale > 0 and parentScale > 0
             and Number(width) and Number(height) and width > 0 and height > 0 then
-            local nx, ny = x * scale / parentScale / width - 0.5, y * scale / parentScale / height - 0.5
+            local px, py = Suite.GUI:SnapHUD(x * scale / parentScale, y * scale / parentScale, width, height)
+            local nx, ny = px / width - 0.5, py / height - 0.5
             if Number(nx) and Number(ny) then
                 Suite.db.combatIndicatorPosition = { x = math.max(-0.5, math.min(0.5, nx)), y = math.max(-0.5, math.min(0.5, ny)) }
             end

@@ -1,5 +1,5 @@
 local _, Suite = ...
-local Bars = { records = {}, hooked = {} }
+local Bars = { records = {}, hooked = {}, craftingFrames = {} }
 Suite.Castbars = Bars
 table.insert(Suite.modules, Bars)
 Bars.order = { "player", "target", "focus" }
@@ -60,7 +60,8 @@ end
 function Bars:Frame(key)
     if not Suite.IsReadable(key) or type(key) ~= "string" or not ({player=true,target=true,focus=true})[key] then return end
     if key == "player" then return PlayerCastingBarFrame end
-    local owner = key == "target" and TargetFrame or FocusFrame
+    local owner = FocusFrame
+    if key == "target" then owner = TargetFrame end
     return Suite.IsReadable(owner) and owner and owner.spellbar or nil
 end
 function Bars:Accessible(frame)
@@ -301,7 +302,33 @@ function Bars:Queue()
     if InCombatLockdown() then Suite.pending.castbars = function() self:Refresh() end; return end
     if C_Timer and C_Timer.NewTimer then self.timer = C_Timer.NewTimer(0.05, function() self.timer = nil; self:Refresh() end) end
 end
+-- TargetSpellBarMixin checks the current cast on target or focus change. Leave the
+-- native event handlers, visibility rules and cast data entirely in its hands.
+function Bars:ApplyCrafting(unit)
+    local key = unit .. "CraftingCasts"
+    local enabled = Suite.IsReadable(Suite.db[key]) and Suite.db[key] == true
+    if not enabled and not self.craftingFrames[unit] then
+        Suite.pending[key] = nil
+        return
+    end
+    Suite.AfterCombat(key, function()
+        local frame = enabled and self:Frame(unit) or nil
+        local previous = self.craftingFrames[unit]
+        if previous and previous ~= frame then
+            if self:Accessible(previous) and Suite.IsReadable(previous.showTradeSkills) and previous.showTradeSkills == true then
+                previous.showTradeSkills = false
+            end
+            self.craftingFrames[unit] = nil
+        end
+        if self:Accessible(frame) and Suite.IsReadable(frame.showTradeSkills) and frame.showTradeSkills == false then
+            frame.showTradeSkills = true
+            self.craftingFrames[unit] = frame
+        end
+    end)
+end
 function Bars:Apply()
+    self:ApplyCrafting("target")
+    self:ApplyCrafting("focus")
     if self.timer then self.timer:Cancel(); self.timer = nil end
     local active = self.preview ~= nil
     for _, key in ipairs(self.order) do active = active or self:Options(key).enabled end

@@ -18,7 +18,9 @@ function Planner:ChoosePreset(id)
     if not self:Ready() or not Suite.IsReadable(id) or type(id) ~= "string" or not self:PresetData(id) then return end
     self:StopGuide(); self:CloseImport()
     self.presetID, self.starterCache = id, nil
-    self.starter, self.preview, self.starterLevel = true, true, 60
+    local level = self:Budget()
+    local atLevel = self:PresetData(id).kind == "Leveling" and Int(level, 1, 60)
+    self.starter, self.preview, self.starterLevel = true, true, atLevel and level or 60
     if self.presetPicker then self.presetPicker:Hide() end
     self:OpenStarterPanel()
 end
@@ -186,9 +188,7 @@ function Planner:RenderFullBuild(activeDraft)
     local build = self:FullBuild()
     if not build then return end
     self:RenderGuideMarks(build)
-    if build.starter and build.data.kind == "Leveling" and build.sequence and build.sequence[#build.sequence] then
-        self:HighlightGuide(build.sequence[#build.sequence], "LEVEL 60")
-    end
+    -- Only a selected preview level or guided step should outline a single talent.
     return build
 end
 
@@ -206,18 +206,21 @@ function Planner:RenderStarterHelper()
     local leveling = build.data.kind == "Leveling"
     local level = leveling and (self.starterLevel or 60) or 60
     local full = self:StarterBuild(60)
-    local step = full.sequence[level - 9]
-    local text = leveling and "Level " .. level .. " reference plan" or build.name .. " reference"
+    -- Endgame order is illustrative. Highlighting its last rank suggests a next step.
+    local step = leveling and full.sequence[level - 9]
+    local text = leveling and "Level " .. level .. " reference plan" or build.name .. " • " .. #full.sequence .. " points"
     if step then
         text = text .. ": " .. self.model.nodes[step.node].entries[step.entry].name .. " (rank " .. step.rank .. ")."
-        self:HighlightGuide(step, leveling and "LEVEL " .. level or "FULL BUILD")
+        self:HighlightGuide(step, "LEVEL " .. level)
     end
-    text = text .. "\n" .. matched .. " talents match • " .. missing .. " ranks to add • " .. different
-        .. (leveling and " talents differ from this level." or " talents differ from this build.")
+    text = text .. "\n" .. matched .. (matched == 1 and " talent matches" or " talents match")
+        .. " • " .. missing .. (missing == 1 and " rank to add" or " ranks to add")
+        .. " • " .. different .. (different == 1 and " talent differs" or " talents differ")
+        .. (leveling and " from this level." or " from this build.")
     if self.model.staged then text = text .. "\nPending native changes are shown; apply or undo them to confirm."
     elseif not full.verified then text = text .. "\nReference comparison only: talent requirements need review; learning is unavailable." end
     self:ShowGuideInstruction(nil, text, true)
     self.guideInstruction:SetHeight(54); self.guideInstruction.caption:SetHeight(46)
     self.status:SetText((leveling and "Compared with level " .. level .. " plan." or "Compared with full build.")
-        .. "\n+N: missing • OK: matches • X: differs")
+        .. "\n+N: missing • " .. self.matchIcon .. " Matches • X: differs")
 end

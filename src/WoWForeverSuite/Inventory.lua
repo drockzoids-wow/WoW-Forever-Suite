@@ -367,6 +367,11 @@ function Inventory:AddTooltip(tooltip, item, record)
     tooltip:AddLine(" ")
     tooltip:AddDoubleLine("Inventory", CountLabel(summary.incomplete and "Known total" or "Total", summary.total),
         1, 0.82, 0, 1, 1, 1)
+    if Suite.db.inventoryDetail == "total" then return end
+    if Suite.db.inventoryDetail == "shift" then
+        local shift = IsShiftKeyDown and IsShiftKeyDown()
+        if not Suite.IsReadable(shift) or shift ~= true then return end
+    end
     local names = {}
     for _, row in ipairs(summary.rows) do names[row.name] = (names[row.name] or 0) + 1 end
     for _, row in ipairs(summary.rows) do

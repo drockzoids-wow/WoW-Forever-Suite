@@ -190,6 +190,21 @@ tip.SetItemByID = function(_, id) itemID=id end
 tip.Hide = function(self) self.shown=false; hides=hides+1 end
 GameTooltip = tip
 local row = rules.frame.rows[1]
+local originalName = C_Item.GetItemNameByID
+C_Item.GetItemNameByID = function() end
+rules:Refresh()
+equal(rules.rows[1].title, "Item " .. row.itemID, "uncached keep rule has an ID fallback")
+rules:Select(row.itemID)
+equal(rules.frame.editing.text, "Editing · Item " .. row.itemID, "editor identifies an uncached selection")
+rules.frame.status:SetText("Draft")
+C_Item.GetItemNameByID = function() return "Rawhide Belt" end
+rules.frame.OnEvent(rules.frame, "ITEM_DATA_LOAD_RESULT", {secret=true}, true)
+equal(rules.rows[1].pendingName, true, "restricted load event is ignored")
+rules.frame.OnEvent(rules.frame, "ITEM_DATA_LOAD_RESULT", row.itemID, true)
+equal(row.label.text, "Rawhide Belt", "late item data replaces the visible fallback")
+equal(rules.frame.editing.text, "Editing · Rawhide Belt", "loaded name also identifies the edited rule")
+equal(rules.frame.status.text, "Draft", "late name preserves editor feedback")
+C_Item.GetItemNameByID = originalName
 row.OnEnter(row)
 equal(itemID,row.itemID,"keep row opens native tooltip for its own item")
 equal(anchor,"ANCHOR_CURSOR","keep tooltip stays beside hovered item rather than beyond wide row")
@@ -222,6 +237,22 @@ equal(itemID,nil,"keep tooltip never opens in combat")
 Combat(false); rules:Refresh()
 rules:Select(100)
 equal(rules.frame.reserve.text, "20", "editor loads this character's reserve")
+do
+    local item = rules.frame.item
+    item.OnTextChanged(item, false)
+    equal(rules.selectedID, 100, "deferred SetText event keeps the loaded rule selected")
+    local getText = rules.frame.reserve.GetText
+    rules.frame.reserve.GetText = function() end
+    rules.frame.save.OnClick()
+    equal(rules:Reserve(100), 20, "missing reserve input leaves an existing reserve untouched")
+    equal(rules.frame.status.text:find("Keep carried", 1, true) ~= nil, true, "invalid reserve identifies the field")
+    rules.frame.reserve.GetText = getText
+    rules.frame.load.OnClick()
+    equal(rules.frame.status.text:find("Keep carried", 1, true), nil, "loading a rule clears the stale reserve warning")
+    item.OnTextChanged(item, true)
+    equal(rules.selectedID, nil, "manual item edits still require loading the rule")
+    equal(rules.frame.editing.text, "", "typing clears the previous item's name")
+end
 equal(rules.frame.neverDelete.label.text, "Never suggest deleting", "checkbox labels use the shared theme control")
 rules.frame.item:SetText("999"); rules.frame.reserve:SetText("3"); rules.frame.save.OnClick()
 equal(rules:Reserve(999), 3, "explicit editor save creates a new reserve")

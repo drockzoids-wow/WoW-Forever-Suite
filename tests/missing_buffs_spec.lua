@@ -1275,6 +1275,15 @@ do
     Suite.Menus=oldMenu
     manager.filters.all:OnClick()
     equal(manager.filter,"all","all-class list has a direct button")
+    do
+        local height=manager.panel:GetHeight()
+        manager.choiceSearch:OnEditFocusGained()
+        manager.choiceQuery="no matching family";manager:Refresh()
+        equal(manager.panel:GetHeight(),height,"filtering keeps the active buff search in place")
+        manager.choiceSearch:OnEditFocusLost()
+        equal(manager.panel:GetHeight()<height,true,"leaving buff search releases extra scroll space")
+        manager.choiceQuery="";manager:Refresh()
+    end
     equal(manager.choiceCount:IsShown(),true,"switching from a short class list restores the multi-page count")
     manager.filters.hidden:OnClick()
     equal(manager.choiceCount:IsShown(),false,"short filtered lists hide pagination counts")
@@ -1300,8 +1309,17 @@ do
     manager.filter="hidden";manager:Refresh()
     equal(manager.choiceRows[1].record.key,"PRIEST:shadow","hidden filter exposes saved hidden families")
     -- Real learned-name picker: choose icon/name, scope and removal; built-ins link to management.
-    Spell(9015,"Hunter Ward");learned={9015};buffs.bookDirty=true
-    manager:Open("spells");manager.query="hunter ward";manager.spellPage=1;manager:Refresh()
+    Spell(9015,"Hunter Ward");learned={9015,1459};buffs.bookDirty=true
+    manager:Open("spells");manager.query="";manager.spellPage=1;manager:Refresh()
+    do
+        local height=manager.panel:GetHeight()
+        manager.search:OnEditFocusGained()
+        manager.query="hunter ward";manager:Refresh()
+        equal(manager.panel:GetHeight(),height,"learned spell filtering keeps the search in place")
+        equal(manager.spellCount.text,"1 learned spell / Page 1","one learned spell uses singular wording")
+        manager.search:OnEditFocusLost()
+        equal(manager.panel:GetHeight()<height,true,"leaving learned spell search releases extra scroll space")
+    end
     equal(manager.results[1].spell.id,9015,"name search selects actual learned spell ID")
     equal(manager.results[1].icon.texture,9115,"learned choice shows the native spell icon")
     local beforeAdd=#Suite.db.missingBuffCustom;manager.results[1].add:OnClick();Flush()

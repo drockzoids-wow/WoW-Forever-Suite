@@ -17,9 +17,13 @@ local function Call(callback, ...)
     local ok, value = pcall(callback, ...)
     if ok and Suite.IsReadable(value) then return value end
 end
-local function Query(value)
+local function QueryInput(value)
     if not Suite.IsReadable(value) or type(value) ~= "string" or #value > 100 or value:find("[%c|]") then return end
-    return value:match("^%s*(.-)%s*$")
+    return value
+end
+local function Query(value)
+    local text = QueryInput(value)
+    return text and text:match("^%s*(.-)%s*$")
 end
 local function Key(view)
     return view.query:lower() .. "\031" .. (view.filters and view.filters.kind or "all")
@@ -138,11 +142,39 @@ function Browser:Coverage()
     return "Bags recorded: " .. bags .. "/" .. count .. "  ·  Banks: " .. bank .. "/" .. count
         .. (partial and "  ·  Some data incomplete" or "")
 end
-function Browser:Open()
+-- Direct material lookups must include all owners regardless of the last
+-- category. Keep a single return point across consecutive lookups.
+function Browser:FindMaterial(id, name, owner)
+    if InCombatLockdown() or not Integer(id, 1, 2147483647) then return end
+    if not self.beforeMaterial then
+        self.beforeMaterial = { query = self.query, filters = self.filters, page = self.page,
+            expanded = self.expanded, offset = self.scrollOffset }
+    end
+    self:Cancel()
+    if self.wowheadFrame then self.wowheadFrame:Hide() end
+    self.materialID = tostring(id)
+    self.materialName = Text(name) and name or nil
+    self.query, self.filters, self.expanded, self.message = self.materialID, nil, false, nil
+    self:Open(owner)
+    Suite.GUI:ScrollTo(0)
+end
+
+function Browser:RestoreSearch()
+    local saved = self.beforeMaterial
+    if not saved or InCombatLockdown() then return end
+    self:Cancel()
+    self.query, self.filters, self.page, self.expanded = saved.query, saved.filters, saved.page, saved.expanded
+    self.beforeMaterial, self.message, self.materialID, self.materialName = nil, nil, nil, nil
+    if self.wowheadFrame then self.wowheadFrame:Hide() end
+    self:Update()
+    Suite.GUI:ScrollTo(saved.offset or 0)
+end
+
+function Browser:Open(owner)
     if InCombatLockdown() then Suite.AfterCombat("guiOpen", function() self:Open() end); return end
     self.page = 1
     Suite.CharacterDashboard.view = "inventory"
-    Suite.GUI:OpenPage("characters")
+    Suite.GUI:OpenPage("characters", "inventory", owner)
 end
 function Browser:ShowWowheadLink(row)
     if InCombatLockdown() or not self.visible or not Table(row) or not Integer(row.id, 1, 2147483647) then return end
@@ -285,11 +317,14 @@ function Browser:Build(parent)
     Suite.Theme:Font(search, 12); search:SetTextInsets(8, 30, 0, 0)
     Suite.Theme:Field(search)
     self.placeholder = Label(search, "Search item name, type, or item ID", 8, -8, 400, 11, colors.muted)
-    search:SetScript("OnTextChanged", function(box)
-        if self.updating then return end
-        self.query, self.page, self.message = Query(Call(box.GetText, box)) or "", 1, nil
-        self.placeholder:SetShown(self.query == ""); self:Schedule()
+    search:SetScript("OnTextChanged", function(box, userInput)
+        -- SetText can deliver a change after the rendering guard has cleared.
+        if self.updating or not Suite.IsReadable(userInput) or userInput == false then return end
+        -- Matching and saved searches trim independently. Keep the space before the next word.
+        self.query, self.page, self.message = QueryInput(Call(box.GetText, box)) or "", 1, nil
+        self:Schedule()
     end)
+    Suite.Theme:SearchHint(search, self.placeholder)
     search:SetScript("OnEscapePressed", function() self:ClearSearch() end)
     self.searchClear = Suite.Theme:IconButton(search, "Clear search", function() self:ClearSearch() end)
     self.searchClear:SetSize(25, 24); self.searchClear:SetPoint("RIGHT", -2, 0)
@@ -302,6 +337,8 @@ function Browser:Build(parent)
     name:SetPoint("TOPLEFT", 396, -40); name:SetSize(278, 28); name:SetAutoFocus(false); name:SetMaxLetters(40)
     Suite.Theme:Font(name, 11); name:SetTextInsets(8, 8, 0, 0)
     Suite.Theme:Field(name)
+    self.categoryHint = Label(name, "Category name (optional)", 8, -8, 260, 11, colors.muted)
+    Suite.Theme:SearchHint(name, self.categoryHint)
     name:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
     name:SetScript("OnEnterPressed", function(box) box:ClearFocus(); self:RenameCategory() end)
     self.renameButton = Button(panel, "Rename", 686, -40, 94, function() self:RenameCategory() end)
@@ -312,8 +349,8 @@ function Browser:Build(parent)
         self.filterButtons[key] = button
     end
     self.clearButton = Button(panel, "Clear filters", 594, -78, 186, function()
-        self.filters, self.query, self.page = nil, "", 1
-        self.categoryName:SetText(""); self:Update()
+        self.filters, self.page, self.message = nil, 1, nil
+        self:Update()
     end, FILTER_BUTTON_HEIGHT)
     self.favoriteRows = {}
     for index = 1, MAX_FAVORITES do
@@ -324,7 +361,8 @@ function Browser:Build(parent)
         button:SetScript("OnLeave", function() if self.hovered == button then self:HideTooltip() end end)
     end
     self.coverage = Label(panel, "", 0, 0, 780, 10, colors.muted)
-    self.summary = Label(panel, "", 0, 0, 780, 11)
+    self.summary = Label(panel, "", 0, 0, 780, 12)
+    self.restore = Button(panel, "Restore search", 0, 0, 148, function() self:RestoreSearch() end, 26)
     self.buttons = {}
     for index = 1, ROWS do
         local button
@@ -333,8 +371,8 @@ function Browser:Build(parent)
         button.icon = button:CreateTexture(nil, "ARTWORK"); button.icon:SetSize(28, 28); button.icon:SetPoint("TOPLEFT", 8, -8)
         button.name = Label(button, "", 44, -7, 454, 12)
         button.count = Label(button, "", 678, -7, 92, 12, colors.teal); button.count:SetJustifyH("RIGHT")
-        button.context = Label(button, "", 44, -26, 454, 10, colors.muted)
-        button.age = Label(button, "", 616, -26, 154, 10, colors.muted); button.age:SetJustifyH("RIGHT")
+        button.context = Label(button, "", 44, -25, 454, 11, colors.muted)
+        button.age = Label(button, "", 616, -25, 154, 11, colors.muted); button.age:SetJustifyH("RIGHT")
         button.wowhead = Button(button, "Wowhead", 510, -9, 98, function() self:ShowWowheadLink(button.entry) end, 26)
         button:SetScript("OnEnter", function() self:Tooltip(button) end)
         button:SetScript("OnLeave", function() if self.hovered == button then self:HideTooltip() end end)
@@ -359,16 +397,21 @@ function Browser:Refresh()
     if not self.panel or InCombatLockdown() then return end
     self:HideTooltip()
     local more
-    self.rows, self.pendingItems, more = Suite.InventorySearch:Query(self.query, { browse = true, filters = self.filters })
+    if self.query ~= self.materialID then self.materialID, self.materialName = nil, nil end
+    self.rows, self.pendingItems, more = Suite.InventorySearch:Query(self.query, {
+        browse = true, filters = self.filters, exactID = self.materialID ~= nil,
+    })
     local favorites, selected = self:Options().favorites, self:FavoriteIndex()
-    self.updating = true; self.search:SetText(self.query); self.updating = nil
-    self.placeholder:SetShown(self.query == "")
+    if Call(self.search.GetText, self.search) ~= self.query then
+        self.updating = true; self.search:SetText(self.query); self.updating = nil
+    end
     self.saveButton.label:SetText(selected and "Remove" or "Save")
     local filters = Suite.InventorySearch:NormalizeFilters(self.filters)
     for key, button in pairs(self.filterButtons) do button.label:SetText(Suite.InventorySearch:FilterLabel(key, filters[key])) end
     self.renameButton:SetEnabled(selected ~= nil)
     self.favoriteButton.label:SetText((self.expanded and "Hide" or "Saved") .. " categories (" .. #favorites .. ")")
-    self.favoriteHint:SetText("Save the search and filters as a category. Load a category to rename or remove it.")
+    self.favoriteHint:SetText(self.materialName and ("Shopping list · " .. self.materialName)
+        or "Save the search and filters as a category. Load a category to rename or remove it.")
     local extra = 72 + (self.expanded and math.ceil(#favorites / 2) * 34 + 8 or 0)
     for index, button in ipairs(self.favoriteRows) do
         local view = favorites[index]
@@ -380,9 +423,14 @@ function Browser:Refresh()
     Place(self.coverage, 0, 82 + extra); self.coverage:SetText(self:Coverage())
     local total = 0
     for _, row in ipairs(self.rows) do total = total + (row.bags or 0) + (row.bank or 0) + (row.account or 0) end
+    Place(self.restore, 632, 88 + extra)
+    self.restore:SetShown(self.beforeMaterial ~= nil)
+    self.coverage:SetWidth(self.beforeMaterial and 620 or 780)
+    self.summary:SetWidth(self.beforeMaterial and 620 or 780)
     Place(self.summary, 0, 102 + extra)
     self.summary:SetText(#self.rows == 0 and self.pendingItems > 0 and "Searching recorded items · names loading/unavailable"
-        or (#self.rows .. " results · " .. total .. " items recorded"))
+        or (#self.rows .. (#self.rows == 1 and " result · " or " results · ") .. total
+            .. (total == 1 and " item recorded" or " items recorded")))
     local pages = math.max(1, math.ceil(#self.rows / ROWS)); self.page = math.max(1, math.min(pages, self.page))
     for index, button in ipairs(self.buttons) do
         local row = self.rows[(self.page - 1) * ROWS + index]; button.entry = row
@@ -392,7 +440,10 @@ function Browser:Refresh()
             button.icon:SetTexture(row.icon); button.name:SetText(row.name)
             button.count:SetText("×" .. ((row.bags or 0) + (row.bank or 0) + (row.account or 0)))
             local location = row.account and "Shared bank" or row.bags and row.bank and "Bags + bank" or row.bags and "Bags" or "Bank"
-            button.context:SetText(row.owner.name .. " · " .. location)
+            if row.bags and row.bank then location = "Bags " .. row.bags .. " · Bank " .. row.bank end
+            local rule = Suite.ItemRules:Enabled() and Suite.ItemRules:Rule(row.id)
+            local tag = rule and (rule.neverSell and "Never sell" or rule.neverDelete and "Keep" or rule.pauseSort and "Pause sort")
+            button.context:SetText((tag and ("|cff68d6bf" .. tag .. "|r · ") or "") .. row.owner.name .. " · " .. location)
             local at, undated = nil, false
             for _, key in ipairs({ "bags", "bank", "account" }) do if row[key] then
                 local stamp = row[key .. "At"]
@@ -412,7 +463,8 @@ function Browser:Refresh()
     Place(self.empty, 0, 134 + extra); self.empty:SetShown(#self.rows == 0)
     self.empty:SetText(not Suite.InventorySearch.region and "Character region unavailable."
         or self.pendingItems > 0 and "Some item data is unavailable. Clear type/quality filters or search by item ID."
-        or "No recorded items match this view. Enable character recording, log into alts, and visit their banks.")
+        or self.materialID and not self.filters and "None recorded. Log into alts and visit their banks to refresh missing records."
+        or "No matches in recorded bags or banks. Try a different search or clear the filters.")
     local visibleRows = math.min(ROWS, #self.rows)
     local bottom = 126 + extra + math.max(2, visibleRows) * 48 + 8
     Place(self.previous, 0, bottom); Place(self.next, 690, bottom); Place(self.pageLabel, 100, bottom + 8)
@@ -421,9 +473,10 @@ function Browser:Refresh()
     self.previous:SetShown(pages > 1); self.next:SetShown(pages > 1); self.pageLabel:SetShown(pages > 1)
     if pages > 1 then bottom = bottom + 38 end
     Place(self.notice, 0, bottom)
-    self.notice:SetText(self.message or (Suite.InventorySearch.limited and "Some results omitted. " or "")
-        .. (self.pendingItems > 0 and self.pendingItems .. " items with unavailable name/filter data. " or "")
-        .. "Snapshots can be stale. Log into alts and visit banks to refresh; no items can be moved here.")
-    self.panel:SetHeight(bottom + 38)
+    local notice = self.message or (Suite.InventorySearch.limited and "Some results omitted. " or "")
+        .. (self.pendingItems > 0 and self.pendingItems .. " items with unavailable name/filter data." or "")
+    self.notice:SetText(notice)
+    self.notice:SetShown(notice ~= "")
+    self.panel:SetHeight(bottom + (notice ~= "" and 38 or 0))
     if more then self:Schedule() end
 end

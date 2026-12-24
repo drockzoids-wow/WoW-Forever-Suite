@@ -155,7 +155,7 @@ function Shopping:Review(name, rank, endSkill, owner, route)
     if InCombatLockdown() or not Text(name) or not Int(rank, 0, 300) then Suite.Print("Open a guide with a known skill level first."); return false end
     local normalized = self:Normalize({ [name] = { rank = rank, endSkill = endSkill, route = route } })
     if not normalized[name] then Suite.Print("This guide has no supported material plan."); return false end
-    self.pending = { name = name, plan = normalized[name] }; self.page, self.confirmRemove = 1, nil
+    self.pending = { name = name, plan = normalized[name] }; self.page = 1
     self:Open(owner); return true
 end
 function Shopping:SavePlan()
@@ -201,6 +201,24 @@ function Shopping:ItemTooltip(row)
     end
     if not pcall(tip.Show, tip) then self:HideTooltip() end
 end
+local function PlanSummary(name, plan)
+    local rank = Shopping:Rank(name, plan)
+    local scope = " · remaining materials"
+    if plan.endSkill then
+        scope = rank >= plan.endSkill and " · section complete" or " through " .. plan.endSkill
+    end
+    local summary = name .. " · skill " .. rank .. scope
+    if plan.route then
+        for _, guide in ipairs(Suite.ProfessionGuides) do
+            if guide.name == name then
+                local label = Suite.ProfessionRouteGuide(guide, plan.route).routeLabel
+                if label then summary = summary .. " · " .. label end
+                break
+            end
+        end
+    end
+    return summary
+end
 function Shopping:Refresh()
     local hovered, itemID = self.hovered, self.hovered and self.hovered.itemID
     self:HideTooltip()
@@ -208,33 +226,62 @@ function Shopping:Refresh()
     local frame = self.frame
     if InCombatLockdown() then
         frame.status:SetText("Paused in combat. Reopen after combat.")
-        for _, button in ipairs({ frame.save, frame.manage, frame.previous, frame.next, frame.checklist }) do button:SetEnabled(false) end
+        for _, button in ipairs({ frame.save, frame.manage, frame.previous, frame.next, frame.checklist, frame.filter }) do button:SetEnabled(false) end
         return
     end
     Suite.ProfessionLeveling:CaptureSkills()
     local rows, missing = self:Rows(true)
-    self.page = math.max(1, math.min(self.page, math.max(1, math.ceil(#rows / 8))))
+    local remaining, total = {}, #rows
     local oldest, undated
     for _, row in ipairs(rows) do
         if row.oldestAt then oldest = oldest and math.min(oldest, row.oldestAt) or row.oldestAt end
         undated = undated or row.undated
+        -- Unknown stock needs review even when no purchase can be estimated.
+        if row.need ~= 0 then remaining[#remaining + 1] = row end
     end
+    frame.filter:SetEnabled(total > 0 or self.hideStocked == true)
+    frame.filter.label:SetText(self.hideStocked and "Show all materials" or "Hide stocked materials")
+    Suite.Theme:StyleAction(frame.filter, "normal", self.hideStocked)
+    local progress = total > 0 and (total - #remaining) .. " of " .. total .. (total == 1 and " material stocked" or " materials stocked") or ""
+    frame.progress:SetText(missing and "Incomplete material list" or progress)
+    if self.hideStocked then rows = remaining end
+    local plans = self:Plans()
+    local hasPlans = next(plans) ~= nil
+    frame.empty:SetShown(#rows == 0)
+    frame.hint:SetShown(#rows > 0)
+    if #rows == 0 then
+        frame.empty:SetText(missing and "Some materials could not be checked. Review the profession guide."
+            or total > 0 and "Recorded stock covers every listed material. Choose Show all materials to review."
+            or self.pending and "No remaining materials in this preview."
+            or hasPlans and "No unfinished materials in saved plans."
+            or "No profession plans saved yet.")
+    end
+    self.page = math.max(1, math.min(self.page, math.max(1, math.ceil(#rows / 8))))
     local stamp = oldest and Call(date, "%b %d, %H:%M", oldest)
-    local routeLabel
-    if self.pending and self.pending.plan.route then
+    if self.pending then
+        local name, plan = self.pending.name, self.pending.plan
+        local combined = false
+        for other in pairs(plans) do if other ~= name then combined = true; break end end
+        local action = plans[name] and "Replaces your saved " .. name .. " plan." or "Adds a new " .. name .. " plan."
+        frame.context:SetText("Preview · " .. PlanSummary(name, plan) .. (combined and " · Includes other saved plans" or "")
+            .. "\n" .. action .. (self:Enabled() and "" or " Saving enables bag and bank recording."))
+    elseif total == 0 and not hasPlans then
+        frame.context:SetText("Open a profession's Leveling guide and choose Track section or Track remaining.\nFor individual items such as food or potions, open Supply Checklist.")
+    else
+        local names = {}
         for _, guide in ipairs(Suite.ProfessionGuides) do
-            if guide.name == self.pending.name then routeLabel = Suite.ProfessionRouteGuide(guide, self.pending.plan.route).routeLabel; break end
+            if plans[guide.name] then names[#names + 1] = guide.name end
         end
+        local summary = #names == 1 and PlanSummary(names[1], plans[names[1]])
+            or #names .. " plans combined · " .. table.concat(names, ", ")
+        frame.context:SetText("Saved · " .. summary .. "\nStock may be stale. Log into alts with tracking on and visit banks to refresh it.")
     end
-    frame.context:SetText(self.pending and ("Review " .. self.pending.name .. (self.pending.plan.endSkill and " section" or " remaining materials")
-        .. (routeLabel and " · " .. routeLabel or "") .. "\nSave & track replaces this plan and enables bag/bank recording.")
-        or "All saved profession plans combined. Recorded stock may be stale.\nLog into alts with shopping tracking enabled and visit banks to refresh them.")
-    if #rows == 0 and not self.pending then
-        frame.context:SetText("No unfinished materials in saved plans.\nOpen a profession's Leveling guide and choose Track section or Track remaining.")
+    local status = self:Enabled() and "Tracking on" or "Tracking off · saved records only"
+    if total > 0 then
+        status = status .. " · Oldest stock record: " .. (Text(stamp) and stamp or "not recorded") .. (undated and " · Some dates unknown" or "")
+            .. (missing and "\nSome materials lack item IDs; check the guide." or "\nStock = all characters / banks. + = incomplete stock; Up to = estimated purchase.")
     end
-    frame.status:SetText((self:Enabled() and "Tracking on" or "Tracking off · saved records only")
-        .. " · Oldest stock record: " .. (Text(stamp) and stamp or "not recorded") .. (undated and " · Some dates unknown" or "")
-        .. (missing and "\nSome materials lack item IDs; check the guide." or "\nStock = all characters / banks. + = incomplete stock; Up to = estimated purchase."))
+    frame.status:SetText(status)
     for index, widget in ipairs(frame.rows) do
         local row = rows[index + (self.page - 1) * 8]
         widget.itemID = row and row.id or nil
@@ -249,26 +296,27 @@ function Shopping:Refresh()
         end
     end
     frame.save:SetShown(self.pending ~= nil); frame.save:SetEnabled(self.pending ~= nil)
-    frame.manage:SetEnabled(true); frame.checklist:SetEnabled(true)
+    frame.manage:SetEnabled(hasPlans or self.pending ~= nil); frame.checklist:SetEnabled(true)
     frame.previous:SetEnabled(self.page > 1); frame.next:SetEnabled(self.page * 8 < #rows)
     frame.page:SetText(self.page .. " / " .. math.max(1, math.ceil(#rows / 8)))
     if hovered and hovered.itemID == itemID and Call(MouseIsOver, hovered) == true then self:ItemTooltip(hovered) end
 end
-function Shopping:Manage(button)
+function Shopping:Manage(button, confirming)
     if not Suite.Menus then return end
     Suite.Menus.CreateContextMenu(button, function(_, root)
-        root:CreateTitle("Remove a saved profession plan")
+        root:CreateTitle(self.pending and "Manage plans and preview" or "Remove a saved profession plan")
+        if self.pending then root:CreateButton("Discard preview", function() self.pending = nil; self:Refresh() end) end
         for _, guide in ipairs(Suite.ProfessionGuides) do
             local name = guide.name
-            if self:Plans()[name] then
-                root:CreateButton((self.confirmRemove == name and "Confirm remove " or "Remove ") .. name, function()
-                    if InCombatLockdown() then return end
-                    if self.confirmRemove ~= name then self.confirmRemove = name; self:Manage(button); return end
-                    self:Plans()[name] = nil; self.confirmRemove = nil; self:Changed()
+            local plan = self:Plans()[name]
+            if plan then
+                root:CreateButton((confirming == plan and "Confirm remove " or "Remove ") .. name, function()
+                    if InCombatLockdown() or self:Plans()[name] ~= plan then return end
+                    if confirming ~= plan then self:Manage(button, plan); return end
+                    self:Plans()[name] = nil; self:Changed()
                 end)
             end
         end
-        if self.pending then root:CreateButton("Discard preview", function() self.pending = nil; self:Refresh() end) end
     end)
 end
 function Shopping:Open(owner)
@@ -291,6 +339,12 @@ function Shopping:Open(owner)
         Suite.Theme:StyleAction(frame.save, "primary")
         frame.manage = Button(frame, "Manage plans", 146, -91, 132, function() self:Manage(frame.manage) end)
         frame.checklist = Button(frame, "Supply Checklist", 286, -91, 154, function() Suite.ToggleWindow(Suite.SupplyChecklist, frame) end)
+        frame.filter = Button(frame, "Hide stocked materials", 448, -91, 198, function()
+            self.hideStocked, self.page = not self.hideStocked, 1
+            self:Refresh()
+        end)
+        frame.progress = Label(frame, 318, -430, 328, 12); frame.progress:SetJustifyH("RIGHT")
+        frame.empty = Label(frame, 14, -192, 632, 13); frame.empty:SetJustifyH("CENTER")
         Label(frame, 54, -126, 220, 10):SetText("ITEM")
         for _, column in ipairs({ { "REQUIRED", 296, 76 }, { "RECORDED STOCK", 390, 110 }, { "BUY", 520, 124 } }) do
             local label = Label(frame, column[2], -126, column[3], 10)
@@ -299,8 +353,16 @@ function Shopping:Open(owner)
         frame.rows = {}
         for index = 1, 8 do
             local row = CreateFrame("Button", nil, frame); row:SetPoint("TOPLEFT", 14, -146 - (index - 1) * 32); row:SetSize(632, 30)
-            row:EnableMouse(true); row:RegisterForClicks("LeftButtonUp")
-            row:SetScript("OnClick", function(_, button) Suite.Items:ModifiedClick(row.itemID, button) end)
+            row:EnableMouse(true); row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            row:SetScript("OnClick", function(_, button)
+                if not row.itemID or not row:IsShown() then return end
+                if button == "RightButton" then
+                    if not InCombatLockdown() then
+                        self:HideTooltip()
+                        Suite.CharacterBrowser:FindMaterial(row.itemID, row.title:GetText(), frame)
+                    end
+                else Suite.Items:ModifiedClick(row.itemID, button) end
+            end)
             row:SetScript("OnEnter", function() self:ItemTooltip(row) end)
             row:SetScript("OnLeave", function() if self.hovered == row then self:HideTooltip() end end)
             row:SetScript("OnHide", function() if self.hovered == row then self:HideTooltip() end; row.itemID = nil end)
@@ -316,15 +378,17 @@ function Shopping:Open(owner)
         frame.next = Button(frame, "Next", 112, -425, 90, function() self.page = self.page + 1; self:Refresh() end)
         frame.page = Label(frame, 218, -431, 90)
         frame.status = Label(frame, 14, -460, 630, 10); frame.status:SetHeight(38)
-        Label(frame, 14, -505, 630, 10):SetText("Shift-click an item to fill the open auction search or link it to chat.")
+        frame.hint = Label(frame, 14, -505, 630, 10)
+        frame.hint:SetText("Right-click to find stock in Inventory. Shift-click to search auctions or link in chat.")
         frame:Hide()
         frame:SetScript("OnHide", function()
             self:HideTooltip()
-            self:Cancel(); self.pending, self.confirmRemove = nil, nil; self:Apply()
+            self.hideStocked = nil
+            self:Cancel(); self.pending = nil; self:Apply()
         end)
     end
     Suite.PlaceWindow(self.frame, owner)
-    self.frame:Show(); self.requested = {}; self:Apply(); self:Refresh()
+    Suite.ShowToolWindow(self.frame); self.requested = {}; self:Apply(); self:Refresh()
 end
 function Shopping:Cancel()
     if self.timer then self.timer:Cancel(); self.timer = nil end
@@ -350,11 +414,11 @@ function Shopping:AuctionButton()
             end
             Suite.ToggleWindow(self, owner)
         end)
-        -- Inherit the raised title layer and leave room for the close button.
+        -- Reserve space for a round auction addon control beside the close button.
         if parent == title then
-            self.auctionButton:SetPoint("RIGHT", title, "RIGHT", -18, 0)
+            self.auctionButton:SetPoint("RIGHT", title, "RIGHT", -42, 0)
         else
-            self.auctionButton:SetPoint("TOPRIGHT", owner, "TOPRIGHT", -42, -2)
+            self.auctionButton:SetPoint("TOPRIGHT", owner, "TOPRIGHT", -66, -2)
         end
     end
     self.auctionButton:SetShown(self:Enabled())

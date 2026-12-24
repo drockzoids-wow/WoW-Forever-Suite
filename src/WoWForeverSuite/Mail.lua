@@ -54,8 +54,20 @@ local function LiveRuleset()
     local ruleset = RulesetFromServer(normalized)
     if ruleset then return ruleset end
     local realm = GetRealmName and GetRealmName()
-    return RulesetFromServer(realm), Suite.IsReadable(normalized) and (normalized == nil or normalized == "")
-        and Suite.IsReadable(realm) and (realm == nil or realm == "")
+    ruleset = RulesetFromServer(realm)
+    if ruleset then return ruleset end
+    if not Suite.IsReadable(normalized) or not Suite.IsReadable(realm) then return end
+    -- Forever can leave both realm labels blank while the player unit still has a server.
+    if type(UnitFullName) == "function" then
+        local _, server = UnitFullName("player")
+        ruleset = RulesetFromServer(server)
+        if ruleset then return ruleset end
+    end
+    if type(SelectedRealmName) == "function" then
+        ruleset = RulesetFromServer(SelectedRealmName())
+        if ruleset then return ruleset end
+    end
+    return nil, (normalized == nil or normalized == "") and (realm == nil or realm == "")
 end
 
 local function Name(value, allowIncomplete)
@@ -445,7 +457,7 @@ function Mail:List(includeCurrent, search, category, unassigned)
     local result, region, ruleset = {}, Region(), Ruleset()
     if not region or not ruleset then return result end
     local query = search
-    if query == nil then query = self.query end
+    if Suite.IsReadable(query) and query == nil then query = self.query end
     query = Suite.IsReadable(query) and type(query) == "string" and query:lower() or ""
     for key, entry in pairs(self:Database()) do
         if Suite.IsReadable(key) and type(key) == "string" and Suite.IsReadable(entry) and type(entry) == "table"
@@ -727,7 +739,9 @@ end
 function Mail:ContactList(tab, search, category, includeCurrent)
     local saved, result, alts, guildNames = self:List(includeCurrent, ""), {}, {}, {}
     local region, ruleset = Region(), Ruleset()
-    local group, query = tab or self.contactTab or "alts", (search or self.query or ""):lower()
+    local group, query = tab or self.contactTab or "alts", search
+    if Suite.IsReadable(query) and query == nil then query = self.query end
+    query = Suite.IsReadable(query) and type(query) == "string" and query:lower() or ""
     for _, entry in ipairs(saved) do
         local old = self:Database()[entry.key]
         if String(old.guid, 128) then alts[old.guid] = true; alts[entry.name:lower()] = true end
@@ -817,7 +831,13 @@ function Mail:Choose(key)
     end
     self.selected = key
     self:Refresh()
-    if chosen.incomplete then self:SetNotice("Choose a full name, then save.") end
+    if chosen.incomplete then
+        self:SetNotice("Choose a full name, then save.")
+    elseif self.book and not self.book.confirm then
+        local hint = self.book.dirty and "Your unsaved edits are still here."
+            or chosen.roster and "Save to keep this guild member in your contacts."
+        self:SetNotice("Filled To with " .. chosen.name .. "." .. (hint and "\n" .. hint or ""))
+    end
 end
 
 function Mail:SaveRecipient()
@@ -950,6 +970,17 @@ function Mail:RefreshDirectoryGroups()
     end)
 end
 
+-- GroupDefinitions returns a fresh list. Mirror the fixed Contacts shortcut
+-- here without changing saved ordering just by opening the editor.
+local function EditorGroups(mail)
+    local definitions, order = mail:GroupDefinitions()
+    for i, id in ipairs(order) do
+        if id == "all" then table.remove(order, i); break end
+    end
+    table.insert(order, 1, "all")
+    return definitions, order
+end
+
 function Mail:OpenGroups(anchor)
     if InCombatLockdown() then return end
     self:OpenBook(anchor, "groups")
@@ -997,21 +1028,26 @@ function Mail:OpenGroups(anchor)
         Suite.Theme:StyleAction(editor.remove, "danger")
         editor.summary = Text(frame, 12, colors.accent); editor.summary:SetPoint("TOPLEFT", 164, -54); editor.summary:SetWidth(558)
         editor.visible = Add("", 164, -82, 270, function()
-            if not Active() then return end
+            if not Active() or editor.id == "all" then return end
             self:GroupSettings().hidden[editor.id] = self:GroupVisible(editor.id); self:Refresh()
         end)
         local function Move(delta)
-            if not Active() then return end
-            local _, order = self:GroupDefinitions()
+            if not Active() or editor.id == "all" then return end
+            local _, order = EditorGroups(self)
             for i, id in ipairs(order) do
-                if id == editor.id and order[i + delta] then order[i], order[i + delta] = order[i + delta], id; break end
+                if id == editor.id and i + delta > 1 and order[i + delta] then
+                    order[i], order[i + delta] = order[i + delta], id
+                    self:GroupSettings().order = order; self:Refresh()
+                    return
+                end
             end
-            self:GroupSettings().order = order; self:Refresh()
         end
-        Add("Move up", 452, -82, 130, function() Move(-1) end)
-        Add("Move down", 590, -82, 132, function() Move(1) end)
-        local membersTitle = Text(frame, 12, colors.muted); membersTitle:SetPoint("TOPLEFT", 164, -126); membersTitle:SetText("Contacts · direct / inherited"); membersTitle:SetWidth(270)
-        local sourcesTitle = Text(frame, 12, colors.muted); sourcesTitle:SetPoint("TOPLEFT", 452, -126); sourcesTitle:SetText("Included groups · click to toggle"); sourcesTitle:SetWidth(270)
+        editor.up = Add("Move up", 452, -82, 130, function() Move(-1) end)
+        editor.down = Add("Move down", 590, -82, 132, function() Move(1) end)
+        editor.membersTitle = Text(frame, 12, colors.muted)
+        editor.membersTitle:SetPoint("TOPLEFT", 164, -126); editor.membersTitle:SetWidth(270)
+        editor.sourcesTitle = Text(frame, 12, colors.muted)
+        editor.sourcesTitle:SetPoint("TOPLEFT", 452, -126); editor.sourcesTitle:SetWidth(270)
         editor.search = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
         editor.search:SetSize(270, 28); editor.search:SetPoint("TOPLEFT", 164, -148); Suite.Theme:Field(editor.search)
         editor.search:SetAutoFocus(false); Suite.Theme:Font(editor.search, 11)
@@ -1038,19 +1074,27 @@ end
 
 function Mail:RefreshGroups()
     if InCombatLockdown() or not self.groupEditor then return end
-    local editor, definitions, order = self.groupEditor, self:GroupDefinitions()
+    local editor, definitions, order = self.groupEditor, EditorGroups(self)
     editor.id = definitions[editor.id] and editor.id or "all"
     local group, custom = definitions[editor.id], editor.id:match("^custom:%d+$") ~= nil
     if editor.loadedID ~= editor.id then editor.name:SetText(group.name); editor.loadedID = editor.id end
     editor.rename:SetEnabled(custom); editor.remove:SetEnabled(custom)
     editor.confirm = nil; editor.remove.label:SetText("Delete group")
-    editor.visible.label:SetText(self:GroupVisible(editor.id) and "Hide in Contacts sidebar" or "Show in Contacts sidebar")
+    local fixed = editor.id == "all"
+    editor.visible:SetEnabled(not fixed)
+    editor.visible.label:SetText(fixed and "Always first in Contacts" or self:GroupVisible(editor.id) and "Hide in Contacts sidebar" or "Show in Contacts sidebar")
+    editor.up:SetEnabled(not fixed and editor.id ~= order[2])
+    editor.down:SetEnabled(not fixed and editor.id ~= order[#order])
     local groups = {}
     for _, id in ipairs(order) do groups[#groups + 1] = { id = id, name = definitions[id].name } end
     RenderList(editor.navigation, groups, function(row, entry)
         row.label:SetText(entry.name); Fill(row, entry.id == editor.id and Suite.Theme.active or colors.row)
     end)
     local members, sources, directCount, inheritedCount = {}, {}, 0, 0
+    editor.membersTitle:SetText(custom and "Search contacts · direct / inherited" or "Search automatic members")
+    editor.sourcesTitle:SetText(custom and "Included groups · click to toggle" or "Automatic membership is read-only.")
+    local query = editor.search:GetText()
+    query = Suite.IsReadable(query) and type(query) == "string" and query:lower() or ""
     local region, ruleset = Region(), Ruleset()
     for _, entry in ipairs(self:ContactList("all", "", nil, true)) do
         local direct = custom and Suite.IsReadable(group.contacts) and type(group.contacts) == "table"
@@ -1064,24 +1108,23 @@ function Mail:RefreshGroups()
                 end
             end
         end
-        if self:GroupMatches(editor.id, entry, entry.group, definitions, {}) then
+        local member = self:GroupMatches(editor.id, entry, entry.group, definitions, {})
+        if member then
             if direct then directCount = directCount + 1 else inheritedCount = inheritedCount + 1 end
         end
-        local query = editor.search:GetText()
-        query = Suite.IsReadable(query) and type(query) == "string" and query:lower() or ""
-        if entry.name:lower():find(query, 1, true) then
+        if (custom or member) and entry.name:lower():find(query, 1, true) then
             members[#members + 1] = { key = entry.key, name = entry.name, direct = direct, inherited = inherited,
-                via = table.concat(via, ", "), member = self:GroupMatches(editor.id, entry, entry.group, definitions, {}),
+                via = table.concat(via, ", "), member = member,
                 owner = editor.id, region = region, ruleset = ruleset }
         end
     end
     -- Members precede candidates; all candidates remain available for direct assignment.
     table.sort(members, function(a, b) if a.member ~= b.member then return a.member end return a.name:lower() < b.name:lower() end)
     for _, id in ipairs(order) do
-        if id ~= editor.id then sources[#sources + 1] = { id = id, name = definitions[id].name, owner = editor.id, region = region, ruleset = ruleset } end
+        if custom and id ~= editor.id then sources[#sources + 1] = { id = id, name = definitions[id].name, owner = editor.id, region = region, ruleset = ruleset } end
     end
     RenderList(editor.memberList, members, function(row, entry)
-        row.label:SetText((entry.direct and "[x] " or entry.inherited and "[via] " or "[ ] ") .. entry.name)
+        row.label:SetText((not custom and "" or entry.direct and "[x] " or entry.inherited and "[via] " or "[ ] ") .. entry.name)
         row:SetEnabled(custom)
         row:SetScript("OnEnter", function()
             if not Shown(editor.frame) then return end
@@ -1094,7 +1137,12 @@ function Mail:RefreshGroups()
         local checked = Suite.IsReadable(group.sources) and type(group.sources) == "table" and Suite.IsReadable(group.sources[entry.id]) and group.sources[entry.id] == true
         row.label:SetText((checked and "[x] " or "[ ] ") .. entry.name); row:SetEnabled(custom)
     end)
-    editor.summary:SetText((directCount + inheritedCount) .. " contacts · " .. directCount .. " direct · " .. inheritedCount .. " included automatically")
+    editor.sourceList.previous:SetShown(custom); editor.sourceList.next:SetShown(custom); editor.sourceList.count:SetShown(custom)
+    editor.summary:SetText(custom and ((directCount + inheritedCount) .. " contacts · " .. directCount .. " direct · " .. inheritedCount .. " included automatically")
+        or (inheritedCount .. " included automatically"))
+    if #members == 0 then
+        editor.membersTitle:SetText(query ~= "" and "No matches · try another name" or "No contacts in this group")
+    end
     editor.status:SetText(custom and "Changes apply immediately. [x] = direct member; [via] = included through another group. Deleting a group keeps its contacts."
         or "Automatic groups are read-only. Create a named group to combine groups and individual contacts.")
 end
@@ -1228,74 +1276,68 @@ function Mail:Schedule()
     end)
 end
 
--- Older character saves have no tip flag. Leave their existing login behavior intact.
-function Mail:InitializeContactTip(previous, character)
-    self.tipCharacter = nil
-    if not Suite.IsReadable(previous) then return end
-    local seen = Record(previous) and previous.contactsTipSeen
-    if previous == nil or (Suite.IsReadable(seen) and type(seen) == "boolean") then
-        character.contactsTipSeen = seen == true
-        self.tipCharacter = character
-    end
-end
-
-function Mail:ShowContactTip()
-    local character = self.tipCharacter
-    if not character or character.contactsTipSeen or self.contactTip then return end
-    Suite.AfterCombat("contactsTip", function()
-        if character ~= self.tipCharacter or character.contactsTipSeen or self.contactTip then return end
-        local panel = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-        self.contactTip = panel
-        panel:SetSize(400, 174)
-        panel:SetPoint("CENTER")
-        panel:SetFrameStrata("FULLSCREEN_DIALOG")
-        panel:SetToplevel(true)
-        panel:EnableMouse(true)
-        Suite.Theme:Panel(panel)
-        local title = Text(panel, 16, colors.accent)
-        title:SetPoint("TOPLEFT", 20, -18)
-        title:SetText("Finding your alts in Contacts")
-        local body = Text(panel, 13)
-        body:SetPoint("TOPLEFT", 20, -48)
-        body:SetSize(360, 76)
-        body:SetWordWrap(true)
-        body:SetJustifyV("TOP")
-        body:SetText("Missing alts? Type /wfs contacts and open Preferences. Change Server type from Automatic to the type shown on the character selection screen.")
-        local function Acknowledge()
-            character.contactsTipSeen = true
-            panel:Hide()
-        end
-        panel.preferences = Button(panel, 172, "Open Preferences", function()
-            Acknowledge()
-            self:OpenBook(nil, "preferences")
-        end)
-        panel.preferences:SetPoint("BOTTOMLEFT", 20, 18)
-        panel.accept = Suite.Theme:ActionButton(panel, "Got it", 104, 24, Acknowledge)
-        panel.accept:SetPoint("BOTTOMRIGHT", -20, 18)
-        panel:Show()
-    end)
-end
-
+-- Contacts and saved bank views share this per-character choice, even with mail automation off.
 function Mail:PromptContactRuleset()
-    if not self.contactRulesetLogin or not Suite.db.mailHelper then return end
-    local ruleset, missing = AutomaticRuleset()
-    if ruleset or not missing then self.contactRulesetLogin = nil; return end
-    local region, guid = Region(), UnitGUID and UnitGUID("player")
-    if not region or not String(guid, 128) then return end
-    if SavedChoice(region, guid) then self.contactRulesetLogin = nil; return end
+    if self.serverDeferred then return end
     Suite.AfterCombat("mailRuleset", function()
-        if not self.contactRulesetLogin or not Suite.db.mailHelper then return end
-        self.contactRulesetLogin = nil
-        if Ruleset() or Region() ~= region then return end
-        local currentGUID = UnitGUID and UnitGUID("player")
-        if String(currentGUID, 128) and currentGUID == guid then self:OpenBook(nil, "preferences") end
+        local region, guid = Region(), UnitGUID and UnitGUID("player")
+        local detected, missing = AutomaticRuleset()
+        local panel = self.serverPrompt
+        if detected or not missing or not region or not String(guid, 128) or SavedChoice(region, guid) then
+            if panel then panel:Hide() end
+            return
+        end
+        if not panel then
+            panel = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+            self.serverPrompt = panel
+            panel:SetSize(464, 270)
+            panel:SetPoint("CENTER")
+            panel:SetFrameStrata("FULLSCREEN_DIALOG")
+            panel:SetToplevel(true)
+            panel:EnableMouse(true)
+            Suite.Theme:Panel(panel)
+            local title = Text(panel, 16, colors.accent)
+            title:SetPoint("TOPLEFT", 22, -20)
+            title:SetText("Choose your server type")
+            local body = Text(panel, 13)
+            body:SetPoint("TOPLEFT", 22, -52)
+            body:SetSize(420, 72)
+            body:SetWordWrap(true)
+            body:SetJustifyV("TOP")
+            body:SetText("WoW didn’t report a server type for this character. Choose the type shown at character selection so Contacts can show the right alts and guild members.")
+            panel.choices = {}
+            for index, label in ipairs(contactRulesets) do
+                local button = Button(panel, 132, label, function()
+                    if not Shown(panel) then return end
+                    local current = UnitGUID and UnitGUID("player")
+                    if String(current, 128) and current == panel.guid and Region() == panel.region
+                        and not Ruleset() and self:SetContactRuleset(label) then
+                        self:Refresh()
+                    end
+                    self:PromptContactRuleset()
+                end)
+                button:SetPoint("TOPLEFT", 22 + ((index - 1) % 3) * 144, -128 - math.floor((index - 1) / 3) * 34)
+                panel.choices[label] = button
+            end
+            local hint = Text(panel, 11, colors.muted)
+            hint:SetPoint("BOTTOMLEFT", 22, 18)
+            hint:SetSize(276, 40)
+            hint:SetWordWrap(true)
+            hint:SetText("Saved for this character. You can change your choice in Contacts → Preferences.")
+            panel.later = Button(panel, 132, "Decide later", function()
+                self.serverDeferred = true
+                panel:Hide()
+            end)
+            panel.later:SetPoint("BOTTOMRIGHT", -22, 26)
+        end
+        panel.guid, panel.region = guid, region
+        panel:Show()
     end)
 end
 
 function Mail:Apply()
     if not Suite.db.mailHelper then
         self.guildEntries, self.guildLoaded, self.guildRequested = nil, nil, nil
-        self.contactRulesetLogin, Suite.pending.mailRuleset = nil, nil
     end
     if not Suite.db.mailHelper and not Suite.db.mailRememberRecipient then
         self.active = nil; self:EndVisit(); Suite.pending.mail = nil
@@ -1328,10 +1370,7 @@ function Mail:Apply()
                         if event == "PLAYER_ENTERING_WORLD" or event == "MAIL_SHOW" or event == "UNIT_NAME_UPDATE"
                             or event == "GAME_RULES_CHANGED" then self:RecordPlayer()
                         elseif event == "PLAYER_LEVEL_UP" then self:RecordPlayer(level) end
-                        if event == "PLAYER_ENTERING_WORLD" and not self.tipCharacter and Suite.IsReadable(level) and level == true then
-                            self.contactRulesetLogin = true
-                        end
-                        if event == "PLAYER_ENTERING_WORLD" or event == "UNIT_NAME_UPDATE" or event == "GAME_RULES_CHANGED" then
+                        if self.serverPrompt and (event == "UNIT_NAME_UPDATE" or event == "GAME_RULES_CHANGED") then
                             self:PromptContactRuleset()
                         end
                         self:Schedule()
@@ -1571,7 +1610,7 @@ function Mail:SetContactRuleset(choice)
     local region, guid = Region(), UnitGUID and UnitGUID("player")
     if InCombatLockdown() or automatic or not missing or not region or not String(guid, 128) then return false end
     local chosen = RulesetFromServer(choice)
-    if not Suite.IsReadable(choice) or (choice ~= nil and not chosen) then return false end
+    if not chosen then return false end
     self:Database()
     local db = Suite.db.mailContacts
     db.characterRulesets = Record(db.characterRulesets) or {}
@@ -1619,7 +1658,6 @@ function Mail:ChooseContactRuleset(inline)
         self:Refresh()
     end
     Suite.Menus.CreateContextMenu(button, function(_, root)
-        if not inline then root:CreateButton("Automatic", function() Select(nil) end) end
         for _, label in ipairs(contactRulesets) do
             root:CreateButton(label, function() Select(label) end)
         end
@@ -1637,18 +1675,23 @@ function Mail:RefreshBook()
     local canChoose = missing and not automatic and Region() ~= nil and String(UnitGUID and UnitGUID("player"), 128)
     book.subtitle:SetText("Your contacts and groups · " .. (ruleset or "Waiting for server type"))
     book.rulesetButton:SetEnabled(canChoose == true)
-    book.rulesetButton.label:SetText("Server type: " .. (canChoose and ruleset or "Automatic"))
+    book.rulesetButton.label:SetText(ruleset and "Server type: " .. ruleset
+        or canChoose and "Choose server type" or "Waiting for server type")
     local needsType = not ruleset and canChoose
     local summary = needsType and AltSummary(self:Database(), Region(), UnitGUID("player")) or ""
-    book.rulesetHint:SetText(summary .. "Use the server type from character selection if WoW leaves it blank. This choice applies to this character.")
+    book.rulesetHint:SetText(automatic and "Contacts uses this character's server type for alts and guild members."
+        or canChoose and (summary .. "Choose the server type shown at character selection. Your choice is saved for this character.")
+        or "Waiting for WoW to identify this character and server.")
     book.details.label:SetText(hideDetails and "Contact row details: hidden" or "Contact row details: shown")
     for key, button in pairs(self.sortButtons) do
         button.label:SetText((key == "name" and "Name" or "Level") .. (self.sort == key and (self.ascending and " ^" or " v") or ""))
     end
     if book.filter then book.groupFilter, book.filter = self:GroupSettings().categoryAliases[book.filter], nil end
     if book.groupFilter and not definitions[book.groupFilter] then book.groupFilter = nil end
-    local entries = book.unassigned and self:List(true, book.search:GetText(), nil, true)
-        or self:ContactList(book.groupFilter or book.tab or "all", book.search:GetText(), nil, not (Suite.db.mailHelper and self.visit and Shown(SendMailFrame)))
+    local search = book.search:GetText()
+    if not Suite.IsReadable(search) or type(search) ~= "string" then search = "" end
+    local entries = book.unassigned and self:List(true, search, nil, true)
+        or self:ContactList(book.groupFilter or book.tab or "all", search, nil, not (Suite.db.mailHelper and self.visit and Shown(SendMailFrame)))
     if book.unassigned and book.groupFilter then
         local filtered = {}
         for _, entry in ipairs(entries) do if self:GroupMatches(book.groupFilter, entry, nil, definitions, {}) then filtered[#filtered + 1] = entry end end
@@ -1663,11 +1706,14 @@ function Mail:RefreshBook()
     book.filterSummary:SetText(filterName or (book.unassigned and "Unassigned contacts" or ({ all = "All contacts", alts = "Account alts", guild = "Guild members" })[book.tab or "all"] or "All contacts"))
     self:RefreshBookGroups()
     book.recovery.label:SetText(book.unassigned and "Show current server contacts" or "Recover unassigned contacts")
+    local selectionVisible = false
     for index, row in ipairs(book.rows) do
         row.entry = entries[(book.page - 1) * CONTACT_ROWS + index]
         row.region, row.ruleset = Region(), Ruleset()
         row:SetShown(row.entry ~= nil)
         if row.entry then
+            local inset = Suite.Theme:ClassMark(row, row.entry.class, 9, -5, 16)
+            row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT", 9 + inset, -5); row.label:SetWidth(244 - inset)
             row.label:SetText(row.entry.name)
             local classColor = RAID_CLASS_COLORS and row.entry.class and RAID_CLASS_COLORS[row.entry.class]
             if Suite.IsReadable(classColor) and type(classColor) == "table"
@@ -1685,10 +1731,12 @@ function Mail:RefreshBook()
             if row.entry.level then detail = detail .. " · Level " .. row.entry.level end
             row.detail:SetShown(not hideDetails)
             row.detail:SetText(detail .. (#memberships > 0 and " · " .. table.concat(memberships, ", ") or ""))
-            Fill(row, row.entry.key == book.key and Suite.Theme.active or colors.row)
+            local active = book.entry and row.entry.key == book.entry.key
+            if active then selectionVisible = true end
+            Fill(row, active and Suite.Theme.active or colors.row)
         end
     end
-    book.count:SetText(#entries .. " contacts  ·  " .. book.page .. " / " .. pages)
+    book.count:SetText(#entries .. (#entries == 1 and " contact" or " contacts") .. "  ·  " .. book.page .. " / " .. pages)
     self.page = book.page
     self:RefreshDirectoryGroups()
     local selected
@@ -1707,7 +1755,12 @@ function Mail:RefreshBook()
         or book.unassigned and "Save to assign server type"
         or not Suite.db.mailHelper and "Enable Contacts with Send Mail"
         or (not self.visit or not Shown(SendMailFrame)) and "Open Send Mail to address" or "Use as recipient")
-    book.editState:SetText(book.dirty and "Unsaved changes" or selected and (selected.roster and "Guild roster · Save to keep this contact" or "Saved contact") or "New contact")
+    local editState = "New contact"
+    if book.dirty then editState = "Unsaved changes"
+    elseif book.entry and not selected then editState = "Contact unavailable"
+    elseif selected and not selectionVisible then editState = selected.roster and "Guild member · Outside this view" or "Saved contact · Outside this view"
+    elseif selected then editState = selected.roster and "Guild roster · Save to keep this contact" or "Saved contact" end
+    book.editState:SetText(editState)
     book.cancel:SetEnabled(book.dirty == true)
     book.saveRecipient:SetShown(Suite.db.mailHelper and self.visit and Shown(SendMailFrame) or false)
     book.saveRecipient:SetEnabled(Suite.db.mailHelper and self.visit and Shown(SendMailFrame) and not self.sendPending and not book.dirty or false)
@@ -1717,7 +1770,13 @@ function Mail:RefreshBook()
     book.empty:SetText(needsType and summary .. (book.dirty and "Cancel your draft to choose a server type."
             or "Choose this character's server type to see matching contacts.")
         or not ruleset and "Waiting for WoW to provide your server type."
-        or "No matching contacts. Clear the search, choose another group or add a contact.")
+        or search ~= "" and "No matching contacts. Try another name or note, or clear the search."
+        or book.unassigned and "No unassigned contacts in this view."
+        or book.groupFilter and "No contacts in this group. Choose another group or edit membership in Groups."
+        or book.tab == "guild" and "No guild members to show. This list updates when WoW provides the guild roster."
+        or book.tab == "alts" and "No alts to show. Log in to another character on this server to record it."
+        or book.tab == "other" and "No other contacts to show. Choose All contacts or add a contact."
+        or "No contacts to show. Enter a first and last name to add a contact.")
     book.empty:SetShown(#entries == 0)
 end
 
@@ -1816,8 +1875,9 @@ function Mail:OpenBook(anchor, tab)
         book.search:SetScript("OnTextChanged", function()
             local text = book.search:GetText()
             self.query = Suite.IsReadable(text) and type(text) == "string" and text or ""
-            book.search.placeholder:SetShown(self.query == ""); book.page = 1; self:RefreshBook()
+            book.page = 1; self:RefreshBook()
         end)
+        Suite.Theme:SearchHint(book.search, book.search.placeholder)
         book.filterSummary = Text(frame, 11, colors.accent); book.filterSummary:SetPoint("TOPLEFT", 160, -68); book.filterSummary:SetWidth(264)
         book.sortButtons = {}; self.sortButtons = book.sortButtons
         for index, key in ipairs({ "name", "level" }) do
@@ -1833,7 +1893,7 @@ function Mail:OpenBook(anchor, tab)
             row:SetSize(264, 40); row:SetPoint("TOPLEFT", 160, -126 - (index - 1) * 43)
             row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT", 9, -6); row.label:SetWidth(244); row.label:SetJustifyH("LEFT")
             row.name = row.label
-            row.detail = Text(row, 10, colors.muted); row.detail:SetPoint("TOPLEFT", 9, -24); row.detail:SetWidth(244)
+            row.detail = Text(row, 11, colors.muted); row.detail:SetPoint("TOPLEFT", 9, -22); row.detail:SetSize(244, 16); row.detail:SetWordWrap(false)
             row:SetScript("OnClick", function() if row.entry and row.region == Region() and row.ruleset == Ruleset() then Select(row.entry) end end)
         end
         book.previous = Add(frame, "<", 160, -484, 30, function() if Active() then book.page = book.page - 1; self:RefreshBook() end end)

@@ -10,7 +10,7 @@ equal(gui.frame:GetWidth(), 1120, "workspace uses a wider rectangle")
 equal(gui.frame:GetHeight(), 760, "workspace adds height without filling a widescreen display")
 local primary, utilities = 0, 0
 for _, group in ipairs(catalog.groups) do if group.utility then utilities = utilities + 1 else primary = primary + 1 end end
-equal(primary, 7, "seven fixed browse sections include Tools")
+equal(primary, 8, "fixed sidebar includes Tools and a direct update page")
 equal(utilities, 1, "Suite Settings groups the utility pages")
 local routes, previewPages = 0, { overview = true, items = true, actionbars = true, minimap = true, bags = true, macros = true, characters = true }
 for _, group in ipairs(catalog.groups) do
@@ -96,7 +96,8 @@ for _, group in ipairs(catalog.groups) do positions[group.key] = { unpack(gui.gr
 for _, group in ipairs(catalog.groups) do
     gui.groupTabs[group.key].OnClick()
     equal(gui.page, group.directory, "fixed section selection always opens its directory")
-    if group.key ~= "overview" then
+    if group.direct then reachable[gui.page] = true
+    elseif group.key ~= "overview" then
         local destinations = {}
         for _, card in ipairs(gui.homeCards) do if card:IsShown() then destinations[#destinations + 1] = card.page end end
         equal(#destinations, #group.pages, "directory exposes every child destination")
@@ -233,6 +234,10 @@ for _, size in ipairs({ { 1920, 1080 }, { 1366, 768 }, { 1024, 768 }, { 800, 600
     equal(gui.frame:GetWidth() * gui.frame:GetScale() <= size[1] - 48 + 0.00001, true, "automatic width fits available screen")
     equal(gui.frame:GetHeight() * gui.frame:GetScale() <= size[2] - 48 + 0.00001, true, "automatic height fits available screen")
     equal(gui.frame:GetScale() <= 1, true, "large screens do not magnify text unnecessarily")
+    if size[1] == 1366 then
+        equal(gui.frame:GetScale(), 1, "short widescreen preserves native text size")
+        equal(gui.frame:GetHeight(), 720, "short widescreen reduces scroll space before scaling")
+    end
 end
 for _, invalid in ipairs({ { secret = true }, 0 / 0, math.huge, 0, "1920" }) do
     local previous = gui.frame:GetScale();UIParent.GetWidth = function() return invalid end

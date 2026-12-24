@@ -128,7 +128,18 @@ for index, row in ipairs(catalog:Snapshot(nil, 1).rows) do
         rendPages[row.spellID] = math.ceil(index / 6); rendCount = rendCount + 1
     end
 end
-Search("  ReNd  ")
+do
+    local row = training.frame.rows[1]
+    local getText, tooltip = row.state.GetText, GameTooltip
+    row.state.GetText = function() return nil end
+    Search("  ReNd  ")
+    local lines = {}
+    GameTooltip = { SetOwner = function() end, Show = function() end,
+        AddLine = function(_, line) lines[#lines + 1] = line end }
+    row:OnEnter()
+    equal(lines[2], row.state.text, "search tooltip preserves the result state when label text is unavailable")
+    row.state.GetText, GameTooltip = getText, tooltip
+end
 equal(training.frame.searchHint:IsShown(), false, "class query hides search placeholder")
 equal(training.frame.range.text:find("of " .. rendCount, 1, true) ~= nil, true, "all matching ranks survive filtering")
 for _, widget in ipairs(training.frame.rows) do
@@ -136,7 +147,8 @@ for _, widget in ipairs(training.frame.rows) do
         equal(widget.data.name:lower():find("rend", 1, true) ~= nil, true, "class search removes unrelated spells")
         equal(widget.data.searchPage, rendPages[widget.data.spellID], "result preserves its original unfiltered page")
         equal(widget.state.text:find("L" .. widget.data.level, 1, true) ~= nil, true, "result displays required level")
-        equal(widget.state.text:find("Page " .. widget.data.searchPage, 1, true) ~= nil, true, "result displays original page")
+        equal(widget.state.text:find("From page " .. widget.data.searchPage, 1, true) ~= nil, true, "result distinguishes the source page from filtered pagination")
+        equal(widget.state.text:find("Base price", 1, true), nil, "filtered rows reserve room for requirements and source page")
     end
 end
 training.frame.next:GetScript("OnClick")()
@@ -150,6 +162,13 @@ equal(searchBox:GetText(), "", "Class search X clears the query")
 searchBox:GetScript("OnTextChanged")() -- Native EditBox SetText dispatches this event.
 equal(training.frame.rows[1].data.spellID, 6673, "clearing class search restores complete catalog")
 equal(training.frame.searchHint:IsShown(), true, "clearing class search restores placeholder")
+do
+    local getText = searchBox.GetText
+    searchBox.GetText = function() return nil end
+    training:UpdateSearchHint()
+    equal(training.frame.searchHint:IsShown(), true, "missing search text keeps the empty hint visible")
+    searchBox.GetText = getText
+end
 training.frame.levels:GetScript("OnClick")()
 Search("rend")
 local filteredGroups = training:FilterClassGroups(training:Groups(catalog:Snapshot(nil, 1), 1), catalog:Snapshot(nil, 1))
@@ -185,6 +204,16 @@ training.allLevels=nil;training:InitializeCharacter(groupedDB);training:Open()
 equal(training.allLevels,false,"grouped view restored from saved character data")
 equal(training.frame.levels.label.text,"All levels","restored grouped view offers all levels")
 equal(training.frame.group.text,"Ready to review","grouped review page")
+do
+    local original = training.Groups
+    training.Groups = function()
+        return catalog:Groups({ rows = { { level = 60, state = "unavailable" } } }, 60, false)
+    end
+    training:Refresh()
+    equal(training.frame.empty.text, "Nothing ready to review. Choose Next for Other requirements.", "capped training points to the real next group")
+    training.Groups = original
+    training:Refresh()
+end
 training.frame.next:GetScript("OnClick")();equal(training.page,2,"grouped Next selects next level")
 training.frame.levels:GetScript("OnClick")();equal(training.allLevels,true,"return to all-level view")
 equal(training.db.allLevels,true,"return to all levels is saved")

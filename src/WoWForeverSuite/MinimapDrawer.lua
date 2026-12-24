@@ -242,6 +242,38 @@ function Drawer:Restore(button, record, geometry)
     return true
 end
 
+local function Pinned(name)
+    local pins = Suite.db.drawerPins
+    return Read(pins, "table") and Read(pins[name], "boolean") and pins[name] == true
+end
+
+function Drawer:PinMenu()
+    if InCombatLockdown() or not Suite.db.minimapDrawer then return end
+    self:Close()
+    local entries = {}
+    for button, record in pairs(self.records) do
+        if Movable(button) and Shown(button) and Read(record.name, "string") and #record.name <= 160
+            and not record.name:find("[%c|]") then
+            local label = record.name == "WoWForeverSuiteMinimapButton" and "Forever Suite"
+                or record.name:gsub("^LibDBIcon10_", "")
+            entries[#entries + 1] = { name = record.name, label = label }
+        end
+    end
+    table.sort(entries, function(a, b) return a.label:lower() < b.label:lower() end)
+    Suite.Menus.CreateContextMenu(self.button, function(_, root)
+        root:CreateTitle(#entries > 0 and "Pinned buttons appear first" or "No visible addon buttons")
+        for _, entry in ipairs(entries) do
+            local name = entry.name
+            root:CreateCheckbox(entry.label, function() return Pinned(name) end, function()
+                if InCombatLockdown() or not Suite.db.minimapDrawer then return end
+                if not Read(Suite.db.drawerPins, "table") then Suite.db.drawerPins = {} end
+                Suite.db.drawerPins[name] = not Pinned(name) or nil
+                self:Refresh()
+            end)
+        end
+    end)
+end
+
 function Drawer:Refresh()
     if InCombatLockdown() or not Suite.db.minimapDrawer or not self.panel then return end
     self.changing = true
@@ -275,7 +307,12 @@ function Drawer:Refresh()
             end
         end
     end
-    table.sort(buttons, function(left, right) return self.records[left].name:lower() < self.records[right].name:lower() end)
+    table.sort(buttons, function(left, right)
+        local a, b = self.records[left].name, self.records[right].name
+        local first, second = Pinned(a), Pinned(b)
+        if first ~= second then return first end
+        return a:lower() < b:lower()
+    end)
     local columns = math.min(4, math.max(1, #buttons))
     self.panel:SetSize(#buttons == 0 and 166 or columns * CELL - GAP + PADDING * 2,
         #buttons == 0 and 44 or math.ceil(#buttons / columns) * CELL - GAP + PADDING * 2)
@@ -336,6 +373,7 @@ function Drawer:Toggle()
     if not Suite.db.minimapDrawer then return end
     if InCombatLockdown() and (not self.prepared or not self:CanToggle()) then return end
     if Shown(self.panel) then self:Close(); return end
+    self:HideTooltip()
     -- In combat use the existing collection and layout, without discovery, reparenting or scaling.
     if not InCombatLockdown() then self:Apply() end
     if self.panel then self.changing = true; self.panel:Show(); self.changing = false end
@@ -362,11 +400,11 @@ function Drawer:Initialize()
         dot:SetSize(5, 5); dot:SetPoint("TOPLEFT", 6 + column * 9, -6 - row * 9)
         dot:SetColorTexture(0.41, 0.84, 0.75, 1)
     end end
-    button:RegisterForClicks("LeftButtonUp"); button:RegisterForDrag("LeftButton")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp"); button:RegisterForDrag("LeftButton")
     button:SetScript("OnMouseDown", function() self.suppressClick = false end)
-    button:SetScript("OnClick", function()
+    button:SetScript("OnClick", function(_, mouse)
         if self.suppressClick then self.suppressClick = false; return end
-        self:Toggle()
+        if mouse == "RightButton" then self:PinMenu() else self:Toggle() end
     end)
     button:SetScript("OnDragStart", function()
         self.suppressClick = true; self:Close()
@@ -377,10 +415,11 @@ function Drawer:Initialize()
     button:SetScript("OnDragStop", function() self:StopDrag() end)
     button:SetScript("OnHide", function() self:StopDrag(); self:Close() end)
     button:SetScript("OnEnter", function()
-        if not GameTooltip or self.dragging or not Suite.db.minimapDrawer then return end
+        if not GameTooltip or self.dragging or Shown(self.panel) or not Suite.db.minimapDrawer then return end
         GameTooltip:SetOwner(button, "ANCHOR_LEFT")
         GameTooltip:AddLine("Addon button drawer", 0.41, 0.84, 0.75)
         GameTooltip:AddLine(InCombatLockdown() and "Click to open. Move after combat." or "Click to open. Drag to move around the map.", 0.85, 0.9, 0.92)
+        if not InCombatLockdown() then GameTooltip:AddLine("Right-click to pin favorite buttons.", 0.85, 0.9, 0.92) end
         GameTooltip:AddLine("Escape or click outside to close.", 0.55, 0.65, 0.7)
         GameTooltip:Show()
     end)
@@ -397,9 +436,13 @@ function Drawer:Initialize()
     Suite.Theme:PanelLabel(self.empty, 11)
     self.empty:SetPoint("CENTER"); self.empty:SetText("No addon buttons")
     panel:SetScript("OnShow", function()
+        button:SetBackdropColor(unpack(Suite.Theme.active))
         if GetMouseFoci and DoesAncestryIncludeAny then panel:RegisterEvent("GLOBAL_MOUSE_DOWN") end
     end)
-    panel:SetScript("OnHide", function() panel:UnregisterEvent("GLOBAL_MOUSE_DOWN"); self:HideTooltip() end)
+    panel:SetScript("OnHide", function()
+        button:SetBackdropColor(0.035, 0.05, 0.065, 0.95)
+        panel:UnregisterEvent("GLOBAL_MOUSE_DOWN"); self:HideTooltip()
+    end)
     panel:SetScript("OnEvent", function()
         local foci = GetMouseFoci()
         if not Read(foci, "table") then return end

@@ -542,7 +542,7 @@ function Leveling:RankWaypoint(button)
         or not Shown(self.frame) or not Shown(button) or button.guideIndex ~= self.selected then return end
     local rank, cap = self:GuideSkill()
     if button.step then
-        if not Shown(button.step) or not button.step.expanded then return end
+        if not Shown(button.step) or not button.step.expanded or not Shown(button.step.rankPanels[button.stepCap]) then return end
         cap = button.stepCap
     elseif not Number(rank) then return end
     local training, title, locations = self:RankSource(guides[self.selected], cap)
@@ -593,6 +593,7 @@ function Leveling:RankTraining(guide, rank, maximum, y, panel, step)
             if not self.open or not Shown(self.frame) or not Shown(choices.toggle)
                 or step and not Shown(step) then return end
             choices.open = not choices.open
+            if step and not choices.open and self.trainingFocus == step.sectionIndex then self.trainingFocus = nil end
             self:Render(false)
         end)
     end
@@ -614,8 +615,10 @@ end
 function Leveling:StepRankTraining(row, guide, section, y)
     if not Suite.ProfessionRankTraining[guide.name] then return y end
     row.rankPanels = row.rankPanels or {}
+    local _, maximum = self:GuideSkill()
     for _, cap in ipairs({75, 150, 225}) do
-        if cap >= section[1] and cap < section[2] then
+        local deferred = self.alertCap == cap and self.trainingFocus ~= row.sectionIndex
+        if not deferred and (not maximum or cap >= maximum) and cap >= section[1] and cap < section[2] then
             local panel = row.rankPanels[cap]
             if not panel then
                 panel = CreateFrame("Frame", nil, row)
@@ -651,7 +654,7 @@ function Leveling:JumpToTraining()
     local index = self:TrainingOpportunity(guides[self.selected])
     if not index then return end
     Suite.db.professionLevelingStepsCollapsed = false
-    self.trainingJump = index
+    self.trainingJump, self.trainingFocus = index, index
     self:Render(false)
     self.trainingJump = nil
 end
@@ -702,10 +705,16 @@ function Leveling:SelectGuideRecipe(button)
     return requested
 end
 function Leveling:RequestRecipe(id, guideIndex, context, automatic, expectedRank)
-    if self:RecipeBusy() then return self:RecipeMessage("Finish or stop the current crafting batch before selecting another recipe.") end
+    -- Background selection must leave the skill readout intact. Unlearned
+    -- recipes already show their source directly beneath the recipe.
+    local function Failure(message)
+        if automatic then return false end
+        return self:RecipeMessage(message)
+    end
+    if self:RecipeBusy() then return Failure("Finish or stop the current crafting batch before selecting another recipe.") end
     for _, name in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember", "IsNPCCrafting" }) do
         local fn = Field(C_TradeSkillUI, name)
-        if Read(fn, "function") and Call(fn) ~= false then return self:RecipeMessage("Open your own profession before selecting recipes.") end
+        if Read(fn, "function") and Call(fn) ~= false then return Failure("Open your own profession before selecting recipes.") end
     end
     if automatic and (not self.open or not Shown(self.frame) or self.selected ~= guideIndex) then return false end
     local _, initialRank = self:Context()
@@ -713,11 +722,11 @@ function Leveling:RequestRecipe(id, guideIndex, context, automatic, expectedRank
     local getInfo, inSkill, openRecipe = Field(C_TradeSkillUI, "GetRecipeInfo"),
         Field(C_TradeSkillUI, "IsRecipeInSkillLine"), Field(C_TradeSkillUI, "OpenRecipe")
     if not Read(getInfo, "function") or not Read(inSkill, "function") or not Read(openRecipe, "function") then
-        return self:RecipeMessage("Recipe selection is unavailable in this client.")
+        return Failure("Recipe selection is unavailable in this client.")
     end
     local changing = Field(C_TradeSkillUI, "IsDataSourceChanging")
     if Read(changing, "function") and Call(changing) ~= false then
-        return self:RecipeMessage("Profession data is loading. Try again shortly.")
+        return Failure("Profession data is loading. Try again shortly.")
     end
     local profession = Call(Field(C_TradeSkillUI, "GetBaseProfessionInfo"))
     local skillLine = Field(profession, "professionID")
@@ -725,11 +734,11 @@ function Leveling:RequestRecipe(id, guideIndex, context, automatic, expectedRank
     local nativeID = Field(info, "recipeID")
     if not Number(skillLine) or skillLine % 1 ~= 0 or skillLine <= 0 or skillLine > 2147483647 or not Number(nativeID)
         or nativeID ~= id or Call(inSkill, id, skillLine) ~= true then
-        return self:RecipeMessage("Recipe unavailable in the open profession.")
+        return Failure("Recipe unavailable in the open profession.")
     end
     local learned = Field(info, "learned")
-    if learned == false then return self:RecipeMessage("|cffff6666Not trained yet. See the source below the recipe.|r") end
-    if learned ~= true then return self:RecipeMessage("Recipe training data unavailable. Try again shortly.") end
+    if learned == false then return Failure("|cffff6666Not trained yet. See the source below the recipe.|r") end
+    if learned ~= true then return Failure("Recipe training data unavailable. Try again shortly.") end
     if automatic and Field(info, "canSkillUp") ~= true then return false end
     -- Revalidate after native reads; never replay a click after combat/context changes.
     local fresh, freshRank, freshContext = self:Context()
@@ -743,9 +752,9 @@ function Leveling:RequestRecipe(id, guideIndex, context, automatic, expectedRank
     elseif not self.open or not Shown(self.frame) or self.selected ~= guideIndex then return false end
     local ok, result = pcall(openRecipe, id)
     if not ok or not Suite.IsReadable(result) or result == false then
-        return self:RecipeMessage("Recipe unavailable. Select it in the profession window.")
+        return Failure("Recipe unavailable. Select it in the profession window.")
     end
-    if not InCombatLockdown() and self.open then self.frame.status:SetText("Recipe requested. Crafting stays manual.") end
+    if not automatic and not InCombatLockdown() and self.open then self.frame.status:SetText("Recipe requested. Crafting stays manual.") end
     return true
 end
 function Leveling:RecipeBusy()
@@ -1407,7 +1416,9 @@ function Leveling:CreatePanel()
     frame:SetFrameStrata("HIGH"); frame:SetFrameLevel(520); Surface(frame)
     frame.title = Label(frame, 16, 14, -14, WIDTH - 172)
     frame.title:SetTextColor(unpack(Suite.Theme.heading))
-    frame.status = Label(frame, 11, 14, -40, WIDTH - 30)
+    frame.status = Label(frame, 12, 14, -40, WIDTH - 30)
+    frame.skillProgress = Suite.Theme:Progress(frame, WIDTH - 150, 59)
+    frame.skillProgress:ClearAllPoints(); frame.skillProgress:SetPoint("TOPLEFT", 14, -59)
     frame.route = Button(frame, "Route", 112, function() self:RouteMenu() end)
     frame.route:SetPoint("TOPRIGHT", -14, -36)
     Suite.Theme:DropdownIndicator(frame.route)
@@ -1429,9 +1440,9 @@ function Leveling:CreatePanel()
     frame.trainingAlert:SetSize(CONTENT_WIDTH, 26)
     frame.trainingAlert:EnableMouse(true)
     Suite.Theme:ButtonFeedback(frame.trainingAlert)
-    Surface(frame.trainingAlert); frame.trainingAlert:SetBackdropColor(0.25, 0.07, 0.08, 1)
+    Surface(frame.trainingAlert); frame.trainingAlert:SetBackdropColor(0.19, 0.13, 0.05, 1)
     frame.trainingAlert.label = Label(frame.trainingAlert, 13, 8, -5, CONTENT_WIDTH - 16)
-    frame.trainingAlert.label:SetTextColor(1, 0.56, 0.56)
+    frame.trainingAlert.label:SetTextColor(1, 0.82, 0.46)
     frame.trainingAlert:SetScript("OnClick", function() self:JumpToTraining() end)
     frame.trainingAlert:Hide()
     frame.scroll = Suite.GUI:CreateSuiteScrollFrame(frame)
@@ -1444,39 +1455,46 @@ function Leveling:CreatePanel()
     frame.body = CreateFrame("Frame", nil, frame.scroll); frame.body:SetWidth(CONTENT_WIDTH)
     frame.text = Label(frame.body, 13, 0, 0, CONTENT_WIDTH); frame.text:SetSpacing(4)
     frame.scroll:SetScrollChild(frame.body)
-    frame.credit = Label(frame, 10, 14, -460, WIDTH - 28)
+    frame.credit = Label(frame, 10, 14, -489, WIDTH - 28)
     frame.credit:SetSize(286, 28)
+    frame.credit:SetTextColor(0.68, 0.76, 0.81)
     frame.recipeBack = Button(frame, "Back to recipe", 134, function() Suite.ProfessionRoutes:Back() end)
-    frame.recipeBack:SetPoint("TOPRIGHT", -14, -460); frame.recipeBack:Hide()
+    frame.recipeBack:SetPoint("TOPRIGHT", -14, -489); frame.recipeBack:Hide()
     local function CopyLink(url)
         if not url then return end
         self.url = url
+        local besideButton = Shown(frame.recipeBack) or Shown(frame.relatedSource)
+        frame.source:SetWidth(besideButton and 286 or WIDTH - 28)
+        frame.credit:Hide(); frame.source:Show()
         frame.source:SetText(url)
+        if frame.source.SetCursorPosition then frame.source:SetCursorPosition(0) end
         frame.source:SetFocus(); frame.source:HighlightText()
     end
     local sourceButton = Button(frame, "Source link · Ctrl+C", 132, function()
         local guide = guides[self.selected]
         CopyLink(guide and guide.url)
     end)
-    sourceButton:SetPoint("TOPLEFT", 14, -493)
+    sourceButton:SetPoint("TOPLEFT", 14, -522)
     frame.autoSteps = Button(frame, "Auto steps: On", 144, function() self:ToggleView("professionLevelingAutoSteps") end)
     frame.autoSteps:SetPoint("LEFT", sourceButton, "RIGHT", 8, 0)
     frame.hideStocked = Button(frame, "Show Stocked", 134, function() self:ToggleView("professionLevelingHideStocked") end)
     frame.hideStocked:SetPoint("LEFT", frame.autoSteps, "RIGHT", 8, 0)
     frame.source = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
     Suite.Theme:Field(frame.source); frame.source:SetTextInsets(6, 6, 0, 0)
-    frame.source:SetAutoFocus(false); frame.source:SetSize(WIDTH - 40, 20); frame.source:SetPoint("TOPLEFT", 20, -522)
+    frame.source:SetAutoFocus(false); frame.source:SetSize(286, 23); frame.source:SetPoint("TOPLEFT", 14, -489)
+    frame.source:Hide()
     frame.relatedSource = Button(frame, "Fishing + Cooking", 134, function()
         local guide = guides[self.selected]
         CopyLink(guide and guide.relatedURL)
     end)
-    frame.relatedSource:SetPoint("TOPRIGHT", -14, -519)
+    frame.relatedSource:SetPoint("TOPRIGHT", -14, -489)
     Suite.Theme:Font(frame.source, 10); frame.source:SetMaxLetters(240)
     frame.source:SetScript("OnTextChanged", function(input)
         local expected = self.url or ""
         if Call(input.GetText, input) ~= expected then input:SetText(expected) end
     end)
-    frame.source:SetScript("OnEscapePressed", function() self:Close() end)
+    frame.source:SetScript("OnEditFocusLost", function(input) input:Hide(); frame.credit:Show() end)
+    frame.source:SetScript("OnEscapePressed", function(input) input:ClearFocus() end)
     frame.source:SetScript("OnEnterPressed", function(input) input:ClearFocus() end)
     frame.source:SetScript("OnEditFocusGained", function(input) input:HighlightText() end)
     frame.sourceButton = sourceButton
@@ -1501,29 +1519,34 @@ function Leveling:Render(reset)
     frame.route:SetShown(hasRoutes == true)
     frame.route:SetText(guide and guide.routeLabel and "Custom route" or "Route")
     frame.status:SetWidth(hasRoutes and WIDTH - 150 or WIDTH - 30)
+    frame.skillProgress:Update(rank, maximum)
     frame.status:SetText(rank and string.format(snapshot and "Saved skill: %d / %d · last recorded" or "Your skill: %d / %d", rank, maximum)
         or self.context == "unavailable" and "Profession data unavailable · browse a guide"
         or "Browse guides · choose Current to follow your profession")
-    local _, trainingTitle = self:TrainingOpportunity(guide)
+    local trainingIndex, trainingTitle = self:TrainingOpportunity(guide)
+    -- The fixed trainer button owns this reminder until the player opens it.
+    if reset or self.alertCap ~= maximum or self.trainingFocus ~= trainingIndex then self.trainingFocus = nil end
+    self.alertCap = trainingTitle and maximum or nil
     frame.trainingAlert:SetShown(trainingTitle ~= nil)
-    if trainingTitle then frame.trainingAlert.label:SetText("Training Available · " .. trainingTitle .. "  >") end
+    if trainingTitle then frame.trainingAlert.label:SetText(trainingTitle .. " available · View trainers  >") end
     local alertHeight = trainingTitle and 30 or 0
-    frame.viewportHeight = 350 - alertHeight
+    frame.viewportHeight = 379 - alertHeight
     frame.scroll:ClearAllPoints(); frame.scroll:SetPoint("TOPLEFT", 14, -98 - alertHeight)
     frame.scroll:SetHeight(frame.viewportHeight)
     local function Materials(offset)
         offset = self:SectionHeader("materialsHeader", "Required materials", "professionLevelingMaterialsCollapsed", offset)
         offset = self:Materials(guide, offset)
-        return Suite.ProfessionRoutes:Render(guide, rank, offset + 12)
+        return Suite.ProfessionRoutes:Render(guide, rank, offset + (self:ViewOption("professionLevelingMaterialsCollapsed") and 0 or 12))
     end
     local function Steps(offset)
-        offset = self:RankTraining(guide, rank, maximum, offset)
+        if trainingTitle then self:RankTraining(guide, nil, nil, offset)
+        else offset = self:RankTraining(guide, rank, maximum, offset) end
         offset = self:SectionHeader("stepsHeader", "Leveling steps", "professionLevelingStepsCollapsed", offset)
         return self:Steps(guide, rank, offset, currentFirst)
     end
     local offset
     if currentFirst then offset = Materials(Steps(0) + 12)
-    else offset = Steps(Materials(0) + 12) end
+    else offset = Steps(Materials(0)) end
     local height = math.max(frame.viewportHeight, offset + 12)
     frame.body:SetHeight(height)
     if reset then frame.scroll.suiteOffset = 0; frame.scroll:SetVerticalScroll(0) end
@@ -1540,11 +1563,8 @@ function Leveling:Render(reset)
     frame.autoSteps:SetText(self:ViewOption("professionLevelingAutoSteps") and "Auto steps: On" or "Auto steps: Off")
     frame.hideStocked:SetText(self:ViewOption("professionLevelingHideStocked") and "Show Stocked" or "Hide Stocked")
     self.url = guide and guide.url or nil
-    frame.source:ClearFocus(); frame.source:SetText(self.url or "")
+    frame.source:ClearFocus(); frame.source:Hide(); frame.credit:Show(); frame.source:SetText(self.url or "")
     frame.sourceButton:SetEnabled(self.url ~= nil)
-    local related = guide and guide.relatedURL ~= nil
-    frame.relatedSource:SetShown(related == true)
-    frame.source:SetWidth(related and WIDTH - 180 or WIDTH - 40)
     frame.credit:SetText("Original summary · WoW-Professions reference"
         .. (guide and "\nReviewed " .. guide.reviewed .. " · English" or ""))
 end

@@ -136,6 +136,8 @@ Suite.pending = {}
 equal(constructed, 0, "disable cancels pending vendor enable")
 Suite.db.autoRepair = true; vendor:Apply()
 equal(vendor.events.registered.MERCHANT_SHOW, true, "enabled module observes merchant visits")
+local stopped = Suite.Leveling.stoppedAt60
+Suite.Leveling.stoppedAt60 = true
 Open(); Advance(0.11)
 equal(#repairs, 1, "personal gold repairs once on visit")
 equal(repairs[1], false, "personal repair passes no guild funding")
@@ -145,6 +147,8 @@ Advance(0.1)
 equal(#repairs, 1, "merchant refreshes do not repeat a repair request")
 equal(TimerCount(), 0, "idle vendor has no timer")
 Close()
+equal(vendor.lastSummary:find("journal was off", 1, true) ~= nil, true, "level cap explains missing repair totals without claiming a charge")
+Suite.Leveling.stoppedAt60 = stopped
 
 Suite.db.repairSource = "guild"; vendor:Apply(); cost = 100
 Open(); Advance(0.11)
@@ -476,7 +480,7 @@ equal(Suite.GUI.rows[2].value.text, "Personal gold", "repair funding is visible 
 equal(Suite.GUI.rows[4].value.text, "Slow", "slow sale mode is visible in settings")
 equal(Suite.GUI.rows[5].help.text:find("12 stacks", 1, true) ~= nil, true, "slow settings disclose buyback capacity")
 local ChooseMenu=assert(loadfile("tests/menu_helper.lua"))(Suite)
-ChooseMenu(function() Suite.GUI:Action("junkMode") end,"Instant (permanent sales)")
+ChooseMenu(function() Suite.GUI:Action("junkMode") end,"Instant (permanent grays)")
 equal(Suite.GUI.rows[4].value.text, "Instant", "mode control flips to instant")
 equal(Suite.GUI.rows[5].help.text:find("aren't recoverable", 1, true) ~= nil, true, "instant settings show the recovery warning")
 equal(Suite.GUI.rows[5].help.text:find("need no confirmation", 1, true) ~= nil, true, "permanent settings explain automatic popup acceptance")
@@ -487,6 +491,19 @@ Suite.GUI:Select("minimap")
 equal(type(Suite.GUI.rows[5].OnClick), "function", "reused passive row regains its normal action on another settings page")
 
 vendor:EndVisit()
+do
+    local visit = {}
+    vendor.visit = visit
+    vendor:Confirmed("sales", 200, {})
+    equal(visit.confirmed, nil, "late confirmations cannot enter another visit")
+    vendor:Confirmed("repairs", 100, visit)
+    vendor:Confirmed("restock", 200, visit)
+    vendor:EndVisit()
+    equal(vendor.lastSummary:find("Repairs", 1, true) ~= nil, true, "receipt labels confirmed repairs")
+    equal(vendor.lastSummary:find("Supplies", 1, true) ~= nil, true, "receipt includes confirmed purchases")
+    equal(vendor.lastSummary:find("Sales", 1, true), nil, "receipt omits unconfirmed sales")
+    vendor.lastSummary = nil
+end
 for name, value in pairs(old) do _G[name] = value end
 -- Nil globals are absent from a Lua table; explicitly restore those capability omissions.
 for _, name in ipairs({ "C_MerchantFrame", "MerchantFrame", "CanMerchantRepair", "GetRepairAllCost", "RepairAllItems",

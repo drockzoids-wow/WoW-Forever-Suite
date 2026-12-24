@@ -704,7 +704,20 @@ function Map:UpdateStats()
     if db.showClock and not (Available(TimeManagerClockButton) and TimeManagerClockButton:IsVisible()) then
         values[#values + 1] = date("%H:%M")
     end
-    self.panel.text:SetText(table.concat(values, " |cff42605f/|r "))
+    local label = self.panel.text
+    label:SetText(table.concat(values, " |cff658381/|r "))
+    -- Preserve home and world labels on narrow minimaps. Only abbreviate
+    -- when the actual font metrics show the normal line would be clipped.
+    local measured = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth()
+    local available = label.GetWidth and label:GetWidth()
+    if Number(measured) and Number(available) and available > 0 and measured > available then
+        local compact = table.concat(values, "  "):gsub(" |cff8ca6b3ms|r", "")
+        compact = compact:gsub("H:|r ", "H|r"):gsub("W:|r ", "W|r")
+        if db.showLatency and #values > 0 then
+            compact = compact:gsub("([HW]|r%d+)(%s%s)", "%1ms%2"):gsub("([HW]|r%d+)$", "%1ms")
+        end
+        label:SetText(compact)
+    end
     self.panel:SetShown(#values > 0)
 end
 

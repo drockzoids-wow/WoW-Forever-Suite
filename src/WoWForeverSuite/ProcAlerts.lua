@@ -474,7 +474,7 @@ function Alerts:Paint()
     self.frame:EnableMouseWheel(false)
     self.nextWake, self.nextWakeCooldown = nil, nil
     local entries = {}
-    if preview then entries = { { name = "Ability available", icon = 132223 } }
+    if preview then entries = { { name = "Ready", icon = 132223 } }
     elseif Enabled() and self.active and not self.suspended then entries = self:Entries(Read(InCombatLockdown) == true) end
     local native = self.victoryAura
     local useNative = native and Enabled() and self.active and self.victoryRush and not self.suspended
@@ -678,8 +678,9 @@ function Alerts:StopDrag(save)
         local width, height = Read(UIParent.GetWidth, UIParent), Read(UIParent.GetHeight, UIParent)
         if ok and Number(x) and Number(y) and Number(scale) and Number(parentScale) and scale > 0 and parentScale > 0
             and Number(width) and Number(height) and width > 0 and height > 0 then
-            Suite.db.procAlertPosition = { x = math.max(-0.5, math.min(0.5, x * scale / parentScale / width - 0.5)),
-                y = math.max(-0.5, math.min(0.5, y * scale / parentScale / height - 0.5)) }
+            local px, py = Suite.GUI:SnapHUD(x * scale / parentScale, y * scale / parentScale, width, height)
+            Suite.db.procAlertPosition = { x = math.max(-0.5, math.min(0.5, px / width - 0.5)),
+                y = math.max(-0.5, math.min(0.5, py / height - 0.5)) }
         end
     end
     Suite.AfterCombat("procAlertPosition", function() self:Place() end)

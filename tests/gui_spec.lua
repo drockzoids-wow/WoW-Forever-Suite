@@ -34,11 +34,34 @@ local function Serialize(value)
     local parts = {}; for _, key in ipairs(keys) do parts[#parts + 1] = tostring(key) .. "=" .. Serialize(value[key]) end
     return "{" .. table.concat(parts, ";") .. "}"
 end
+Suite.db.newsSeenVersion = ""
+gui:Select("overview")
+local newsTab = gui.groupTabs.whatsnew
+equal(newsTab.point[3], gui.groupTabs.tools.point[3] - 42, "news sits directly below Tools")
+equal(newsTab.badge:IsShown(), true, "new accounts see the news cue")
+newsTab.OnClick()
+equal(gui.page, "whatsnew", "news opens directly")
+equal(Suite.db.newsSeenVersion, Suite.version, "opening news records this version")
+equal(newsTab.badge:IsShown(), false, "news stops drawing attention once viewed")
+gui:Select("overview")
+equal(newsTab.badge:IsShown(), false, "returning to Home leaves read news quiet")
+local pulse = newsTab.badge.pulse
+newsTab.badge.pulse = { IsPlaying = function(self) return self.playing end,
+    Play = function(self) self.playing = true end, Stop = function(self) self.playing = false end }
+Suite.db.newsSeenVersion = "previous"
+gui:Select("overview")
+equal(newsTab.badge.pulse.playing, true, "a new version starts the badge animation")
+equal(newsTab.badge:IsShown(), true, "version changes bring the cue back")
+newsTab.OnClick()
+equal(newsTab.badge.pulse.playing, false, "viewing this version stops the animation")
+newsTab.badge.pulse = pulse
+equal(Suite.InitializeDB({ newsSeenVersion = Suite.version }).newsSeenVersion, Suite.version, "news receipt survives reload")
+equal(Suite.Profiles.excluded.newsSeenVersion, true, "switching profiles cannot reset read news")
 local baseline = Serialize(Suite.db)
 equal(gui.sidebar.point[1], "BOTTOMLEFT", "the sidebar fills down to the inner edge of the window")
 equal(gui.sidebar.point[2] >= gui.frame.suiteFlatBorder[3]:GetWidth(), true, "the sidebar leaves room for the left border")
 equal(gui.sidebar.point[3] >= gui.frame.suiteFlatBorder[2]:GetHeight(), true, "the sidebar leaves room for the bottom border")
-equal(#catalog.groups, 8, "eight fixed sections retain all destinations")
+equal(#catalog.groups, 9, "fixed sections include a direct news route")
 local leafCount, seen = 0, {}
 for _, group in ipairs(catalog.groups) do
     equal(gui.groupTabs[group.key] ~= nil, true, "each category has a visible sidebar destination")
@@ -47,6 +70,9 @@ for _, group in ipairs(catalog.groups) do
         seen[leaf[1]] = true; leafCount = leafCount + 1
         gui:Select(leaf[1])
         equal(gui.page, leaf[1], "all existing leaf pages remain accessible")
+        if leaf[1] == "setup" then
+            equal(gui.setupPanel.point[3] + gui.setupSteps[1].point[3], gui.scrollFrame.point[3], "guide starts below both description lines")
+        end
         equal(gui.group, group.key, "direct page navigation also selects the correct category")
         if #group.pages > 1 then
             for _, other in ipairs(group.pages) do equal(gui.tabs[other[1]]:IsShown(), false, "leaf navigation lives in the category directory") end
@@ -201,6 +227,23 @@ for _, key in ipairs({ "keybindFont", "keybindSize", "progressBarWidth", "progre
 end
 local function Query(text)
     gui.searchBox:SetText(text); gui.searchBox.OnTextChanged(gui.searchBox)
+end
+do
+    local box = gui.searchBox
+    box:OnEditFocusGained()
+    equal(box.placeholder:IsShown(), false, "empty search keeps the caret clear")
+    Query("restock")
+    Query("")
+    equal(box.placeholder:IsShown(), false, "keyboard clearing keeps the focused hint hidden")
+    equal(gui.searchPopup:IsShown(), false, "keyboard clearing dismisses results")
+    local getText = box.GetText
+    box.GetText = function() return nil end
+    box:OnEditFocusLost()
+    equal(box.placeholder:IsShown(), true, "nil text restores the hint on blur")
+    box.GetText = getText
+    Query(" ")
+    equal(box.placeholder:IsShown(), false, "whitespace does not overlap a hint")
+    Query("")
 end
 baseline = Serialize(Suite.db)
 Query("meter")
@@ -391,6 +434,144 @@ gui.frame:Hide();callbacks.Shift()
 equal(selected,"ctrl","closing settings retires menu actions")
 gui.frame:Show()
 
+do
+    local original = Suite.db.homeFavorites
+    equal(#Suite.InitializeDB(nil).homeFavorites, 0, "fresh accounts start without favorites")
+    equal(Suite.InitializeDB({ homeFavorites = { "bags" } }).homeFavorites[1], "bags", "reload retains saved pins")
+    equal(#Suite.InitializeDB({ homeFavorites = false }).homeFavorites, 0, "invalid saved type is repaired")
+    Suite.db.homeFavorites = {}
+    gui:Select("overview")
+    equal(gui.homeReview:IsShown(), true, "Home offers a direct feature review")
+    equal(gui.shortcutRows[1].hint:IsShown(), true, "new accounts see how to pin pages")
+    for _, route in ipairs({ "bags", "vendor", "items", "chat" }) do
+        gui:Select(route)
+        gui.favoriteButton.OnClick()
+        equal(gui.favoriteButton.selected, true, "pinning updates the current page")
+    end
+    equal(Suite.Profiles:Settings(Suite.db).homeFavorites, nil, "profile changes exclude Home favorites")
+    gui:Select("overview")
+    equal(gui.shortcutRows[2][1].route, "chat", "recent pages put the last page first")
+    equal(gui.shortcutRows[1][1].route, "chat", "most recent pin is first")
+    gui.nextFavorites.OnClick()
+    equal(gui.shortcutRows[1][1].route, "bags", "older pins remain accessible")
+    gui.shortcutRows[1][1].OnClick()
+    equal(gui.page, "bags", "pinned pages navigate directly")
+    gui.favoriteButton.OnClick()
+    gui:Select("overview")
+    equal(gui.nextFavorites:IsShown(), false, "removing a pin hides unnecessary pagination")
+    gui:Select("browse_tools")
+    equal(gui.shortcuts:IsShown(), false, "directories do not inherit Home controls")
+    Suite.db.homeFavorites = { "shopping", "invalid", "inventory", "inventory" }
+    gui:Select("overview")
+    equal(gui.shortcutRows[1][1].route, "inventory", "unavailable shortcuts are skipped")
+    equal(gui.shortcutRows[1][2]:IsShown(), false, "duplicates do not consume slots")
+    gui.shortcutRows[1][1].OnClick()
+    equal(Suite.CharacterDashboard.view, "inventory", "shortcut opens the exact inventory view")
+    gui:ToggleNavigationPreview()
+    equal(gui.shortcutRows[1][1].route, "shopping", "preview favorites survive layout switches")
+    gui:ToggleNavigationPreview()
+    Suite.db.homeFavorites = original
+    gui:Select("overview")
+end
+
+do
+    local oldSpacing, oldScale = Suite.db.settingsDensity, Suite.db.settingsScale
+    gui:Select("appearance")
+    local normalHeight = gui.rows[1]:GetHeight()
+    ChooseMenu(function() gui:Action("settingsDensity", gui.rows[3]) end, "Compact")
+    equal(gui.rows[1]:GetHeight() < normalHeight, true, "compact rows reduce padding")
+    equal(gui.rows[1].help:GetHeight() + math.abs(gui.rows[1].help.point[3]) <= gui.rows[1]:GetHeight(), true, "compact help fits")
+    ChooseMenu(function() gui:Action("settingsScale", gui.rows[2]) end, "90%")
+    equal(gui.frame:GetScale() <= 0.9, true, "preferred scale respects fit limit")
+    equal(Suite.Profiles:Settings(Suite.db).settingsScale, nil, "screen preference is outside profiles")
+    Suite.db.settingsDensity, Suite.db.settingsScale = oldSpacing, oldScale
+    gui:FitToScreen()
+    local oldSquare, menus, apply = Suite.db.squareMinimap, Suite.Menus, Suite.Apply
+    local reset, calls = nil, 0
+    Suite.Menus = { CreateContextMenu = function(_, make)
+        make(nil, { CreateTitle = function() end, CreateButton = function(_, title, callback)
+            if title == "Apply listed defaults" then reset = callback end
+        end })
+    end }
+    Suite.Apply = function() calls = calls + 1 end
+    Suite.db.squareMinimap = not Suite.defaults.squareMinimap
+    gui:Select("minimap")
+    gui.sections[2].reset:OnClick()
+    equal(type(reset), "function", "default changes are previewed first")
+    equal(calls, 0, "reviewing defaults does not apply them")
+    gui:Select("combat"); reset()
+    equal(calls, 0, "stale resets cannot affect another page")
+    gui:Select("minimap"); gui.sections[2].reset:OnClick(); reset()
+    equal(calls, 1, "confirmation batches the reviewed switches")
+    equal(Suite.db.squareMinimap, Suite.defaults.squareMinimap, "review restores the selected section")
+    Suite.db.squareMinimap, Suite.Menus, Suite.Apply = oldSquare, menus, apply
+    local oldFPS, oldStats = Suite.db.showFPS, Suite.db.minimapStats
+    Suite.db.showFPS, Suite.db.minimapStats = true, false
+    gui:Select("minimap")
+    local row
+    for index, data in ipairs(catalog.pages.minimap.rows) do if data.key == "showFPS" then row = gui.rows[index] end end
+    equal(row.state.text, "Saved On", "dependency is visible next to the switch")
+    equal(row.help.text:find("Requires", 1, true) ~= nil, true, "dependency names the missing feature")
+    Suite.db.showFPS, Suite.db.minimapStats = oldFPS, oldStats
+    gui:Select("appearance")
+    gui:Action("hudLayout")
+    local layout = gui.hudLayout
+    equal(gui.worldPreview, layout, "HUD toolbar owns the settings return path")
+    equal(layout.guides:IsShown(), true, "guides start visible")
+    equal(gui:SnapHUD(507, 398, 1000, 800), 507, "center snapping starts off")
+    layout.snapButton:OnClick()
+    local x, y = gui:SnapHUD(507, 390, 1000, 800)
+    equal(x, 500, "nearby horizontal coordinate aligns")
+    equal(y, 390, "off-axis coordinate stays put")
+    layout.lines:OnClick()
+    equal(gui:SnapHUD(507, 398, 1000, 800), 507, "hidden guides cannot attract previews")
+    equal(layout.guides:IsShown(), false, "guides can be hidden without leaving")
+    layout.entries[2].button:OnClick()
+    equal(Suite.Camping.preview:IsShown(), true, "camping can be positioned from Appearance")
+    layout.entries[1].button:OnClick()
+    equal(Suite.MissingBuffs.preview:IsShown(), true, "multiple HUD previews coexist")
+    gui.previewReturn.button:OnClick()
+    equal(layout.bar:IsShown(), false, "return hides the toolbar")
+    equal(Suite.Camping.preview:IsShown(), false, "return ends camping preview")
+    equal(Suite.MissingBuffs.preview:IsShown(), false, "return ends buff preview")
+    equal(gui.frame:IsShown(), true, "HUD editor returns to settings")
+    gui:Action("hudLayout")
+    SetCombat(true)
+    gui.frame.OnEvent(gui.frame, "PLAYER_REGEN_DISABLED")
+    equal(layout.bar:IsShown(), false, "combat dismisses the preview controls")
+    equal(layout.guides:IsShown(), false, "combat dismisses center guides")
+    equal(type(Suite.pending.guiPreviewReturn), "function", "combat defers restoring settings")
+    SetCombat(false)
+    Suite.pending.guiPreviewReturn(); Suite.pending.guiPreviewReturn = nil
+end
+
+do
+    local saved, oldPage = Suite.db.homeWidgets, gui.page
+    Suite.db.homeWidgets = {}
+    gui:Select("overview")
+    local height = gui.homePanel:GetHeight()
+    local function Change(label)
+        gui:Select("appearance")
+        ChooseMenu(function() gui:Action("homeSummaries", gui.rows[5]) end, label)
+    end
+    Change("Show · Recorded gold")
+    Change("Show · Current session")
+    Change("Show · XP per hour")
+    Change("Move first · Recorded gold")
+    gui:Select("overview")
+    equal(gui.homePanel:GetHeight(), height + 96, "summary row leaves room for quick tools")
+    equal(gui.homeSummaries[1].key, "gold", "summary moved first")
+    equal(gui.homeSummaries[2].key, "history", "other summaries keep their order")
+    Change("Hide · Recorded gold")
+    gui:Select("overview")
+    equal(gui.homeSummaries[3]:IsShown(), false, "removed summary slot is hidden")
+    Suite.db.homeWidgets = { "session", "unknown", "session" }
+    gui:Select("overview")
+    equal(gui.homeSummaries[2]:IsShown(), false, "invalid and duplicate summaries skipped")
+    Suite.db.homeWidgets = saved
+    gui:Select(oldPage)
+end
+
 local previewBaseline, priorView, priorChanges = Serialize(Suite.db), Suite.CharacterDashboard.view, changes
 local priorSeen = Suite.db.setupGuide.seen
 equal(Suite.defaults.navigationPreview, false, "new and upgraded installations default to the current layout")
@@ -435,6 +616,8 @@ restock.Open = function(_, owner)
     opens = opens + 1
 end
 Query("restock")
+equal(gui.searchRows[1].state.text, "", "tool actions have no switch state")
+equal(gui.searchRows[2].state.text, Suite.db.merchantRestock and "On" or "Off", "real settings show their saved state")
 equal(gui.searchRows[1].label.text, "Open Restock", "preview search distinguishes the launcher")
 equal(gui.searchRows[2].label.text, "Restock Settings", "preview search distinguishes the setting")
 gui.searchRows[1].OnClick()
@@ -453,6 +636,16 @@ gui.homeCards[2].OnClick()
 equal(opens, 2, "the Home shortcut uses the same launcher as search")
 restock.Open, restock.frame = openRestock, restockFrame
 
+gui:Select("items")
+gui.scrollFrame:SetHeight(gui.viewportHeight + 0.0001)
+gui.scrollFrame.OnScrollRangeChanged(gui.scrollFrame, 0, 17)
+equal(gui.scrollFrame.suiteMaximum, 0, "native overhang does not scroll a fully visible item page")
+equal(gui.scrollFrame.suiteScrollBar:IsShown(), false, "short settings pages hide the thumb")
+gui.scrollFrame:SetHeight(gui.viewportHeight)
+gui:Select("castbars")
+equal(gui.castbarTabs[gui.castbarKey].selected, true, "castbar tabs mark the active unit")
+equal(gui.castbarFields.width.input.suiteFlatBorder ~= nil, true, "castbar inputs use the shared field border")
+equal(catalog.sections.actionbars[5], "Proc popups", "proc settings start after automatic buff ranks")
 local visited = {}
 for _, group in ipairs(catalog.previewGroups) do
     gui.previewCategoryTabs[group.key].OnClick()
@@ -463,6 +656,9 @@ for _, group in ipairs(catalog.previewGroups) do
             tab.OnClick(tab)
         end
         equal(gui.page, entry[1], entry[2] .. " is reachable in the preview")
+        if entry[1] == "setup" then
+            equal(gui.setupPanel.point[3] + gui.setupSteps[1].point[3], gui.scrollFrame.point[3], "preview guide clears its description")
+        end
         equal(gui.group, group.key, entry[2] .. " selects the correct sidebar section")
         visited[entry[1]] = true
     end

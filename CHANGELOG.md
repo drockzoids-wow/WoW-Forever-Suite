@@ -1,5 +1,15 @@
 # Forever Suite
 
+## 1.0.42 — December 24, 2026
+
+- Personalize Home with favorites and summaries, adjust settings size and spacing, and arrange HUD previews together. Review enabled features inside the Suite. **What's New** highlights each update until you open it.
+- **Leveling** can now stop at 60 while continuing on lower-level characters. Improved session history and corrected misleading gold changes on logout.
+- **Talent Builds** has clearer previews, rank markers and leveling steps. Fixed a Lua error when staging a talent with a comparison active.
+- **Contacts** detects your server type and asks for a character-specific choice when needed. Improved handling of incomplete character information.
+- **Inventory** preserves spaces in multi-word searches and offers three tooltip detail settings. Keep Rules identifies the selected item across pages.
+- **Professions** has clearer leveling steps and shopping previews. Hide stocked materials or right-click to locate supplies. Restock separates saved targets from current offers.
+- Added optional target and focus crafting casts, minimap drawer pins and clearer trainer tooltips. Improved locked container detection and empty input handling.
+
 ## 1.0.41 — December 21, 2026
 
 - In **Bags & Bank**, choose 8 to 20 slots per row independently for the bank and combined bag. The bank starts at 8 and the combined bag at 10. Saved banks follow your bank width. Separate bags keep their usual layout.

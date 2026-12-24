@@ -1,6 +1,8 @@
 # Forever Suite
 
-Optional quality-of-life tools for **WoW Forever**. Open **`/wfs`** or click the Suite minimap button to search settings, run guided setup and enable the features you want.
+Find gear on an alt, plan your next trainer visit or organize your combat displays in **WoW Forever**. Open **/wfs** or click the minimap button to choose features.
+
+Pin favorite pages to Home and search for individual settings. In Appearance, adjust row spacing and arrange Suite previews together. In the profession shopping list, hide stocked items and right-click a material to see who has it. Recorded inventory reflects your last visits.
 
 ## Supplies, bags and mail
 

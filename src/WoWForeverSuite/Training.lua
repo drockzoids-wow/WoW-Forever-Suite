@@ -246,7 +246,7 @@ function Training:UpdateSearchHint()
     if not frame or not frame.searchHint then return end
     local text = frame.search:GetText()
     -- Cosmetic input feedback must run even when combat pauses list navigation.
-    frame.searchHint:SetShown(Read(text, "string") and text == "" and not frame.searchFocused)
+    frame.searchHint:SetShown(Suite.IsReadable(text) and (text == nil or text == "") and not frame.searchFocused)
 end
 function Training:Search()
     -- Weapons navigate trainer pages; Class narrows ranks while retaining page references.
@@ -464,6 +464,39 @@ function Training:LayoutHeader(compact)
     -- The outer window and footer stay fixed across Class and Weapons views.
     Anchor(frame.empty, 14, -181 + shift)
 end
+local function HideOffering(row)
+    if GameTooltip and Call(GameTooltip.IsOwned, GameTooltip, row) == true then
+        Call(GameTooltip.Hide, GameTooltip)
+    end
+end
+local function ShowOffering(row)
+    local data = row.data
+    if not data or InCombatLockdown() or not GameTooltip or type(GameTooltip.SetOwner) ~= "function"
+        or type(GameTooltip.AddLine) ~= "function" or type(GameTooltip.Show) ~= "function" then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(data.name .. (data.rank and " · " .. data.rank or ""), 0.42, 0.94, 0.85, true)
+    if row.stateText then
+        if data.weaponID or data.state == "used" then
+            GameTooltip:AddLine(row.stateText, 0.8, 0.87, 0.92, true)
+        elseif data.state == "available" and not data.projected then
+            GameTooltip:AddLine(row.stateText, 0.65, 0.91, 0.75, true)
+        else
+            GameTooltip:AddLine(row.stateText, 1, 0.69, 0.43, true)
+        end
+    end
+    if Number(data.cost) then
+        GameTooltip:AddLine((data.priceLabel or "Trainer price") .. ": " .. Money(data.cost), 1, 0.83, 0.48, true)
+    else
+        GameTooltip:AddLine("Price unknown", 1, 0.69, 0.43)
+    end
+    if data.baseCost and (data.cost ~= data.baseCost or data.priceLabel ~= "Base price") then
+        GameTooltip:AddLine("Base cost: " .. Money(data.baseCost), 1, 0.89, 0.68)
+    end
+    if data.level then GameTooltip:AddLine("Required level: " .. data.level, 0.53, 0.81, 1) end
+    for _, text in ipairs(Suite.TrainingCatalog:Details(data)) do GameTooltip:AddLine(text, 0.84, 0.74, 1, true) end
+    GameTooltip:AddLine("Catalog prices exclude discounts. Confirm current availability at the trainer.", 0.76, 0.81, 0.86, true)
+    GameTooltip:Show()
+end
 function Training:Refresh()
     local frame = self.frame
     if not frame or not frame:IsShown() then return end
@@ -530,8 +563,11 @@ function Training:Refresh()
     if weapons then frame.group:SetTextColor(0.88, 0.91, 0.93)
     else frame.group:SetTextColor(0.41, 0.84, 0.75) end
     frame.pageText:SetText(self.page .. " / " .. #groups)
-    frame.empty:SetText(#group.rows == 0 and (not weapons and self:SearchQuery() ~= "" and "No matching spells."
-        or self.page == 1 and #groups > 1 and "Nothing available now. Next shows upcoming levels." or "No offerings in this group.") or "")
+    frame.empty:SetText(#group.rows == 0 and (not weapons and self.wishlistOnly and #wishes == 0
+        and "No pins yet. Choose Show all training, then Pin a spell."
+        or not weapons and self:SearchQuery() ~= "" and "No matching spells."
+        or not weapons and self.page == 1 and groups[2] and ("Nothing ready to review. Choose Next for " .. groups[2].title .. ".")
+        or "No offerings in this group.") or "")
     local weaponNames = weapons and not reference and self:WeaponNames()
     if not InCombatLockdown() then self.classIconNames = not weapons and {} or nil end
     for index, widget in ipairs(frame.rows) do
@@ -550,31 +586,39 @@ function Training:Refresh()
             end
             widget.icon:SetTexture(icon); widget.icon:SetShown(icon ~= nil)
         end
+        widget.data, widget.stateText = row, nil
         if row then
+            local state
             widget.name:SetText(row.name .. (row.rank and " · " .. row.rank or ""))
             if weapons then
                 widget.name:SetTextColor(0.88, 0.91, 0.93); widget.state:SetTextColor(unpack(Suite.Theme.secondary))
-                widget.state:SetText(row.state == "used" and "Already trained" or row.state == "reference" and "Level " .. row.level .. " · Base price" or row.state == "available" and "Available" or "Requirements apply")
+                state = row.state == "used" and "Already trained" or row.state == "reference" and "Level " .. row.level .. " · Base price" or row.state == "available" and "Available" or "Requirements apply"
             else
                 widget.name:SetTextColor(0.96, 0.98, 1)
                 local level = row.level and row.level > 0 and "|cff68d5bfLevel " .. row.level .. "|r"
-                local state = row.projected and "Level met · confirm at trainer" or row.state == "available" and "Available" or "Requirements apply"
+                state = row.projected and "Level met · confirm at trainer" or row.state == "available" and "Available" or "Requirements apply"
                 if row.projected and level then state = level .. " met · confirm at trainer"
                 elseif level then state = level .. " · " .. state end
-                widget.state:SetText(state)
                 if row.state == "available" and not row.projected then widget.state:SetTextColor(0.65, 0.91, 0.75)
                 else widget.state:SetTextColor(0.9, 0.72, 0.4) end
             end
-            widget.data = row
             if row.catalog then
-                local state = row.state == "used" and "Trained" or row.requirement or row.state == "available" and "Level met" or row.level and snapshot.level and row.level > snapshot.level and "Upcoming" or "Confirm requirements"
-                widget.state:SetText((row.level and "L" .. row.level .. " · " or "") .. state .. " · " .. (row.priceLabel or "Base price"))
+                state = row.state == "used" and "Trained" or row.requirement or row.state == "available" and "Level met" or row.level and snapshot.level and row.level > snapshot.level and "Upcoming" or "Confirm requirements"
+                state = (row.level and "L" .. row.level .. " · " or "") .. state
+                -- Keep the source page visible beside longer requirements. The tooltip always labels the price.
+                if not row.searchPage then state = state .. " · " .. (row.priceLabel or "Base price") end
             elseif weapons and row.weaponID then
-                widget.state:SetText("L" .. row.level .. " · " .. Suite.TrainingCatalog:WeaponState(row.weaponID))
+                state = "L" .. row.level .. " · " .. Suite.TrainingCatalog:WeaponState(row.weaponID)
             end
-            if row.searchPage then widget.state:SetText(widget.state:GetText() .. " · Page " .. row.searchPage) end
+            if row.searchPage then state = state .. " · From page " .. row.searchPage end
+            widget.stateText = state
+            widget.state:SetText(state)
             widget.cost:SetText(Money(row.cost))
             widget.cost:SetTextColor(1, 0.83, 0.48)
+            -- Scrolling can replace an offering without firing another OnEnter.
+            if GameTooltip and Call(GameTooltip.IsOwned, GameTooltip, widget) == true then
+                if InCombatLockdown() then HideOffering(widget) else ShowOffering(widget) end
+            end
         end
     end
     local money = Call(GetMoney)
@@ -585,7 +629,15 @@ function Training:Refresh()
     frame.total:SetText(reference and (self.recordedCosts and "Recorded prices where available; otherwise base" or "Reference base prices") or totalLabel .. Money(total))
     local sufficient = Number(money) and not partial and money >= total
     frame.total:SetTextColor(sufficient and 0.41 or 1, sufficient and 0.84 or 0.65, sufficient and 0.75 or 0.4)
-    frame.funds:SetText(reference and "Your class and known skills determine what can be trained." or "Your gold: " .. Money(money) .. " · Savings gap: " .. (Number(money) and Money(math.max(0, total - money)) or "--"))
+    local budget
+    if not Number(money) then budget = "Gold unavailable"
+    elseif partial and total > money then budget = "Short by at least " .. Money(total - money)
+    elseif partial then budget = "Some prices unknown"
+    elseif offerCount == 0 then budget = "No purchases needed"
+    elseif sufficient then budget = "Affordable at listed prices"
+    else budget = "Savings gap: " .. Money(total - money) end
+    frame.funds:SetText(reference and "Your class and known skills determine what can be trained."
+        or Number(money) and "Your gold: " .. Money(money) .. " · " .. budget or budget)
     frame.covered:SetText(snapshot and snapshot.catalog and "Reference catalog; talents, skills and trainer availability apply." or reference and "Wands, Unarmed and Defense are automatic. Dual Wield is class training." or Number(money) and string.format("Gold covers %d/%d offers individually", covered, offerCount) or "Gold coverage unavailable")
     if not weapons and #wishes > 0 then
         frame.covered:SetText("Wishlist estimate: " .. Money(wishCost) .. " · " .. wishLearned .. " trained"
@@ -734,7 +786,9 @@ function Training:Build()
     end)
     frame:SetScript("OnHide", function()
         frame:UnregisterAllEvents(); self:CancelIcons(); Suite.pending.trainingHeader = nil
-        self.autoPending, self.spellbookOwner = nil, nil; self:StopDrag(false)
+        -- The planner can hide briefly during spellbook setup. Only EndSpellbook
+        -- or a new Open call changes which window owns this visit.
+        self.autoPending = nil; self:StopDrag(false)
     end)
     frame.classTab = Button(frame, "Class", 14, -42, 58, function() self:SelectView("class") end)
     frame.weaponsTab = Button(frame, "Weapons", 78, -42, 80, function() self:SelectView("weapons") end)
@@ -780,18 +834,9 @@ function Training:Build()
         row.cost = Label(row, 13, 376, 0, 94); row.cost:SetJustifyH("RIGHT"); row.cost:SetWordWrap(false)
         row.pin = Button(row, "Pin", 312, -1, 58, function() self:TogglePin(row.data) end)
         row:EnableMouse(true)
-        row:SetScript("OnEnter", function()
-            local data = row.data
-            if not data or InCombatLockdown() or not GameTooltip or type(GameTooltip.SetOwner) ~= "function"
-                or type(GameTooltip.AddLine) ~= "function" or type(GameTooltip.Show) ~= "function" then return end
-            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-            GameTooltip:AddLine(data.name .. (data.rank and " · " .. data.rank or ""))
-            GameTooltip:AddLine(row.state:GetText(), 0.8, 0.87, 0.92, true)
-            GameTooltip:AddLine("Shown cost: " .. Money(data.cost) .. " · " .. (data.priceLabel or "Trainer price"), 0.7, 0.85, 0.8)
-            for _, text in ipairs(Suite.TrainingCatalog:Details(data)) do GameTooltip:AddLine(text, 0.8, 0.8, 0.8, true) end
-            GameTooltip:Show()
-        end)
-        row:SetScript("OnLeave", function() if GameTooltip and type(GameTooltip.Hide) == "function" then GameTooltip:Hide() end end)
+        row:SetScript("OnEnter", ShowOffering)
+        row:SetScript("OnLeave", HideOffering)
+        row:SetScript("OnHide", HideOffering)
         frame.rows[index] = row
     end
     frame.empty = Label(frame, 12, 14, -181, 470)

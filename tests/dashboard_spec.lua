@@ -201,6 +201,24 @@ equal(dashboard.sortButton.label:GetText(), "Sort: Rested XP %", "dropdown shows
 dashboard.search:SetText("mining"); dashboard.search.OnTextChanged(dashboard.search)
 equal(#dashboard.rows, 1, "view search filters the visible roster")
 equal(dashboard.buttons[1].name:GetText(), "Alt Pine", "row displays the recorded full name")
+do
+    local coords, class = CLASS_ICON_TCOORDS, characters.alt.class
+    CLASS_ICON_TCOORDS = { WARRIOR = { 0, 0.25, 0, 0.25 } }
+    dashboard:Render()
+    equal(dashboard.buttons[1].classMark:IsShown(), true, "recorded warrior shows its icon")
+    characters.alt.class = nil
+    dashboard:Render()
+    equal(dashboard.buttons[1].classMark:IsShown(), false, "missing roster class hides the prior icon")
+    equal(dashboard.buttons[1].context:GetText():find("Unknown class", 1, true), 1, "missing roster class is explicit")
+    CLASS_ICON_TCOORDS, characters.alt.class = coords, class
+end
+characters.alt.realm, characters.alt.profile.ruleset = "OtherRealm PvE", "PvE"
+dashboard:Render()
+equal(dashboard.detailContext:GetText(), "OtherRealm PvE", "realm suffix already identifies the ruleset")
+characters.alt.realm = "OtherRealm"
+dashboard:Render()
+equal(dashboard.detailContext:GetText(), "OtherRealm  ·  PvE", "plain realms retain a separate ruleset")
+characters.alt.profile.ruleset = nil
 equal(dashboard.buttons[1].restedXP:GetText(), "0", "a zero rested balance is shown as zero")
 equal(dashboard.buttons[1].restedAt:GetText(), "Time 890", "the date appears below the rested XP amount")
 equal(dashboard.skills[1].name:GetText(), "Mining", "selected character exposes a separately aligned profession")

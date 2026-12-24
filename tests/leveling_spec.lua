@@ -156,6 +156,11 @@ xp = 1190; Fire("PLAYER_XP_UPDATE", "player")
 level, xp, maximum = 12, 20, 1400; Fire("PLAYER_XP_UPDATE", "player")
 equal(feature.session.xp, 2120, "separately observed consecutive levels retain complete XP totals")
 equal(feature.session.xpPartial, false, "observed ordinary rollovers are complete")
+level, xp, maximum = 11, 1190, 1200; Fire("UNIT_LEVEL", "player")
+equal(feature.session.level, 12, "a stale level read cannot roll back the confirmed XP boundary")
+level, xp, maximum = 12, 20, 1400; Fire("PLAYER_XP_UPDATE", "player")
+equal(feature.session.xp, 2120, "recovery does not count the same level twice")
+equal(feature.session.xpPartial, false, "a transient stale sample recovers cleanly")
 level, xp, maximum = 14, 10, 1800; Fire("PLAYER_XP_UPDATE", "player")
 equal(feature.session.xp, 2120, "multiple unobserved levels do not invent intermediate XP costs")
 equal(feature:Snapshot().nextState, "partial", "partial multi-level tracking disables the estimate")
@@ -205,8 +210,8 @@ local saved = Suite.Copy(feature.db)
 equal(saved.checkpoint.xp, 100, "core logout checkpoints earned XP")
 equal(saved.checkpoint.gold, 1000, "core logout checkpoints net money")
 equal(CountTicks(), 0, "logout cancels all display work")
-local function Fresh(state)
-    local env = { modules = {}, db = { levelingBar = true }, IsReadable = Suite.IsReadable, BagSpace = Suite.BagSpace,
+local function Fresh(state, stopAt60)
+    local env = { modules = {}, db = { levelingBar = true, levelingStopAt60 = stopAt60 }, IsReadable = Suite.IsReadable, BagSpace = Suite.BagSpace,
         AfterCombat = Suite.AfterCombat, pending = Suite.pending, GUI = Suite.GUI, Theme = Suite.Theme, Journey = Suite.Journey }
     assert(loadfile("src/WoWForeverSuite/Leveling.lua"))("WoWForeverSuite", env)
     env.Leveling:InitializeCharacter(state); env.Leveling:Apply()
@@ -422,10 +427,10 @@ Suite.db.levelingBar = true; feature:Apply(); feature:SetMinimized(false)
 local settingsSession = feature.session
 Suite.GUI:Action("levelingLock")
 equal(feature.db.locked, true, "settings provide an independent way to lock or unlock")
-equal(Suite.GUI.rows[2].value.text, "Locked", "settings report the saved lock state")
+equal(Suite.GUI.rows[3].value.text, "Locked", "settings report the saved lock state")
 Suite.GUI:Action("levelingMinimize")
 equal(feature.db.minimized, true, "settings can minimize without reaching header controls")
-equal(Suite.GUI.rows[3].value.text, "Minimized", "settings report the saved minimized state")
+equal(Suite.GUI.rows[4].value.text, "Minimized", "settings report the saved minimized state")
 equal(feature.session, settingsSession, "settings presentation controls retain current session data")
 -- Journal lifecycle: a checkpoint is current until world entry decides
 -- reload versus login. Completed records never include offline deltas.
@@ -433,9 +438,18 @@ do
     local journal, env = Fresh(nil)
     journal:OnWorld(true, false)
     local startXP, startMoney = xp, money
-    Advance(90); xp, money = xp + 40, money - 250
+    Advance(88); xp, money = xp + 40, money - 250
     journal:OnEvent("PLAYER_XP_UPDATE", "player"); journal:OnEvent("PLAYER_MONEY")
+    local liveXP, liveLevel, liveMoney = xp, level, money
+    Advance(2)
+    xp, level, money = 0, 0, 0
     journal:SaveSession()
+    equal(journal.db.checkpoint.lastMoney, liveMoney, "teardown zeros cannot empty the checkpoint wallet")
+    equal(journal.db.levelProgress.lastMoney, liveMoney, "level progress retains the same wallet through logout")
+    equal(journal.db.levelProgress.elapsed, 90, "logout includes time since the last live event")
+    equal(journal.db.checkpoint.level, liveLevel, "logout retains the last live level")
+    equal(journal.db.checkpoint.lastXP, liveXP, "logout retains the last live XP")
+    xp, level, money = liveXP, liveLevel, liveMoney
     local checkpoint = Suite.Copy(journal.db)
     equal(#checkpoint.history, 0, "logout stores current without prematurely archiving a reload")
     journal:SaveSession()
@@ -512,6 +526,46 @@ LeaveCombat()
 equal(Suite.GUI.levelingLogPanel, nil, "leaving leveling cancels deferred journal construction")
 Suite.GUI.levelingLogPanel = existingLog
 Suite.db.levelingBar = false; feature:Apply()
+do
+    equal(Suite.db.levelingStopAt60, false, "cap override is opt-in")
+    level, xp, maximum = 59, 975, 1000
+    local tracker, env = Fresh(nil, true)
+    tracker:OnWorld(true, false)
+    equal(tracker.active, true, "lower level characters still track")
+    tracker:OnEvent("PLAYER_LEVEL_UP", 60)
+    Flush()
+    equal(tracker.active, true, "wait for the player XP boundary to settle")
+    SetCombat(true)
+    level, xp, maximum = 60, 0, 0
+    Advance(1)
+    equal(tracker.active, false, "cap stops tracking during combat")
+    equal(tracker.ticker, nil, "cap cancels the ticker")
+    equal(tracker.db.history[1].xp, 25, "final XP through level 60 is saved")
+    equal(tracker.db.history[1].level, 60, "saved session ends at 60")
+    equal(env.db.levelingBar, true, "master preference stays on")
+    LeaveCombat()
+    equal(tracker.frame:IsShown(), false, "cap hides the bar after combat")
+    tracker:Apply(); tracker:OnWorld(false, false)
+    equal(#tracker.db.history, 1, "repeat world entry never archives twice")
+    local capped, settings = Fresh(tracker.db, true)
+    capped:OnWorld(false, true)
+    equal(capped.frame, nil, "reload at 60 never creates the tracker")
+    equal(#capped.db.history, 1, "stored history survives reload at 60")
+    settings.db.levelingStopAt60 = false; capped:Apply()
+    equal(capped.active, true, "opting out resumes at 60")
+    settings.db.levelingStopAt60 = true; capped:Apply()
+    equal(capped.session, nil, "opting in stops an existing capped session")
+    level = Secret()
+    capped:Apply()
+    equal(capped.active, false, "a restricted reading does not undo a known cap")
+    level, xp, maximum = 24, 50, 1000
+    local alt = Fresh(nil, settings.db.levelingStopAt60)
+    alt:OnWorld(true, false)
+    equal(alt.frame:IsShown(), true, "same choice shows the bar on an alt")
+    level, xp, maximum = 60, 0, 0
+    alt:OnEvent("UNIT_LEVEL", "player")
+    equal(alt.active, false, "player level update alone can stop tracking")
+end
 Suite.GUI:Select(selected); Suite.GUI.frame:SetShown(shown)
 feature.db, feature.worldEntered = oldFeatureDB, oldWorld
 Suite.db, Suite.pending = oldDB, oldPending

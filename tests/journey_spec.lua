@@ -234,6 +234,16 @@ record.journey.loot[101] = { name = "Linen Cloth", count = 12, priced = 12, valu
 record.journey.reputation[72] = { name = "Stormwind", gained = 175, lost = 25 }
 record.journey.levels[1] = { from = 29, level = 30, elapsed = 2300, deaths = 0, gold = -12345, partial = false, zone = "Elwynn Forest", at = 2002300 }
 feature.db = { history = {}, checkpoint = record }; feature.session, feature.active = nil, false
+do
+    local oldSession = Suite.Copy(record)
+    oldSession.level, oldSession.xpPartial = 29, true
+    local summary = journal:Summary(oldSession, "Previous")
+    equal(summary.details[1][2], "Level 29 → 30", "a confirmed milestone supersedes a stale ending level")
+    equal(summary.cards[6][1], "Time to next level", "old XP target is not reused for the reached level")
+    local list = journal:Rows({ db = { history = { oldSession } } }, nil, "Previous", "History")
+    equal(list.rows[1].detail:find("Level 29 → 30", 1, true) ~= nil, true, "history agrees with the summary")
+    equal(oldSession.level, 29, "rendering preserves the saved sample")
+end
 for index = 1, 14 do feature.db.history[index] = Suite.Copy(record) end
 gui.levelingView, gui.levelingScope, gui.levelingRecord = "Summary", "Current", nil
 gui.frame:Show(); gui:Select("leveling")

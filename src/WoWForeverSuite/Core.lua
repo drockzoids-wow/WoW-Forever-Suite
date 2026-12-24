@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.41"
+Suite.version = "1.0.42"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -12,10 +12,10 @@ Suite.defaults = {
     squareMinimap = false, minimapStats = false,
     revealWorldMap = false, mapRevealOpacity = 0.6, mapExploreOutlines = false,
     minimapButton = true, minimapButtonAngle = 225,
-    minimapDrawer = false, minimapDrawerAngle = 225, minimapDrawerMoved = false,
+    minimapDrawer = false, drawerPins = {}, minimapDrawerAngle = 225, minimapDrawerMoved = false,
     showFPS = true, showLatency = true, showCoordinates = true, showClock = true,
     bankColumns = 8, combinedBagColumns = 10,
-    windowTools = false, guiPosition = {}, navigationPreview = false, bankDepositReagents = false,
+    windowTools = false, guiPosition = {}, newsSeenVersion = "", homeFavorites = {}, homeWidgets = {}, settingsScale = 100, settingsDensity = "standard", navigationPreview = false, bankDepositReagents = false,
     fullButtonRange = false, actionBarSkin = false, hideMacroNames = false, autoRankBuffs = false, classHealthBars = false, targetThreat = false,
     customNameplates = false, nameplateDebuffs = "all", nameplateCastHeight = 12,
     combatIndicator = false, combatIndicatorPersistent = false, combatIndicatorLocked = false, combatIndicatorPosition = {},
@@ -29,6 +29,7 @@ Suite.defaults = {
     autoQuestPickup = false, autoQuestTurnIn = false, autoGossip = false, questTrackerRemember = false,
     quickLoot = false, sortBagsOnOpen = false, reverseCombinedBags = false, reverseBagSlots = false, autoOpenContainers = false, questTrackerSkin = false, questItemButton = false, questItemPosition = {},
     modifierDisenchant = false, disenchantModifier = "alt", autoReplaceEnchant = false, professionLeveling = false, castbars = {}, zoneReputation = false,
+    targetCraftingCasts = false, focusCraftingCasts = false,
     professionLevelingHideDone = true, professionLevelingAutoSteps = true, professionLevelingViewVersion = 1,
     professionLevelingAutoRecipe = true, professionLevelingAutoRecipeVersion = 1,
     professionLevelingHideStocked = true,
@@ -41,12 +42,13 @@ Suite.defaults = {
     chatHistory = false, chatStyle = false, chatFontSize = 14, chatOpacity = 0.5, audioSync = false, chatShortcuts = false,
     itemLevels = true, itemTooltipLevels = true, characterItemLevel = true, equipmentSetToggle = false,
     characterDashboard = false, altProfessionCooldowns = false,
+    inventoryDetail = "full",
     inventory = { schema = 1, characters = {}, accountBanks = {} },
     inventoryBrowser = { schema = 1, favorites = {} },
     playerItemLevel = false, classNames = false, unitLevelColors = false,
     macroOwnership = {},
     campingBar = false, campingPose = "sit", campingPosition = {},
-    levelingBar = false, trainingPlanner = false, trainingAuto = true, trainingLevelUp = true, trainingSpellbook = true,
+    levelingBar = false, levelingStopAt60 = false, trainingPlanner = false, trainingAuto = true, trainingLevelUp = true, trainingSpellbook = true,
     talentPlanner = false, talentPlannerRules = false, talentPlannerFullBuild = false, talentBuilds = { schema = 1, classes = {} },
     missingBuffExpiry = false, missingBuffCombat = false, missingBuffWeapons = false, missingBuffWarning = 60, missingBuffCustom = {},
     missingBuffScale = 1, missingBuffIconSize = 34, missingBuffRested = true, missingBuffSmart = true,
@@ -198,9 +200,10 @@ events:SetScript("OnEvent", function(_, event, name, second)
         local itemReserves = Suite.ItemRules:InitializeCharacter(character.itemReserves)
         local chatHistory = Suite.ChatHistory:InitializeCharacter(character.chatHistory)
         local talentGuide = Suite.TalentPlanner:InitializeGuide(character.talentGuide)
-        local previousCharacter = WoWForeverSuiteCharDB
         WoWForeverSuiteCharDB = Suite.Macros:Initialize(character)
-        Suite.Mail:InitializeContactTip(previousCharacter, WoWForeverSuiteCharDB)
+        if Suite.IsReadable(character.contactsTipSeen) and type(character.contactsTipSeen) == "boolean" then
+            WoWForeverSuiteCharDB.contactsTipSeen = character.contactsTipSeen
+        end
         WoWForeverSuiteCharDB.leveling = leveling
         WoWForeverSuiteCharDB.training = training
         WoWForeverSuiteCharDB.supplies = supplies
@@ -228,7 +231,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
     elseif event == "PLAYER_ENTERING_WORLD" then
         Suite.Leveling:OnWorld(name, second)
         Suite.Setup:OnLogin()
-        Suite.Mail:ShowContactTip()
+        Suite.Mail:PromptContactRuleset()
     elseif event == "PLAYER_LOGOUT" then
         Suite.Profiles:SaveActive()
         Suite.Leveling:SaveSession()

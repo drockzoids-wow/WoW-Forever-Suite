@@ -1,5 +1,6 @@
 local _, Suite = ...
 local Planner = Suite.TalentPlanner
+Planner.matchIcon = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
 local function Table(v) return Suite.IsReadable(v) and type(v) == "table" end
 local function Int(v, low, high)
     return Suite.IsReadable(v) and type(v) == "number" and v == v and v >= low and v <= high and v % 1 == 0
@@ -162,7 +163,7 @@ function Planner:GuideComparison(reference)
         elseif desired then
             local remaining = desired.rank - (actual and actual.rank or 0)
             result[id] = { kind = remaining > 0 and "planned" or "complete",
-                text = remaining > 0 and "+" .. remaining or "OK", target = desired.rank, remaining = remaining }
+                text = remaining > 0 and "+" .. remaining or self.matchIcon, target = desired.rank, remaining = remaining }
         end
     end
     return result

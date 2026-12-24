@@ -11,7 +11,7 @@ Setup.pages = {
         { key = "autoRepair", label = "Repair at vendors", help = "Repair when repairs are offered.\nUses the funding choice below.", suggested = true },
         { key = "autoSellJunk", label = "Sell gray junk", help = "Sell gray items at vendors.\nUses the sale mode below.", suggested = false },
         { key = "repairSource", label = "Repair funding", help = "Personal spends your gold. Guild\nrequires full permitted funds.", choices = { "personal", "guild" }, labels = { personal = "Personal", guild = "Guild" }, suggested = "personal" },
-        { key = "junkMode", label = "Junk sale mode", help = "Slow: up to 12 Buyback stacks.\nInstant: permanent, no confirmation.", choices = { "slow", "instant" }, labels = { slow = "Slow", instant = "Instant" }, suggested = "slow" },
+        { key = "junkMode", label = "Junk sale mode", help = "Slow keeps up to 12 stacks in Buyback.\nInstant permanently sells grays.", choices = { "slow", "instant" }, labels = { slow = "Slow", instant = "Instant" }, suggested = "slow" },
         { key = "autoQuestPickup", label = "Accept quests", help = "Accept available quests. Ignored\nquests and PvP prompts stay manual.", suggested = true },
         { key = "autoQuestTurnIn", label = "Turn in quests", help = "Finish ready quests. Multiple\nrewards and gold costs stay manual.", suggested = true },
         { key = "autoGossip", label = "Advance gossip", help = "Advance a single dialogue option.\nChoices and prompts stay manual.", suggested = false },

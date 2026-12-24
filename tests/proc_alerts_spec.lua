@@ -284,6 +284,7 @@ local gui = Suite.GUI
 local oldPage, oldShown = gui.page, gui.frame:IsShown()
 gui.frame:Show(); gui:Select("actionbars", "feedback"); gui.rows[6].OnClick()
 equal(alerts.preview, true, "settings action opens the proc preview")
+equal(alerts.cells[1].name.text, "Ready", "preview uses a short caption above Camping")
 gui:Select("overview")
 equal(alerts.preview, nil, "navigation stops proc preview")
 gui:Select("actionbars", "feedback"); gui.rows[6].OnClick()

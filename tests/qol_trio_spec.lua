@@ -94,6 +94,50 @@ C_Reputation={GetFactionDataByID=function(id)return {name="Faction "..id,isHeade
     SetWatchedFactionByID=function(id)writes=writes+1;watched=id;if rep.events then rep.events.OnEvent(rep.events,"UPDATE_FACTION")end end}
 SetCombat(false); helper:Apply();bars:Apply();rep:Apply()
 equal(made,0,"three optional modules construct nothing by default")
+do
+    local target = TargetFrame.spellbar
+    target.showTradeSkills = false
+    equal(Suite.InitializeDB({}).targetCraftingCasts,false,"old profiles keep native crafting behavior")
+    equal(Suite.InitializeDB({targetCraftingCasts=true}).targetCraftingCasts,true,"crafting preference survives reload")
+    bars:Apply()
+    equal(target.showTradeSkills,false,"target crafting stays off by default")
+    Suite.db.targetCraftingCasts=true;bars:Apply()
+    equal(target.showTradeSkills,true,"native target checks can show an ongoing craft without custom sizing")
+    equal(FocusFrame.spellbar.showTradeSkills,nil,"focus filter is unchanged")
+    equal(PlayerCastingBarFrame.showTradeSkills,nil,"player filter is unchanged")
+    equal(made,0,"crafting needs no extra frame")
+    local focus = FocusFrame.spellbar
+    focus.showTradeSkills=false
+    equal(Suite.InitializeDB({targetCraftingCasts=true}).focusCraftingCasts,false,"target-only profiles keep focus off")
+    equal(Suite.InitializeDB({focusCraftingCasts=true}).focusCraftingCasts,true,"focus preference survives reload")
+    Suite.db.focusCraftingCasts=true;bars:Apply()
+    equal(focus.showTradeSkills,true,"focus supports crafting with native sizing")
+    equal(target.showTradeSkills,true,"both crafting bars can be active")
+    bars:Apply()
+    SetCombat(true);Suite.db.targetCraftingCasts=false;bars:Apply()
+    equal(target.showTradeSkills,true,"combat defers filter changes")
+    SetCombat(false);Suite.pending.targetCraftingCasts();Suite.pending.targetCraftingCasts=nil
+    equal(target.showTradeSkills,false,"disabling restores the native filter")
+    equal(focus.showTradeSkills,true,"target opt-out leaves focus active")
+    SetCombat(true);Suite.db.focusCraftingCasts=false;bars:Apply()
+    equal(focus.showTradeSkills,true,"focus changes wait for combat to end")
+    SetCombat(false);Suite.pending.focusCraftingCasts();Suite.pending.focusCraftingCasts=nil
+    equal(focus.showTradeSkills,false,"focus opt-out restores native filtering")
+    local savedTarget=TargetFrame
+    TargetFrame=nil;Suite.db.targetCraftingCasts=true;bars:Apply()
+    equal(focus.showTradeSkills,false,"missing target never redirects its setting to focus")
+    TargetFrame=savedTarget;Suite.db.targetCraftingCasts=false;bars:Apply()
+    focus.showTradeSkills=nil
+    target.showTradeSkills=true
+    Suite.db.targetCraftingCasts=true;bars:Apply()
+    Suite.db.targetCraftingCasts=false;bars:Apply()
+    equal(target.showTradeSkills,true,"preserve an already enabled filter")
+    target.showTradeSkills={secret=true}
+    Suite.db.targetCraftingCasts=true;bars:Apply()
+    equal(type(target.showTradeSkills),"table","restricted filter is left alone")
+    target.showTradeSkills=nil
+    Suite.db.targetCraftingCasts=false;bars:Apply()
+end
 equal(writes,0,"reputation stays unchanged by default")
 do
     local oldHook, oldShow, oldFind = hooksecurefunc, StaticPopup_Show, StaticPopup_FindVisible
@@ -461,6 +505,8 @@ equal(writes,previous,"stale standing callbacks cannot switch tracking after dis
 C_Reputation.GetFactionDataByID=factionGetter
 equal(Suite.SettingsCatalog:Search("disenchant")[1].page,"professions","profession tools are searchable")
 equal(Suite.SettingsCatalog:Search("castbar sizes")[1].page,"castbars","castbar controls are searchable")
+equal(Suite.SettingsCatalog:Search("crafting casts")[1].page,"castbars","target crafting is searchable")
+equal(Suite.SettingsCatalog:Search("crafting casts", true)[1].page,"castbars","preview search ranks controls above release notes")
 local gui=Suite.GUI
 gui:BuildCastbars()
 local oldKey,oldMessage=gui.castbarKey,gui.castbarMessage

@@ -122,8 +122,6 @@ function Catalog:Snapshot(saved, level, recorded)
 end
 function Catalog:Details(row)
     local lines, entry = {}, row.requirements
-    if row.baseCost then lines[#lines + 1] = string.format("Base cost: %dg %ds %dc", math.floor(row.baseCost / 10000), math.floor(row.baseCost / 100) % 100, row.baseCost % 100) end
-    if row.level then lines[#lines + 1] = "Required level: " .. row.level end
     local function Name(id)
         local name = Call(C_Spell and C_Spell.GetSpellName, id)
         for _, entries in pairs(Suite.TrainingCatalogData) do
@@ -138,7 +136,6 @@ function Catalog:Details(row)
         for _, id in ipairs(entry.requiredIds or {}) do lines[#lines + 1] = "Earlier skill: " .. Name(id) end
         for _, skill in ipairs(entry.skills or {}) do lines[#lines + 1] = (skill.skill == 40 and "Poisons" or "Skill " .. skill.skill) .. ": " .. skill.level end
     end
-    lines[#lines + 1] = "Catalog prices exclude discounts. Confirm current availability at the trainer."
     return lines
 end
 function Catalog:WeaponGroups(training, recorded)

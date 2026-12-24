@@ -114,7 +114,7 @@ training.page = 2; training:Refresh(); equal(training.frame.group.text, "Level 8
 equal(training.frame.rows[1].name.text, "Next skill", "future page contains its own offerings")
 local before = scans; money = 2000; Event("PLAYER_MONEY")
 equal(scans, before, "money updates reuse the saved offers instead of scanning")
-equal(training.frame.funds.text:find("Savings gap: 0g 0s 0c",1,true) ~= nil, true, "new funds update affordability")
+equal(training.frame.funds.text:find("Affordable at listed prices",1,true) ~= nil, true, "new funds update affordability")
 training.frame:Hide(); Event("TRAINER_UPDATE")
 equal(training.frame:IsShown(), false, "manual dismissal persists for the current visit")
 Event("TRAINER_CLOSED"); equal(training.live, nil, "closing trainer clears live state")
@@ -188,10 +188,11 @@ equal(firstRow.name.point[2] >= firstRow.icon:GetWidth(), true, "weapon label cl
 equal(firstRow.name.point[2] + firstRow.name:GetWidth() <= firstRow.cost.point[2], true, "weapon name stays clear of prices")
 do
     local previousTooltip = GameTooltip
-    local lines, owner, shown
+    local lines, colors, owner, shown
     GameTooltip = {
-        SetOwner = function(_, frame) owner, lines = frame, {} end,
-        AddLine = function(_, text) lines[#lines + 1] = text end,
+        SetOwner = function(_, frame) owner, lines, colors = frame, {}, {} end,
+        IsOwned = function(_, frame) return shown and owner == frame end,
+        AddLine = function(_, text, r, g, b) lines[#lines + 1] = text; colors[#lines] = { r, g, b } end,
         Show = function() shown = true end,
         Hide = function() shown = false end,
     }
@@ -207,10 +208,19 @@ do
     local swords = training.frame.rows[4]
     equal(swords.data.weaponID, 202, "Woo Ping offers Two-Handed Swords")
     Hover(swords)
-    equal(lines[3], "Shown cost: 0g 10s 0c · Base price", "weapon hover includes price after state")
-    equal(lines[5], "Required level: 1", "weapon hover includes requirements")
+    equal(lines[3], "Base price: 0g 10s 0c", "weapon hover labels price after state")
+    equal(lines[4], "Required level: 1", "weapon hover avoids duplicating the base price")
+    equal(colors[3][1] > colors[3][3], true, "price uses a warm highlight")
+    equal(colors[4][3] > colors[4][1], true, "required level uses a cool highlight")
     Hover(firstRow)
+    firstRow:OnEnter()
     training:SelectView("class")
+    equal(lines[1], firstRow.name:GetText(), "stationary hover follows a reused training row")
+    equal(lines[2], firstRow.state:GetText(), "reused tooltip shows the current training requirements")
+    swords:OnLeave()
+    equal(shown, true, "leaving a different row preserves the active tooltip")
+    firstRow:OnHide()
+    equal(shown, false, "hiding the hovered row clears its tooltip")
     Hover(firstRow)
     GameTooltip = previousTooltip
 end
@@ -345,6 +355,7 @@ offers = originalOffers; Event("TRAINER_UPDATE")
 equal(training.frame:IsShown(), true, "readable delayed offers complete auto-opening")
 offers[2].cost = secret; Event("TRAINER_UPDATE")
 equal(training.db.snapshot.partial, true, "restricted costs mark the snapshot partial")
+equal(training.frame.funds.text:find("Affordable", 1, true), nil, "unknown prices never promise affordability")
 equal(training.db.snapshot.rows[1].cost, nil, "secret costs are never saved")
 offers[2].cost = 400; offers[2].rank, offers[2].level = secret, secret; Event("TRAINER_UPDATE")
 equal(training.db.snapshot.rows[1].rank, nil, "optional restricted rank is omitted")

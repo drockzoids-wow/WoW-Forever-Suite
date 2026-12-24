@@ -7,7 +7,8 @@ local Catalog = { groups = {
     { key = "journey", label = "Quests & Leveling", description = "Quests, looting, the leveling tracker and camping.", pages = { { "quests", "Quests, Loot & Tracker" }, { "leveling", "Leveling Tracker" }, { "camping", "Camping" } } },
     { key = "everyday", label = "Vendors & Mail", description = "Repairs, junk selling, shops and mail recipients.", pages = { { "vendor", "Vendor" }, { "mail", "Mail" } } },
     { key = "tools", label = "Tools", description = "Characters and inventory, training costs, supplies, talent builds, macros and chat shortcuts.", pages = { { "characters", "Characters & Inventory" }, { "training", "Training Planner" }, { "supplies", "Supply Checklist" }, { "talents", "Talent Builds" }, { "macros", "Macro Builder" }, { "shortcuts", "Chat Shortcuts" } } },
-    { key = "suite", label = "Suite Settings", utility = true, description = "What's new, appearance, settings profiles, support and guided setup.", pages = { { "whatsnew", "What's New" }, { "appearance", "Appearance" }, { "profiles", "Profiles" }, { "support", "Support" }, { "setup", "Setup Guide" } } },
+    { key = "whatsnew", label = "What's New", direct = true, pages = { { "whatsnew", "What's New" } } },
+    { key = "suite", label = "Suite Settings", utility = true, description = "Appearance, settings profiles, support and guided setup.", pages = { { "appearance", "Appearance" }, { "profiles", "Profiles" }, { "support", "Support" }, { "setup", "Setup Guide" } } },
 } }
 Suite.SettingsCatalog = Catalog
 Catalog.previewGroups = {
@@ -34,8 +35,9 @@ Catalog.previewGroups = {
         { "minimap", "Minimap" }, { "worldmap", "World Map" }, { "windows", "Window Movement" },
         { "bars", "Progress Bars" }, { "chat", "Chat" }, { "audio", "Audio" }, { "shortcuts", "Shortcuts" },
     } },
+    { key = "whatsnew", label = "What's New", direct = true, pages = { { "whatsnew", "What's New" } } },
     { key = "suite", label = "Suite Settings", pages = {
-        { "profiles", "Profiles" }, { "appearance", "Appearance" }, { "whatsnew", "What's New" },
+        { "profiles", "Profiles" }, { "appearance", "Appearance" },
         { "support", "Support" }, { "setup", "Setup Guide" },
     } },
 }
@@ -53,7 +55,7 @@ Catalog.sections = {
     windows = { [1] = "Window Layout" },
     bags = { [1] = "Bag Tools", [3] = "Recorded Inventory", [4] = "Bank Snapshots", [7] = "Low Bag Space", [9] = "Container Opening", [10] = "Bag Order", [12] = "Bank Deposits" },
     items = { [1] = "Item Levels", [4] = "Equipment Manager" },
-    tooltips = { [1] = "Item Information", [3] = "Player Information", [5] = "Unit Information" },
+    tooltips = { [1] = "Equipment", [3] = "Names & levels", [5] = "Materials & inventory" },
     camping = { [1] = "Camping Bar", [3] = "Position & Reset" },
     buffs = { [1] = "Missing Buff Bar", [2] = "Reminder Filters", [6] = "Position & Choices" },
     vendor = { [1] = "Repairs", [3] = "Junk Selling", [6] = "Vendor Conversation", [7] = "Known Items", [8] = "Restocking" },
@@ -61,7 +63,7 @@ Catalog.sections = {
     actionbars = { [1] = "Appearance & Feedback", [4] = "Buff Casting", [5] = "Ability Proc Popups" }, bars = { [1] = "Bar Appearance" },
     unitframes = { [1] = "Health Bars", [2] = "Target Threat", [3] = "Nameplates" }, mail = { [1] = "Recipients", [4] = "Mail Deadlines" }, meters = { [1] = "Damage Meters" },
     audio = { [1] = "Output Device" },
-    leveling = { [1] = "Leveling Tracker", [2] = "Header Controls", [4] = "Session & Position" },
+    leveling = { [1] = "Leveling Tracker", [3] = "Header Controls", [5] = "Session & Position" },
     professions = { [1] = "Disenchant", [3] = "Enchanting", [4] = "Leveling Guides" },
     training = { [1] = "Training Planner", [3] = "Automatic Opening" },
     talents = { [1] = "Talent Build Planner" },
@@ -132,6 +134,7 @@ local synonyms = { characterDashboard = "recorded characters dashboard alts mone
     combatIndicatorPersistent = "combat banner indicator persistent stay visible entire fight",
     combatIndicatorLocked = "combat banner indicator lock unlock click through drag move",
     targetThreat = "target threat indicator aggro percent percentage rectangle translucent blizzard buffs top bottom",
+    levelingStopAt60 = "disable hide at max level cap 60 alts xp session tracker",
     levelingBar = "xp experience gold per hour net leveling session time next level eta estimate movable vertical tracker top left",
     levelingLock = "lock unlock click through hover tracker", levelingMinimize = "minimize collapse expand header tracker",
     questItemButton = "smart nearby quest objective special item use button keybind",
@@ -170,7 +173,7 @@ function Catalog:Configure(pages)
     }, note = "Log into alts and visit their banks to update records. Hover over player coins for recorded balances." }
     self.sections.bags = { [1] = "Bag tools", [2] = "Saved bank", [4] = "Bag space & organization", [9] = "Bank deposits", [10] = "Slots per row" }
     self.sections.items = { [1] = "Item levels", [4] = "Equipment sets" }
-    self.sections.actionbars = { [1] = "Action buttons", [4] = "Proc popups" }
+    self.sections.actionbars = { [1] = "Action buttons", [4] = "Buff casting", [5] = "Proc popups" }
     pages.buffs.rows[#pages.buffs.rows + 1] = { key = "missingBuffSmart", label = "Class-aware buff targets",
         help = "Match mana buffs to eligible classes, including Hunters and Druids in any form." }
     pages.buffs.rows[13].label, pages.buffs.rows[14].label = "Custom learned spells", "Buffs to track"
@@ -190,8 +193,8 @@ function Catalog:Configure(pages)
     self.sections.buffs = {}
     -- Familiar labels are easier to scan than a different slogan on every destination.
     for _, group in ipairs(self.groups) do
-        group.directory = group.key == "overview" and "overview" or "browse_" .. group.key
-        if group.key ~= "overview" then pages[group.directory] = { title = group.label, description = group.description, rows = {}, directory = true } end
+        group.directory = (group.direct or group.key == "overview") and group.key or "browse_" .. group.key
+        if not group.direct and group.key ~= "overview" then pages[group.directory] = { title = group.label, description = group.description, rows = {}, directory = true } end
         self.pageGroup[group.directory], self.labels[group.directory] = group, group.label
         for _, entry in ipairs(group.pages) do
             self.pageGroup[entry[1]], self.labels[entry[1]] = group, entry[2]
@@ -298,6 +301,8 @@ function Catalog:Search(query, preview)
         if matches then results[#results + 1] = entry end
     end
     table.sort(results, function(a, b)
+        -- A release note links to the feature. Prefer the actual control.
+        if (a.page == "whatsnew") ~= (b.page == "whatsnew") then return b.page == "whatsnew" end
         local exactA, exactB = a.label:lower() == query, b.label:lower() == query
         if exactA ~= exactB then return exactA end
         if a.label ~= b.label then return a.label < b.label end

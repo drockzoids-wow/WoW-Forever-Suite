@@ -1,5 +1,95 @@
 # WoW Forever addon development reference
 
+## Profession guide and shopping previews
+
+Shopping targets omit unresolved material IDs and return a separate missing flag. Check it before showing full coverage. Reused row buttons must forward the current item ID after filtering.
+
+Keep removal confirmation local to the open menu and check the selected plan by table identity. Saving replaces the table, so a stale callback cannot remove a newer plan for the same profession.
+
+An unlearned Tailoring recipe replaced the skill readout during automatic selection. Keep automatic failures out of the header and retain manual feedback and inline recipe sources. When the fixed trainer shortcut is present, defer the matching rank panel until requested. Check the panel is shown before accepting a waypoint click. Shopping previews merge other saved professions by item ID, so explain that scope before saving.
+
+## Target and focus crafting casts
+
+In the 70862 snapshot, Mainline/TargetFrame.lua calls SetUnit with showTradeSkills false. TargetFrame.xml creates the focus bar through the same method with PLAYER_FOCUS_CHANGED. TargetSpellBarMixin checks casts and channels when either unit changes. Shared/CastingBarFrame.lua filters trade skills at cast start. Each opt-in changes only a readable false showTradeSkills field on its accessible spellbar and restores it on opt-out. Each bar defers changes independently during combat. Native visibility rules and events still apply, so toggling mid-cast may require reselecting the unit. Verify native text, icon, permissions and taint in game.
+
+## December 22 — native tool interactions
+
+- December 23 Priest comparison. The previous passive LEVEL 60 outline competed with the next green rank. Move that level to the sidebar and retain the outline in explicit previews. The gap between icons accommodates an 18-unit badge. The outlined OK crossed the badge border. Use the native 14-unit ReadyCheck-Ready icon for exact matches and separate legend rows to keep the icon aligned.
+
+- December 23 mail review. The Priest's inbox showed 30 days while the Suite rounded the countdown up to 740 hours. Display whole days and hours or whole hours and minutes without rounding up. Keep the recorded fractional deadline and warning thresholds unchanged.
+
+- December 23 Contacts. Compare the visible row with the editor entry key because unsaved guild rows have no saved contact key. Keep the editor intact across filters and pages and label a hidden selection. No change to storage or recipient selection.
+
+- December 23 follow-up. The character dashboard skips the extra ruleset label when the realm already ends with that same ruleset. Tooltips and profession details share the display logic. Saved realm names and character keys are unchanged.
+
+- Hunter inventory follow-up. Clear filters erased the query even with no active filters. Limit it to filter state, page and feedback. Use the shared focus hint on the previously unlabeled optional category name field.
+
+- InventoryBrowser previously trimmed input on every keystroke and wrote it back after 120 ms. Validate live text without trimming and avoid redundant SetText calls. InventorySearch and saved views normalize separately.
+
+- Hunter session 13 exposed an older XP endpoint than its level milestone. Use the higher confirmed milestone for display only. Retry transient backward level samples. At PLAYER_LOGOUT persist the last live XP and wallet samples and advance elapsed time without resampling player state. A simulated zero wallet during teardown would otherwise count as spending. The origin of earlier losses is unconfirmed. Manual stops still sample live state.
+
+The Advanced learned-spell picker loses four 36-unit rows when narrowing five visible results to one. Both Buff Reminders fields now share focus hooks that release the minimum panel height on blur. Test at maximum scroll to expose clamping.
+
+Hunter checks exposed a delayed item edit notification after loading a keep rule. Preserve selection for matching programmatic text, invalidate it on manual edits and reset feedback on selection. The shared Theme search hint reads guarded field text independently of trimmed filters. Buff Reminders keeps the initial panel height as a minimum during search so a shorter list cannot clamp the scroll offset mid-entry.
+
+Training Planner reused a hovered row when scrolling from Renew to Holy Fire. WoW did not fire another OnEnter, so the tooltip retained Renew's rank and price. Refresh only the row that owns the tooltip when replacing its data. Hide its tooltip on leave, hide or a combat refresh. Keep the state text alongside the offering so a blank font string cannot break hover or search.
+
+Follow-up text audit covered the 20 Lua files referencing GetText. Training now builds each row's state and page suffix once and shares that string with its tooltip. Numeric fields in Keep Rules and the talent level preview validate a single local value before conversion, including when a widget returns no values. Search hints, contacts and profile copy inputs handle unavailable text before string operations.
+
+A level 34 Priest reported a TalentPlannerUI.lua line 440 error when assigning a point with the Discipline comparison active and no draft selected. A cleared FontString can return nil. Compose the status and pending-change warning in Lua before setting the label. Talent allocation and saved records are unchanged.
+
+Inventory restoration previously triggered a fresh search when SetText populated the field. Ignore programmatic text changes and restore the browser scroll offset after layout. Pass the material name and shopping window through the exact item lookup. Dismiss the old Wowhead dialog when switching items or restoring the original search. Hide the drawer launcher tooltip while its buttons are exposed.
+
+Live tracing showed the Training Planner receiving OnHide during spellbook opening and losing ownership before the native close callback arrived. Retain ownership through transient visibility changes. The existing native callbacks suffice. Regression coverage now simulates the intermediate hide and show.
+
+In Ironforge the auction title had a circular badge immediately left of Close. The old Shopping list launcher overlapped its edge. Leave 42 UI units at the right of TitleContainer or 66 on the outer frame. Keep the launcher on the raised title layer. At 2560 × 1440 the right edge accepted clicks after reload.
+
+On the Warrior the Contacts subtitle showed PvE while the disabled Preferences control said Automatic. Both now display the resolved type. Check the player server from UnitFullName and SelectedRealmName after the primary realm labels. Accept recognized labels only and guard restricted values. Keep the existing same-character and region fallback for blank labels. The login picker replaces the informational tip and the separate Preferences prompt. The old acknowledgment is preserved but no longer gates selection.
+
+Restock uses merchant readiness for both tabs and enables bulk selection for unselected offers with eligible positive quantities. Clear stale feedback on manual selection only. Automatic purchase recovery also calls Refresh("all") and needs to retain failure details. Vendor receipts explain missing journal coverage at the time of a request. Continue to show only confirmed amounts. A balance difference alone cannot identify the transaction.
+
+The level 33 Priest exposed two layout issues in Talent Builds. Keep the Notes footer outside the scroll frame and allow for the scrollbar inside InputScrollFrameTemplate when sizing the edit box. Test with enough steps to force scrolling and a note that wraps near the right edge. Installed Wow.exe reported 1.60.1.71619 during this pass.
+
+The Talent Builds sidebar uses the Suite theme and leaves Blizzard's talent input and comparison markers intact. The library and three-tree view take interaction cues from [Talent Loadout Manager](https://www.curseforge.com/wow/addons/talent-loadout-manager) and [Talented Classic](https://www.curseforge.com/wow/addons/talented-classic). A leveling preview uses the player's level while the remembered comparison retains the full path. Reused rows route wheel events to the visible navigation controls. Check the last partial page for stale icons and ranks when switching presets.
+
+On build 71542 the Shaman preset chooser could return to an empty library with built-in actions still selected. Both return paths now clear the transient preview while preserving the remembered comparison. The endgame list previously showed only the last six ranks and the final talent carried a clipped gold label. Page the list independently of the comparison and reserve level markers for leveling paths.
+
+On build 71542, item 4632 returned hasLoot=true and isLocked=false while its bag tooltip reported a lock. Auto-open previously attempted the item on reload and WoW displayed “Item is locked.” Check readable native lock labels before acting on either the loot flag or opening prompt. After reload, /wfs containerstatus 4632 reported that unlocking was required and no request was recorded. Retain the flag fallback when the tooltip API is absent.
+
+The level 6 character could not use the native talent UI. Check CanPlayerUseTalentUI when available. Keep Rules can receive an icon before its name, so refresh the matching visible label on ITEM_DATA_LOAD_RESULT without rebuilding the editor.
+
+## Sidebar and feature review
+
+On client 71542, native scroll ranges included decorative overhang even when the measured page fit. Allow fractional rounding when comparing the resolved viewport height. Keep actual overflow scrollable. Use Suite.ShowToolWindow for companion windows that need to rise above Settings. Set the report cursor to the start before selecting its text and restoring the top scroll position.
+
+The account stores `newsSeenVersion` separately from profiles. The unread badge compares it with `Suite.version` and uses a native alpha animation when available. Both layouts share the receipt. The feature review is a child of the Suite window, occupying the body area. The original body stays hidden with its state intact until Back or navigation. The same review handles enabled features, overlap checks and read-only setup previews.
+
+## Leveling cutoff
+
+Account setting `levelingStopAt60` defaults off. Each character evaluates its own readable player level on apply, world entry and level updates. The decision is transient. A delayed level update uses the existing XP retry and display ticker. Reaching 60 uses the normal shutdown path, including final sampling, archiving, event cleanup and combat-deferred hiding. The shared `levelingBar` value stays unchanged.
+
+## Interface and workflow pass — December 22, 2026
+
+The settings window limits the preferred account size to the available UIParent area. A height reduction of up to 88 UI units reduces the main and setup scroll viewports before further scaling. Screen changes defer during combat. Density, window size and minimap drawer pins are account preferences excluded from feature profiles. Drawer pins change order within the managed grid only. The HUD toolbar's center snap setting lasts until reload and is inactive outside the layout editor. The inventory tooltip mode belongs to the profile and defaults to full details.
+
+Home summaries are opt-in account preferences outside profiles. Home reads data on entry. The bars run oldest to newest among the last six finished sessions with known time and XP, no paused XP and at least 60 seconds elapsed. A one-pixel baseline distinguishes zero from missing data. Selecting a summary opens the corresponding character or leveling view.
+
+Section changes are limited to changed, visible boolean profile switches. The confirmation callback checks the current selection, switch set and combat state. Menu focus is separate from the saved radio choice. Enter acts only after explicit keyboard navigation.
+
+HUD layout uses the existing settings return path. A temporary toolbar coordinates module previews and does not enable live features. Snap is session-only, applies in UIParent units and preserves dock offsets. Native castbars stay in their individual preview flow. No new idle update loops were added.
+
+Shopping searches filter by exact ID before requesting metadata. The prior query, filters and page stay in memory until restored. Receipts are session-only and depend on an active Suite vendor visit. Journal confirmations supply sales and repair totals, and successful restock acknowledgments supply purchases. They cannot account for all merchant activity. No additional gold, sale, mail or talent operations were introduced.
+
+Offline validation with `node scripts/check-addon.cjs --workspace-preview` passed 101 Lua 5.1 syntax checks, 60,388 behavior checks, both TOCs, the development release guard and 1,319,890 material invariants across 2,718 skill states. No in-game results are available for this pass.
+
+Font checks used the bundled Lato faces at the requested sizes outside the client. Tab widths were adjusted after measuring the longest labels. The widest tab row uses 799 of 816 UI units. Native glyph metrics, protected interactions and combat transitions still need [in-game testing](post-maintenance-checklist.md).
+
+## Home shortcuts and tool feedback — December 22, 2026
+
+Home reads ordered page IDs from account-wide homeFavorites, excluded from profile snapshots. Favorites store no character or inventory data. Inventory and Characters have distinct IDs. Preview-only destinations stay saved while hidden in the original layout. Recent history is limited to three unique pages in memory. Home and category directories do not displace page history. Search uses FeatureReview value and dependency checks for On, Off and Saved On. These states describe preferences, not live capability.
+
+The shopping filter operates after existing stock aggregation and before pagination. Only a known zero purchase estimate is hidden. Counts refer to distinct listed materials across all pages. Closing the window clears the filter. Training uses complete price coverage and available gold for affordability. Vendor changes affect wording only. No new tracking, timers, native bag hooks or transaction behavior.
+
 ## Bank opening audit — December 20, 2026
 
 Reviewed [Forever 71542](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5/Interface/AddOns/Blizzard_UIPanels_Game), matching the installed executable. Local copy under .cache/bank-71542. The live build still needs confirmation.
@@ -38,7 +128,7 @@ Compared 48 Icy Veins calculator exports with their source revisions, the curren
 
 Store the item GUID, ID and quantity in the per-character vendorMarks table. GLOBAL_MOUSE_DOWN observes Shift + middle-click over a bag slot without changing native click scripts. Recheck identity, count, bag exclusions and keep rules before every individual sale. Slow prioritizes marked stacks inside its 12-stack limit. Instant keeps the native gray-only bulk operation and journal separate, then processes up to 12 marked stacks individually. A changed quantity pauses the mark. Consume marks at submission to prevent resale after immediate close and Buyback. A rejected sale needs a new mark. A missing GUID never authorizes a non-gray sale. The bag scanner draws an independent bags-junkcoin overlay for matching stacks even with item levels off. Leave the native JunkIcon and item shading untouched.
 
-## First login Contacts tip — December 13, 2026
+## First login Contacts tip — December 13, 2026 (superseded December 22)
 
 The player confirmed that selecting the server type restored their alts. Detect the first Suite login before rebuilding WoWForeverSuiteCharDB. Carry contactsTipSeen through character initialization, keeping it false until acknowledgment. Show the notice on world entry outside combat even when Mailbox Contacts is off. Existing character saves without that field retain the earlier unresolved login behavior. No account contact changes.
 

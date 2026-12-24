@@ -173,6 +173,12 @@ function Journey:Start(feature, restoring)
     self:Reputation(feature)
 end
 
+local function AdvanceProgress(p, now)
+    if Number(now, 0) and p.lastTime and now >= p.lastTime then p.elapsed = p.elapsed + now - p.lastTime
+    else p.partial = true end
+    p.lastTime = Number(now, 0) and now or nil
+end
+
 function Journey:Sync(feature, reached)
     local state, s = feature.journeyRuntime, feature.session
     if not state or not s then return end
@@ -184,9 +190,7 @@ function Journey:Sync(feature, reached)
             partial = true, lastTime = Number(now, 0) and now or nil, lastMoney = Integer(money, 0) and money or nil } end
         return
     end
-    if Number(now, 0) and p.lastTime and now >= p.lastTime then p.elapsed = p.elapsed + now - p.lastTime
-    else p.partial = true end
-    p.lastTime = Number(now, 0) and now or nil
+    AdvanceProgress(p, now)
     if Integer(money, 0) then
         if p.lastMoney then p.gold = p.gold + money - p.lastMoney else p.goldPartial = true end
         p.lastMoney = money
@@ -202,8 +206,10 @@ function Journey:Sync(feature, reached)
 end
 
 function Journey:SaveProgress(feature, stopping)
-    self:Sync(feature)
     local state = feature.journeyRuntime
+    -- RecordCurrent already sampled a manual stop. At logout only the clock
+    -- should advance, using the same last known balance as the session.
+    if state and state.progress then AdvanceProgress(state.progress, Read(GetTime)) end
     local progress = state and self:Progress(state.progress)
     if progress then progress.savedAt = Read(GetServerTime); feature.db.levelProgress = self:Progress(progress) end
     if stopping then
@@ -402,6 +408,7 @@ function Journey:BeginVendor(kind, items, cost, guild)
     if not journal then return end
     local operation = { session = feature.session, kind = kind, money = Read(GetMoney), cost = cost, guild = guild, items = items, count = 0 }
     operation.at = Read(GetTime)
+    operation.visit = Suite.Vendor.visit
     if not Integer(operation.money, 0) then journal.vendorPartial = true; return end
     if kind == "sale" then
         operation.cost = 0
@@ -450,7 +457,12 @@ function Journey:EndVendor(operation, final, feature)
             and money == operation.money - (operation.guild and 0 or operation.cost)
         if complete then Total(journal, operation.guild and "guildRepairCopper" or "repairCopper", operation.cost, "vendorPartial") end
     end
-    if complete then operation.done = true; return true end
+    if complete then
+        operation.done = true
+        Suite.Vendor:Confirmed(operation.kind == "sale" and "sales" or operation.guild and "guild" or "repairs",
+            operation.cost, operation.visit)
+        return true
+    end
     local now = Read(GetTime)
     if final or not Number(now, 0) or not Number(operation.at, 0) or now - operation.at > 3 then
         journal.vendorPartial, operation.done = true, true
@@ -505,15 +517,28 @@ function Journey:Stamp(at)
 end
 local function Partial(value, partial) return (partial and "~" or "") .. value end
 
+-- A saved XP sample can predate a confirmed milestone. Keep its XP
+-- denominator tied to its original level and leave the checkpoint intact.
+local function SessionLevels(record)
+    local first, last = record.startLevel, record.level
+    local levels = record.journey and record.journey.levels
+    local milestone = levels and levels[#levels]
+    local stale = milestone and (not last or milestone.level > last)
+    if stale then last = milestone.level end
+    if not first or not last then return nil, stale end
+    return "Level " .. first .. (first == last and "" or " → " .. last), stale
+end
+
 function Journey:Summary(record, scope)
     if not record then return { cards = {}, details = {}, title = scope == "Current" and "No active session" or "No previous session",
         subtitle = "Your saved sessions are available in History.", note = "Enable the Leveling tracker to record your journey." } end
     local j = record.journey
     local rateReady = record.elapsed >= 60
-    local remaining = record.maxXP and record.lastXP and record.maxXP > 0 and record.maxXP - record.lastXP or nil
+    local level, stale = SessionLevels(record)
+    local remaining = not stale and record.maxXP and record.lastXP and record.maxXP > 0 and record.maxXP - record.lastXP or nil
     local eta = "Not recorded"
     if record.xpPaused then eta = "XP gain paused"
-    elseif record.xpPartial or record.timePartial then eta = "Tracking incomplete"
+    elseif stale or record.xpPartial or record.timePartial then eta = "Tracking incomplete"
     elseif record.maxXP and record.lastXP and record.maxXP > 0 then
         if not rateReady then eta = "After 1 minute"
         elseif record.xp <= 0 then eta = "Earn XP first"
@@ -529,8 +554,7 @@ function Journey:Summary(record, scope)
         { scope == "Overall" and "Sessions recorded" or remaining and ("Next level · " .. self:Count(remaining) .. " XP left") or "Time to next level",
             scope == "Overall" and self:Count(record.sessions) or eta },
     }
-    local level = record.startLevel and record.level and (record.startLevel == record.level and "Level " .. record.level
-        or ("Level " .. record.startLevel .. " → " .. record.level)) or scope == "Overall" and j and #j.levels .. " recorded level-ups" or "Not recorded"
+    level = level or scope == "Overall" and j and (#j.levels == 1 and "1 recorded level-up" or #j.levels .. " recorded level-ups") or "Not recorded"
     local details = { { "Level progress", level }, { "Deaths", j and Partial(self:Count(j.deaths), j.deathsPartial) or "Not recorded" } }
     details[#details + 1] = { "Last recorded death", j and j.lastDeath and ((j.lastDeath.zone or "Unknown zone") .. " · " .. self:Stamp(j.lastDeath.at))
         or j and "None recorded" or "Not recorded" }
@@ -541,7 +565,8 @@ function Journey:Summary(record, scope)
         details[#details + 1] = { row[1], j and Partial(row[2] == "soldItems" and self:Count(j[row[2]]) or self:Money(j[row[2]]), j.vendorPartial) or "Not recorded" }
     end
     details[#details + 1] = { "Other net gold", j and Partial(self:Money(record.gold - j.soldCopper + j.repairCopper), record.goldPartial or j.vendorPartial) or "Not recorded" }
-    return { cards = cards, details = details, title = scope == "Overall" and "Your recorded journey"
+    return { cards = cards, details = details, progressXP = remaining and not record.xpPartial and record.lastXP or nil,
+        title = scope == "Overall" and "Your recorded journey"
         or (scope == "Current" or scope == "Previous") and scope .. " session" or scope,
         subtitle = scope == "Overall" and "Completed sessions plus the current session. Offline time is excluded."
             or (self:Stamp(record.startedAt) .. (record.savedAt and ("  →  " .. self:Stamp(record.savedAt))
@@ -560,11 +585,12 @@ function Journey:Rows(feature, record, scope, view, sort, descending)
         for index = #feature.db.history, 1, -1 do
             local entry = feature.db.history[index]
             local journey = entry.journey
+            local level = SessionLevels(entry)
             local reason = ({ login = "New login", restart = "New session", disabled = "Tracking stopped" })[entry.reason] or "Saved session"
             model.rows[#model.rows + 1] = { number = index, cells = { "#" .. index .. " · " .. self:Stamp(entry.startedAt), self:Duration(entry.elapsed),
                 Partial(self:Count(entry.xp), entry.xpPartial), Partial(self:Money(entry.gold), entry.goldPartial) },
-                detail = reason .. " · " .. (entry.startLevel and entry.level and ("Level " .. entry.startLevel .. " → " .. entry.level .. " · ") or "")
-                    .. (journey and (Partial(self:Count(journey.deaths), journey.deathsPartial) .. " deaths") or "Journey details not recorded") }
+                detail = reason .. " · " .. (level and (level .. " · ") or "")
+                    .. (journey and (Partial(self:Count(journey.deaths), journey.deathsPartial) .. (journey.deaths == 1 and " death" or " deaths")) or "Journey details not recorded") }
         end
         model.empty = "Your first completed session will appear here after a new login, New session or turning tracking off."
         model.note = "Select a session to read its summary and journey details."

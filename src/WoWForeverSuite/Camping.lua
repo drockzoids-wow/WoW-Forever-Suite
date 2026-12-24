@@ -96,8 +96,10 @@ function Camping:StopMoving(frame)
     if Number(x) and Number(y) and Number(scale) and Number(parentScale) and parentScale > 0
         and Number(width) and Number(height) and width > 0 and height > 0 then
         local ratio = scale / parentScale
-        Suite.db.campingPosition = { x = math.max(-0.5, math.min(0.5, (x * ratio - width / 2) / width)),
-            y = math.max(-0.5, math.min(0.5, (y * ratio - height / 2) / height)) }
+        local px, py = Suite.GUI:SnapHUD(x * ratio, y * ratio, width, height)
+        Suite.db.campingPosition = { x = math.max(-0.5, math.min(0.5, (px - width / 2) / width)),
+            y = math.max(-0.5, math.min(0.5, (py - height / 2) / height)) }
+        if frame == self.preview and not InCombatLockdown() and (px ~= x * ratio or py ~= y * ratio) then self:Place(frame) end
     end
 end
 

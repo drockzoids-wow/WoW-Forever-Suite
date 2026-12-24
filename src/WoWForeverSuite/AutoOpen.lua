@@ -69,22 +69,45 @@ function Open:Bags()
     if free >= 1 then return bags, free, "ready" end
     return nil, free, "no free regular bag slot"
 end
+local function LockLabel(text, label)
+    if not Suite.IsReadable(label) or type(label) ~= "string" or label == "" then return false end
+    return text == label or text:sub(1, #label) == label and text:sub(#label + 1):match("^%s*%(%d+%)$")
+end
 function Open:Openable(info, bag, slot, inspect)
     -- Some openable items expose their native opening prompt without hasLoot.
     -- Use that exact localized signal, never an item name or a generic use spell.
     if not Suite.IsReadable(info.hasLoot) or type(info.hasLoot) ~= "boolean" then return false, "loot flag unavailable or restricted" end
-    if info.hasLoot then return true, "loot flag" end
-    if not Suite.IsReadable(ITEM_OPENABLE) or type(ITEM_OPENABLE) ~= "string" or ITEM_OPENABLE == "" then return false, "localized opening prompt unavailable" end
+    -- The bag slot's busy flag is independent of a lock that needs picking.
+    if info.hasLoot and not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return true, "loot flag" end
+    local prompt = Suite.IsReadable(ITEM_OPENABLE) and type(ITEM_OPENABLE) == "string" and ITEM_OPENABLE ~= "" and ITEM_OPENABLE
+    if not info.hasLoot and not prompt then return false, "localized opening prompt unavailable" end
     local data, state = Probe(C_TooltipInfo and C_TooltipInfo.GetBagItem, bag, slot)
     if state ~= "readable" then return false, "bag tooltip " .. state end
     if type(data) ~= "table" then return false, "bag tooltip not ready" end
     if not Suite.IsReadable(data.id) or data.id ~= nil and data.id ~= info.itemID then return false, "tooltip item ID mismatched or restricted" end
     local lines = data.lines
+    local found, populated = false, false
     if Suite.IsReadable(lines) and type(lines) == "table" then
         for _, line in ipairs(lines) do
-            if Suite.IsReadable(line) and type(line) == "table" and Suite.IsReadable(line.leftText)
-                and type(line.leftText) == "string" and line.leftText == ITEM_OPENABLE then return true, "native opening prompt" end
+            if not Suite.IsReadable(line) or type(line) ~= "table" or not Suite.IsReadable(line.leftText) then
+                return false, "tooltip line unavailable or restricted"
+            end
+            if type(line.leftText) == "string" and line.leftText ~= "" then
+                populated = true
+                if line.leftText == prompt then found = true end
+            end
         end
+    end
+    if (info.hasLoot and populated) or found then
+        for _, line in ipairs(lines) do
+            if type(line.leftText) == "string" then
+                local text = line.leftText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                if LockLabel(text, LOCKED) or LockLabel(text, ITEM_LOCKED) or LockLabel(text, "Locked") then
+                    return false, "container requires unlocking"
+                end
+            end
+        end
+        return true, info.hasLoot and "loot flag" or "native opening prompt"
     end
     -- Sparse native tooltips can fill asynchronously. Only their own update
     -- wakes another scan; hovering unrelated UI must not cause repeated work.
@@ -237,8 +260,9 @@ function Open:Status(itemID)
                 if itemID or openable then
                     local item, why = self:Candidate(bag.id, slot, true)
                     Suite.Print("Item " .. info.itemID .. " @ " .. bag.id .. ":" .. slot .. ": count=" .. Summary(info.stackCount)
-                        .. ", loot=" .. Summary(info.hasLoot) .. ", locked=" .. Summary(info.isLocked)
-                        .. "; " .. signal .. "; " .. (item and (idle and "eligible" or "paused: " .. reason) or "stopped: " .. why))
+                        .. ", loot=" .. Summary(info.hasLoot) .. ", slot busy=" .. Summary(info.isLocked)
+                        .. (not item and signal == why and "" or "; " .. signal)
+                        .. "; " .. (item and (idle and "eligible" or "paused: " .. reason) or "stopped: " .. why))
                     shown = shown + 1
                     if shown == 5 then Suite.Print("Showing at most five item slots."); return end
                 end

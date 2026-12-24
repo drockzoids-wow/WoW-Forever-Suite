@@ -81,8 +81,8 @@ function View:Build()
     Label(panel,"New profile name",264,-191,326,11,colors.muted)
     self.copyName=NameField(panel,264,-209)
     self.copy=Button(panel,"Create copy",602,-209,178,function()
-        local name=self.copyName:GetText() or ""
-        if name:match("^%s*$") then
+        local name=self.copyName:GetText()
+        if not Suite.IsReadable(name) or type(name)~="string" or name:match("^%s*$") then
             self.copyMessage="Enter a name for the new profile."
             self:Refresh()
             return

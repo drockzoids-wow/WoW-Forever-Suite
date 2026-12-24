@@ -213,7 +213,27 @@ Minimap:SetSize(240, 240); Suite.db.squareMinimap = false; drawer:Apply(); Flush
 Suite.MinimapButton:Apply(); Flush()
 equal(settings.point[2], drawer.panel, "settings refresh cannot pull the collected button back to the map")
 equal(TimerCount(), 0, "Suite settings refresh settles without a worker loop")
+do
+    local original, pin = Suite.Menus
+    Suite.Menus = { CreateContextMenu = function(_, generate)
+        generate(nil, { CreateTitle = function() end, CreateCheckbox = function(_, label, _, callback)
+            if label == "MyAddonMinimapButton" then pin = callback end
+        end })
+    end }
+    drawer.button.OnClick(drawer.button, "RightButton")
+    equal(type(pin), "function", "grid right-click offers drawer pins")
+    pin()
+    equal(Suite.db.drawerPins.MyAddonMinimapButton, true, "selected pin is stored by stable button name")
+    equal(beta.point[4] * beta:GetScale() < alpha.point[4] * alpha:GetScale(), true, "pin sorts ahead of alphabetical buttons")
+    pin()
+    equal(Suite.db.drawerPins.MyAddonMinimapButton, nil, "unpin restores alphabetical layout")
+    Suite.Menus = original
+end
+drawer.button:OnEnter()
 drawer:Toggle()
+equal(GameTooltip:IsShown(), false, "opening the drawer uncovers its first row")
+drawer.button:OnEnter()
+equal(GameTooltip:IsShown(), false, "hovering the open launcher leaves addon buttons visible")
 equal(alpha:IsVisible(), true, "opening parent reveals original buttons")
 equal(settings:IsVisible(), true, "opening drawer reveals Suite settings")
 equal(hidden:IsVisible(), false, "owner-hidden button stays hidden")

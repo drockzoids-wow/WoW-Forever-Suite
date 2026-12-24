@@ -16,6 +16,7 @@ local function Call(fn, ...)
     return nil, false
 end
 local parents = {
+    levelingStopAt60 = "levelingBar",
     showFPS = "minimapStats", showLatency = "minimapStats", showCoordinates = "minimapStats", showClock = "minimapStats",
     keybindBold = "keybindFontStyle", progressBarValues = "statusBarSkin", progressBarCustomSize = "statusBarSkin", progressBarSegments = "statusBarSkin",
     combatIndicatorPersistent = "combatIndicator", combatIndicatorLocked = "combatIndicator",
@@ -330,7 +331,7 @@ function Review:Refresh()
         if row then button:SetText(row.label); button.detail:SetText(row.detail); button.help:SetText(row.help or row.context) end
     end
     frame.context:SetText(self.view == "overlaps" and "Possible overlap only. Other addons' matching options may be off.\nChoose who handles each action in its settings. Nothing here changes another addon."
-        or "Enabled switches and options, with their settings scope. On does not mean currently visible.\nSaved On options also includes choices waiting for their main feature.")
+        or "Enabled switches and options, with their settings scope. On does not mean currently visible.\nSaved On options include choices waiting for their main feature.")
     frame.status:SetText(self.preview and "Setup preview · no choices applied. Return to setup to adjust these options."
         or combat and "Viewing saved choices · open settings links after combat."
         or self.view == "overlaps" and (complete and "Known-addon matches only; unrecognized addons may overlap too." or "Some addon states are unavailable; review your other addons manually.")
@@ -353,58 +354,65 @@ function Review:Toggle(view, owner, draft)
 end
 function Review:Open(view, owner, draft)
     if InCombatLockdown() then Suite.Print("Open the feature review outside combat."); return end
+    local gui = Suite.GUI
+    if not gui.frame or not gui.frame:IsShown() then gui:OpenPage("overview") end
+    if not gui.frame or not gui.frame:IsShown() then return end
+    gui.frame:Raise()
+    gui:ClearSearch()
+    gui:ClearSettingHighlight()
+    Suite.pending.settingsReveal = nil
+    gui:StopScrollDrags()
     self.view, self.page = view == "overlaps" and "overlaps" or "enabled", 1
     self.launchView = self.view
     self.preview = Read(draft, "table") and draft or nil
     if not self.frame then
-        local frame = CreateFrame("Frame", "WoWForeverSuiteFeatureReview", UIParent, "BackdropTemplate"); self.frame = frame
-        frame:SetSize(760, 650); frame:SetClampedToScreen(true); frame:SetFrameStrata("DIALOG"); frame:EnableMouse(true)
-        frame:SetPoint("CENTER", UIParent, "CENTER")
-        Suite.Theme:Panel(frame)
-        if UISpecialFrames then table.insert(UISpecialFrames, "WoWForeverSuiteFeatureReview") end
-        local header = CreateFrame("Frame", nil, frame); frame.header = header
-        header:SetPoint("TOPLEFT"); header:SetSize(710, 34)
-        Label(header, "Enabled Features & Addon Overlap", 14, -14, 690, 17)
-        Suite.BindWindowDrag(frame, header)
-        local close = Suite.Theme:IconButton(frame, "Close feature review", function() frame:Hide() end)
-        close:SetSize(24, 24); close:SetPoint("TOPRIGHT", -8, -8)
+        -- Keep the original body intact, including scroll position and staged setup choices.
+        local frame = CreateFrame("Frame", nil, gui.frame); self.frame = frame
+        frame:SetPoint("TOPLEFT", gui.body, "TOPLEFT")
+        frame:SetSize(816, 540)
+        Label(frame, "Feature review", 0, -2, 580, 24)
         local function Button(text, x, y, width, callback)
             local button = Suite.Theme:ActionButton(frame, text, width, 26, function() if not InCombatLockdown() then callback() end end)
             button:SetPoint("TOPLEFT", x, y); return button
         end
-        frame.context = Label(frame, "", 14, -46, 730, 11); frame.context:SetHeight(38)
+        frame.back = Button("Back", 660, 0, 156, function() frame:Hide() end)
+        frame.context = Label(frame, "", 0, -115, 816, 12); frame.context:SetHeight(38)
         frame.tabs = {}
         for index, option in ipairs({ { "enabled", "Enabled features" }, { "saved", "Saved On options" }, { "overlaps", "Possible overlap" } }) do
             local viewKey = option[1]
-            frame.tabs[viewKey] = Button(option[2], 14 + (index - 1) * 180, -94, 170, function() self.view = viewKey; self.page = 1; self:Refresh() end)
+            frame.tabs[viewKey] = Button(option[2], (index - 1) * 274, -42, 268, function() self.view = viewKey; self.page = 1; self:Refresh() end)
         end
-        Label(frame, "Filter by feature, category or addon", 20, -126, 566, 10)
+        Label(frame, "Filter by feature, category or addon", 0, -85, 234, 12)
         frame.search = CreateFrame("EditBox", nil, frame, "BackdropTemplate")
         Suite.Theme:Field(frame.search); frame.search:SetTextInsets(8, 8, 0, 0)
-        frame.search:SetPoint("TOPLEFT", 20, -140); frame.search:SetSize(566, 25); frame.search:SetAutoFocus(false)
+        frame.search:SetPoint("TOPLEFT", 236, -78); frame.search:SetSize(440, 27); frame.search:SetAutoFocus(false)
         Suite.Theme:Font(frame.search, 12); frame.search:SetMaxLetters(100)
         frame.search:SetScript("OnTextChanged", function() self.page = 1; self:Queue() end)
-        frame.search:SetScript("OnEscapePressed", function() frame.search:ClearFocus(); frame:Hide() end)
-        Button("Refresh", 614, -140, 130, function() self:Refresh() end)
+        frame.search:SetScript("OnEscapePressed", function()
+            frame.search:ClearFocus()
+            local query = frame.search:GetText()
+            if Read(query, "string") and query ~= "" then frame.search:SetText("") else frame:Hide() end
+        end)
+        Button("Refresh", 686, -78, 130, function() self:Refresh() end)
         frame.rows = {}
         for index = 1, 6 do
-            local button = Button("", 14, -184 - (index - 1) * 60, 730, function()
+            local button = Button("", 0, -158 - (index - 1) * 55, 816, function()
                 local row = self.rows[index + (self.page - 1) * 6]; if row then self:Choose(row, frame.rows[index]) end
             end)
-            button:SetHeight(56); button.label:ClearAllPoints(); button.label:SetPoint("TOPLEFT", 7, -3); button.label:SetJustifyH("LEFT")
-            button.detail = Label(button, "", 7, -21, 714, 10); button.detail:SetHeight(15); button.detail:SetTextColor(unpack(Suite.Theme.heading))
-            button.help = Label(button, "", 7, -37, 714, 10); button.help:SetHeight(15)
+            button:SetHeight(52); button.label:ClearAllPoints(); button.label:SetPoint("TOPLEFT", 7, -3); button.label:SetJustifyH("LEFT")
+            button.detail = Label(button, "", 7, -19, 800, 12); button.detail:SetHeight(15); button.detail:SetTextColor(unpack(Suite.Theme.heading))
+            button.help = Label(button, "", 7, -35, 800, 11); button.help:SetHeight(15)
             button:SetScript("OnEnter", function() self:Tooltip(button) end)
             button:SetScript("OnLeave", function() if self.tooltipOwner == button then self:HideTooltip() end end)
             button:HookScript("OnHide", function() if self.tooltipOwner == button then self:HideTooltip() end end)
             frame.rows[index] = button
         end
-        frame.empty = Label(frame, "", 20, -190, 710)
-        frame.previous = Button("Previous", 14, -557, 90, function() self.page = self.page - 1; self:Refresh() end)
-        frame.next = Button("Next", 112, -557, 90, function() self.page = self.page + 1; self:Refresh() end)
+        frame.empty = Label(frame, "", 8, -174, 800, 13)
+        frame.previous = Button("Previous", 0, -501, 90, function() self.page = self.page - 1; self:Refresh() end)
+        frame.next = Button("Next", 98, -501, 90, function() self.page = self.page + 1; self:Refresh() end)
         frame.wheelArea = Suite.Theme:PageWheel(frame, frame.rows, frame.previous, frame.next, frame.next)
-        frame.page = Label(frame, "", 218, -563, 90)
-        frame.status = Label(frame, "", 14, -605, 730, 11); frame.status:SetHeight(30)
+        frame.page = Label(frame, "", 202, -507, 72)
+        frame.status = Label(frame, "", 278, -498, 538, 12); frame.status:SetHeight(34)
         frame:SetScript("OnShow", function()
             for _, event in ipairs({ "ADDON_LOADED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do frame:RegisterEvent(event) end
         end)
@@ -412,10 +420,13 @@ function Review:Open(view, owner, draft)
         frame:Hide()
         frame:SetScript("OnHide", function()
             self:Cancel(); self:HideTooltip(); frame:UnregisterAllEvents(); frame.search:ClearFocus(); self.preview = nil
+            gui.body:Show()
         end)
     end
     self.frame.search:SetText("")
-    Suite.PlaceWindow(self.frame, owner); self.frame:Show(); self:Refresh()
+    self.frame.back.label:SetText(self.preview and "Back to setup" or gui.page == "overview" and "Back to Home" or "Back to settings")
+    gui.body:Hide()
+    self.frame:Show(); self:Refresh()
 end
 function Review:Cancel() if self.timer then self.timer:Cancel(); self.timer = nil end end
 function Review:Queue()

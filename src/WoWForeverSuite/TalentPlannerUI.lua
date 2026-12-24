@@ -34,23 +34,9 @@ local function Input(parent, x, y, width, limit)
     return field
 end
 
-local function BuildCog(parent)
-    local button = CreateFrame("Button", nil, parent)
-    button:SetSize(24, 24); button:EnableMouse(true); button:RegisterForClicks("LeftButtonUp")
-    Suite.Theme:ButtonFeedback(button)
-    -- Small original cog outline; no font glyph or client-specific atlas dependency.
-    local function Ring(points, radius)
-        for index = 1, points do
-            local first, last = (index - 1) * 2 * math.pi / points, index * 2 * math.pi / points
-            local line = button:CreateLine(nil, "ARTWORK")
-            local r1, r2 = radius(index - 1), radius(index % points)
-            line:SetThickness(1.25); line:SetColorTexture(0.9, 0.78, 0.53, 1)
-            line:SetStartPoint("CENTER", button, math.cos(first) * r1, math.sin(first) * r1)
-            line:SetEndPoint("CENTER", button, math.cos(last) * r2, math.sin(last) * r2)
-        end
-    end
-    Ring(32, function(index) local phase = index % 4; return (phase == 1 or phase == 2) and 8 or 6 end)
-    Ring(12, function() return 2.8 end)
+local function BuildLauncher(parent)
+    local button = Suite.Theme:ActionButton(parent, "Talent Builds", 110, 20)
+    button:RegisterForClicks("LeftButtonUp")
     button:SetScript("OnClick", function()
         if InCombatLockdown() or not Planner:Enabled() then return end
         Planner.expanded = not Planner.expanded
@@ -91,18 +77,20 @@ function Planner:Attach()
         if self.starterSource then self.starterSource:ClearFocus() end
     end)
     local panel = CreateFrame("Frame", nil, root, "BackdropTemplate")
-    self.panel = panel; panel:SetSize(276, 662)
+    self.panel = panel; panel:SetSize(332, 662)
     panel:SetPoint("TOPLEFT", host, "TOPRIGHT", 6, 0); panel:SetClampedToScreen(true)
     panel:EnableMouse(true); Suite.Theme:Panel(panel); panel:Hide()
-    Label(panel, 17, 14, -16, "Talent Builds")
-    Label(panel, 11, 14, -42, "Plan freely. Drafts save automatically.")
+    self.modeTitle = Label(panel, 18, 16, -15, "Talent Builds", 264)
+    self.intro = Label(panel, 12, 16, -43, "", 300)
+    self.intro:SetHeight(34); self.intro:SetJustifyV("TOP")
     local close = Suite.Theme:IconButton(panel, "close", function()
         if InCombatLockdown() then return end
         self:Collapse()
     end)
     close:SetPoint("TOPRIGHT", -6, -6)
-    self.groupText = Label(panel, 11, 14, -64, "", 248); self.groupText:SetHeight(30); self.groupText:SetJustifyV("TOP")
-    self.launcher = BuildCog(root)
+    self.groupText = Label(panel, 12, 16, -43, "", 300)
+    self.groupText:SetHeight(34); self.groupText:SetJustifyV("TOP")
+    self.launcher = BuildLauncher(root)
     local nativeClose = PlayerSpellsFrame.CloseButton
     if Accessible(nativeClose) then
         self.launcher:SetPoint("RIGHT", nativeClose, "LEFT", -18, 0)
@@ -115,58 +103,80 @@ function Planner:Attach()
         self.launcher:SetFrameLevel(5512)
     end
     self.launcher:Hide()
-    self.live = Button(panel, 14, -100, 88, "Edit draft", function()
+    self.presetButton = Button(panel, 16, -82, 145, "Leveling Builds", function() self:OpenPresetPicker("Leveling") end)
+    self.endgameButton = Button(panel, 171, -82, 145, "Endgame Builds", function() self:OpenPresetPicker("Endgame") end)
+    self.presetButton:SetHeight(34); self.endgameButton:SetHeight(34)
+    Label(panel, 15, 16, -139, "My builds", 108)
+    Button(panel, 128, -135, 78, "New", function() self:New() end)
+    Button(panel, 214, -135, 102, "Copy live", function() if self:Ready() then self:New("Native copy", self.model.native) end end)
+    self.rows, self.page = {}, 1
+    self.emptyLibrary = Label(panel, 14, 16, -186, "No saved builds yet", 300)
+    self.emptyHelp = Label(panel, 12, 16, -216, "Choose New to plan from scratch or Copy live to start with your current talents. Drafts save automatically.", 300)
+    self.emptyHelp:SetHeight(66); self.emptyHelp:SetJustifyV("TOP")
+    for index = 1, 5 do
+        local row = Button(panel, 16, -174 - (index - 1) * 31, 300, "", function()
+            local selected = self.visibleBuilds and self.visibleBuilds[(self.page - 1) * 5 + index]
+            if selected and not (self.preview and not self.starter and self.selected == selected) then self:Select(selected) end
+        end)
+        row.caption:SetJustifyH("LEFT")
+        self.rows[index] = row
+    end
+    self.previous = Button(panel, 16, -330, 52, "<", function() self.page = math.max(1, self.page - 1); self:Render() end)
+    self.pageText = Label(panel, 12, 68, -334, "", 196); self.pageText:SetJustifyH("CENTER")
+    self.next = Button(panel, 264, -330, 52, ">", function() self.page = self.page + 1; self:Render() end)
+    self.wheelArea = Suite.Theme:PageWheel(panel, self.rows, self.previous, self.next, self.next)
+    self.comparisonBox = CreateFrame("Frame", nil, panel)
+    self.comparisonBox:SetSize(300, 122)
+    self.comparisonTitle = Label(self.comparisonBox, 15, 0, 0, "Current comparison", 300)
+    self.resume = Button(self.comparisonBox, 0, -28, 300, "", function()
+        local comparison = self:FullBuild()
+        if comparison and comparison.starter then self:ChoosePreset(comparison.data.id) end
+    end)
+    self.resume:SetHeight(36)
+    self.legend = Label(self.comparisonBox, 12, 0, -73, "|cff66e68c+N|r  Next talent     |cffff4d40+N|r  Other ranks missing", 300)
+    self.legendMatches = Label(self.comparisonBox, 12, 0, 0, self.matchIcon .. "   Matches          |cffff4d40X|r  Different talent or rank", 300)
+    self.legendMatches:ClearAllPoints()
+    self.legendMatches:SetPoint("TOPLEFT", self.legend, "TOPLEFT", 0, -19)
+    self.live = Button(panel, 16, -362, 124, "Edit draft", function()
         if self.starter then self:OpenStarterPanel()
         elseif self:Current() then self:Select(self.selected) end
     end)
-    self.guideButton = Button(panel, 110, -100, 152, "Learn this build", function()
+    self.guideButton = Button(panel, 148, -362, 168, "Learn this build", function()
         if self.guiding then self:StopGuide(); self:Render() else self:StartGuide() end
     end)
-    Button(panel, 14, -134, 76, "New", function() self:New() end)
-    Button(panel, 98, -134, 76, "Copy live", function() if self:Ready() then self:New("Native copy", self.model.native) end end)
-    self.orderButton = Button(panel, 182, -134, 80, "Order", function() self:OpenOrder() end)
-    self.presetButton = Button(panel, 14, -168, 120, "Leveling Builds", function() self:OpenPresetPicker("Leveling") end)
-    self.endgameButton = Button(panel, 142, -168, 120, "Endgame Builds", function() self:OpenPresetPicker("Endgame") end)
-    self.rows, self.page = {}, 1
-    for index = 1, 5 do
-        local row = Button(panel, 14, -208 - (index - 1) * 29, 248, "", function()
-            local selected = self.visibleBuilds and self.visibleBuilds[(self.page - 1) * 5 + index]
-            if selected then self:Select(selected) end
-        end)
-        self.rows[index] = row
-    end
-    self.previous = Button(panel, 14, -357, 56, "<", function() self.page = math.max(1, self.page - 1); self:Render() end)
-    self.pageText = Label(panel, 11, 82, -365, "", 98); self.pageText:SetJustifyH("CENTER")
-    self.next = Button(panel, 206, -357, 56, ">", function() self.page = self.page + 1; self:Render() end)
-    self.wheelArea = Suite.Theme:PageWheel(panel, self.rows, self.previous, self.next, self.next)
-    self.name = Input(panel, 14, -394, 160, 48)
-    self.favorite = Button(panel, 182, -394, 80, "Favorite", function() self:ToggleFavorite() end)
+    self.name = Input(panel, 16, -395, 208, 48)
+    self.favorite = Button(panel, 232, -395, 84, "Favorite", function() self:ToggleFavorite() end)
     self.name:SetScript("OnEnterPressed", function(box)
         if not InCombatLockdown() then self:Rename(box:GetText()); box:ClearFocus() end
     end)
     self.name:SetScript("OnEditFocusLost", function(box)
         if not InCombatLockdown() and self:Current() then self:Rename(box:GetText()) end
     end)
-    self.duplicate = Button(panel, 14, -428, 76, "Copy", function()
+    self.duplicate = Button(panel, 16, -428, 78, "Copy", function()
         if self.starter then self:CustomizeStarter(); return end
         local b = self:Current(); if b then self:New(b.name:sub(1, 41) .. " (copy)", b.ranks, b.notes, b.sequence) end
     end)
-    self.notesButton = Button(panel, 98, -428, 76, "Notes", function() self:OpenNotes() end)
-    self.delete = Button(panel, 182, -428, 80, "Delete", function() self:Delete() end)
+    self.notesButton = Button(panel, 102, -428, 64, "Notes", function() self:OpenNotes() end)
+    self.orderButton = Button(panel, 174, -428, 64, "Order", function() self:OpenOrder() end)
+    self.delete = Button(panel, 246, -428, 70, "Delete", function() self:Delete() end)
     Suite.Theme:StyleAction(self.guideButton, "primary")
     Suite.Theme:StyleAction(self.delete, "danger")
-    self.undoButton = Button(panel, 14, -462, 120, "Undo", function() self:History(false) end)
-    self.redoButton = Button(panel, 142, -462, 120, "Redo", function() self:History(true) end)
-    self.code = Input(panel, 14, -506, 248, self.shareLimit)
-    Label(panel, 10, 14, -492, "Plan code · includes point order and notes")
-    self.import = Button(panel, 14, -540, 120, "Review import", function() self:OpenImport(); self.code:ClearFocus() end)
-    self.export = Button(panel, 142, -540, 120, "Export", function()
+    self.undoButton = Button(panel, 16, -461, 145, "Undo", function() self:History(false) end)
+    self.redoButton = Button(panel, 171, -461, 145, "Redo", function() self:History(true) end)
+    self.draftControls = {self.name, self.favorite, self.notesButton, self.orderButton, self.delete, self.undoButton, self.redoButton}
+    self.code = Input(panel, 16, -515, 300, self.shareLimit)
+    Label(panel, 12, 16, -493, "Plan code  ·  Includes order and notes", 300)
+    self.import = Button(panel, 16, -548, 145, "Review import", function() self:OpenImport(); self.code:ClearFocus() end)
+    self.export = Button(panel, 171, -548, 145, "Export", function()
         local code = self:Export()
-        if code then self.code:SetText(code); self.code:SetFocus(); self.code:HighlightText() end
+        if code then
+            self.code:SetText(code); self.code:SetFocus()
+            self.code:SetCursorPosition(0); self.code:HighlightText()
+        end
     end)
-    self.status = Label(panel, 11, 14, -580, "", 248)
-    self.status:SetHeight(42)
-    self.ruleHint = Label(panel, 10, 14, -627, "", 248); self.ruleHint:SetHeight(32); self.ruleHint:SetJustifyV("TOP")
+    self.status = Label(panel, 12, 16, -579, "", 300)
+    self.status:SetHeight(44)
+    self.ruleHint = Label(panel, 11, 16, -625, "", 300); self.ruleHint:SetHeight(34); self.ruleHint:SetJustifyV("TOP")
     local overlay = CreateFrame("Frame", nil, root)
     self.overlay = overlay; overlay:SetAllPoints(host.ClassBackground)
     overlay:EnableMouse(true); overlay:EnableMouseWheel(true)
@@ -257,10 +267,28 @@ function Planner:BaselineLevelText(points)
         .. (points == 1 and " planned point." or " planned points.")
 end
 
+local function TreeTotals(model, build)
+    local totals = {}
+    for _, group in ipairs(model.groupInfo) do
+        local total = 0
+        for id, rank in pairs(build.ranks) do
+            for _, member in ipairs(model.rules[id].groups) do
+                if member == group.id then total = total + rank.rank; break end
+            end
+        end
+        totals[#totals + 1] = group.name .. ": " .. total
+    end
+    return table.concat(totals, " / ")
+end
+
 function Planner:Render()
     if InCombatLockdown() or not self.root then return end
     local build = self.model and self:Current()
     local active = self.expanded == true and self.preview == true and not self.starter and build ~= nil and self:Ready()
+    local learning = self.guiding and not self.preview
+    self.modeTitle:SetText(learning and "Learning · Real points" or active and "Planning · Draft"
+        or build and "Comparing talents" or "Talent Builds")
+    self.modeTitle:SetTextColor(unpack(learning and { 1, 0.79, 0.36 } or active and Suite.Theme.accent or Suite.Theme.heading))
     self.overlay:SetShown(active); self.footer:SetShown(active)
     self.resetButton:SetShown(active)
     self.resetButton:SetEnabled(active and next(build.ranks) ~= nil)
@@ -292,18 +320,12 @@ function Planner:Render()
     self.ruleHint:SetText(self:RulesEnabled() and "Use your current level and earned points.\nTree tiers and prerequisites always apply."
         or "Plan beyond your current level and points.\nTree tiers and prerequisites still apply.")
     self.analysis = build and self:Analyze(build.ranks, not self.starter and self:RulesEnabled()) or nil
-    local totals = {}
-    for _, group in ipairs(self.model.groupInfo) do
-        local total = 0
-        if build then for id, rank in pairs(build.ranks) do
-            for _, member in ipairs(self.model.rules[id].groups) do if member == group.id then total = total + rank.rank; break end end
-        end end
-        totals[#totals + 1] = group.name .. ": " .. total
-    end
-    self.groupText:SetText(active and #totals > 0 and table.concat(totals, " / ") or table.concat(self.model.groups, " / "))
+    self.groupText:SetText(active and build and #self.model.groupInfo > 0 and TreeTotals(self.model, build) or table.concat(self.model.groups, " / "))
     local builds = self:Library()
     self.visibleBuilds = self:BuildOrder()
     local pages = math.max(1, math.ceil(#builds / 5))
+    self.emptyLibrary:SetShown(#builds == 0); self.emptyHelp:SetShown(#builds == 0)
+    self.previous:SetShown(pages > 1); self.next:SetShown(pages > 1); self.pageText:SetShown(pages > 1)
     self.page = math.min(self.page or 1, pages)
     self.pageText:SetText(self.page .. " / " .. pages)
     self.previous:SetEnabled(self.page > 1); self.next:SetEnabled(self.page < pages)
@@ -312,10 +334,19 @@ function Planner:Render()
         local b = index and builds[index]; row:SetShown(b ~= nil)
         if b then
             local compatible = b.tree == self.model.tree and b.hash == self.model.hash
-            row.caption:SetText((not self.starter and index == self.selected and "> " or "") .. (b.favorite and "[Fav] " or "") .. b.name .. (compatible and "" or " (outdated)"))
+            Suite.Theme:StyleAction(row, "normal", not self.starter and index == self.selected)
+            local number = 1
+            for earlier = 1, index - 1 do
+                if builds[earlier].name == b.name then number = number + 1 end
+            end
+            local suffix = number > 1 and (" (" .. number .. ")") or ""
+            row.caption:SetText((b.favorite and "[Fav] " or "") .. b.name .. suffix .. (compatible and "" or " (outdated)"))
         end
     end
-    self.name:SetText(build and build.name or "")
+    if not (self.name.HasFocus and self.name:HasFocus() and self.nameOwner == build) then
+        self.name:SetText(build and build.name or "")
+        self.nameOwner = build
+    end
     self.name:SetEnabled(build ~= nil); self.duplicate:SetEnabled(build ~= nil); self.delete:SetEnabled(build ~= nil)
     self.favorite:SetEnabled(build ~= nil); self.favorite.caption:SetText(build and build.favorite and "Unstar" or "Star")
     self.notesButton:SetEnabled(build ~= nil)
@@ -349,6 +380,24 @@ function Planner:Render()
         end
     end
     local comparisonBuild = self:RenderFullBuild(active)
+    local status = ""
+    local resume = not build and comparisonBuild and comparisonBuild.starter == true
+    self.intro:SetShown(not build)
+    self.intro:SetText("Choose a build to compare with your talents. Previewing spends no points.")
+    self.groupText:SetShown(build ~= nil)
+    self.comparisonBox:SetShown(not build and (resume == true or #builds == 0))
+    self.comparisonBox:ClearAllPoints()
+    self.comparisonBox:SetPoint("TOPLEFT", 16, #builds == 0 and -286 or -360)
+    local title = resume and "Current comparison" or "Reading the talent tree"
+    if resume and comparisonBuild.data.kind == "Leveling" then title = "Current comparison • Level 60" end
+    self.comparisonTitle:SetText(title)
+    self.resume:SetShown(resume == true)
+    self.legend:ClearAllPoints()
+    self.legend:SetPoint("TOPLEFT", 0, resume and -73 or -30)
+    if resume then self.resume.caption:SetText(comparisonBuild.name) end
+    self.live:SetShown(build ~= nil and not active); self.guideButton:SetShown(build ~= nil)
+    self.duplicate:SetShown(build ~= nil); self.export:SetShown(build ~= nil)
+    for _, control in ipairs(self.draftControls) do control:SetShown(build ~= nil and not self.starter) end
     if active then
         self:RenderConnections(build)
         self.buildLevelText:SetText(self:BaselineLevelText(points))
@@ -366,18 +415,23 @@ function Planner:Render()
         end
         local comparison = added .. (added == 1 and " rank added" or " ranks added") .. " · "
             .. removed .. (removed == 1 and " rank removed" or " ranks removed")
-        self.status:SetText(points .. " points planned · Saved\n" .. comparison)
-        if self.starter then self.status:SetText(build.name .. "\nEdit copy creates an editable draft.") end
+        status = points .. " points planned · Saved\n" .. comparison
+        if self.starter then status = build.name .. "\nEdit copy creates an editable draft." end
         if self.analysis.unplaced > 0 then
-            self.status:SetText(self.analysis.unplaced .. " ranks need review • see tooltip\n" .. comparison)
+            status = self.analysis.unplaced .. " ranks need review • see tooltip\n" .. comparison
         end
-    elseif build then self.status:SetText("Selected: " .. build.name .. "\nClick Learn this build to spend real points.")
+    elseif build then status = "Selected: " .. build.name .. "\nClick Learn this build to spend real points."
     elseif self.model.dualSpec then
         local group = self.model.specGroup
-        if comparisonBuild then self.status:SetText((group == 1 and "Primary" or "Secondary") .. " · " .. comparisonBuild.name)
-        elseif group then self.status:SetText("No comparison for " .. (group == 1 and "Primary" or "Secondary") .. ".\nChoose a build to compare.")
-        else self.status:SetText("Talent spec unavailable.\nChoose a build to preview it.") end
-    else self.status:SetText("Choose a saved build above.\nThen click Learn this build.") end
+        if comparisonBuild then status = (group == 1 and "Primary" or "Secondary") .. " · " .. comparisonBuild.name
+        elseif group then status = "No comparison for " .. (group == 1 and "Primary" or "Secondary") .. ".\nChoose a build to compare."
+        else status = "Talent spec unavailable.\nChoose a build to preview it." end
+    elseif resume then status = ""
+    elseif comparisonBuild then status = "Comparing with " .. comparisonBuild.name
+    elseif #builds == 0 then status = "Paste a plan code above to review it\nbefore saving a copy."
+    else status = "Choose a saved build above.\nThen click Learn this build." end
+    if resume then self.ruleHint:SetText("")
+    elseif comparisonBuild and not build then self.ruleHint:SetText("+N: ranks to add • " .. self.matchIcon .. " Matches • X: differs") end
     if build and not self.guiding then
         self.ruleHint:SetText(self.starter and "Preview compares the built-in plan.\nEdit copy creates your own editable draft."
             or "Edit draft changes your saved plan.\nLearn this build guides real talent selection.")
@@ -386,13 +440,16 @@ function Planner:Render()
     self.banner:SetText(self.starter and "BUILT-IN PREVIEW • Preview to compare • Edit copy to edit • Learn this build to follow"
         or "DRAFT • Left-click adds • Right-click removes • Shift-click changes choice")
     self.rulesButton:SetShown(not self.starter)
-    if self.notice then self.status:SetText(self.notice) end
-    if self.model.staged then self.status:SetText(self.status:GetText() .. "\nNative tree has uncommitted changes.") end
+    status = self.notice or status
+    if self.model.staged then
+        status = (status ~= "" and status .. "\n" or "") .. "Native tree has uncommitted changes."
+    end
+    self.status:SetText(status)
     if self.guiding and not self.preview then
         local step, message = self:GuideStep()
         self:RenderGuideMarks(nil, step)
         self.status:SetText(message or "Choose a saved build to follow.")
-        self.ruleHint:SetText("+N: ranks to add • OK: matches • X: differs\nGold outline: next point. Use native Apply.")
+        self.ruleHint:SetText("+N: ranks to add • " .. self.matchIcon .. " Matches • X: differs\nGold outline: next point. Use native Apply.")
         self:ShowGuideInstruction(step, message)
         if step then self:HighlightGuide(step) end
     end
@@ -419,18 +476,25 @@ function Planner:RenderPresetPicker()
     local list = self:PresetChoices()
     local leveling = self.presetKind ~= "Endgame"
     self.presetTitle:SetText(leveling and "Leveling Builds" or "Endgame Builds")
-    self.presetDetails:SetText((leveling and "Level-by-level paths from 10 to 60.\nBonus points may change your timing."
-        or "Full level-60 allocations.\nPvE: dungeon and raid builds.\nWorld: open-world / PvP builds.")
-        .. "\n\nReference: Icy Veins • Forever.\nSource links are shown in each preview.")
+    Suite.Theme:StyleAction(self.levelTab, "filter", leveling)
+    Suite.Theme:StyleAction(self.endTab, "filter", not leveling)
+    self.presetDetails:SetText(leveling and "Start at your level or explore the full path to 60. Bonus points can change when you reach each talent."
+        or "PvE builds cover raids and dungeons. World builds focus on open-world play and PvP. Each preview compares all 51 points.")
+    local comparison = self:FullBuild()
+    local selectedID = comparison and comparison.starter and comparison.data.id or self.presetID
     local pages = math.max(1, math.ceil(#list / 8))
     self.presetPage = math.max(1, math.min(self.presetPage or 1, pages))
     for i, row in ipairs(self.presetRows) do
         local data = list[(self.presetPage - 1) * 8 + i]
         row.presetID = data and data.id
         row:SetShown(data ~= nil)
-        if data then row.caption:SetText(data.name) end
+        if data then
+            row.caption:SetText(data.name)
+            Suite.Theme:StyleAction(row, "normal", data.id == selectedID)
+        end
     end
     self.presetPageText:SetText(self.presetPage .. " / " .. pages)
+    self.presetPrevious:SetShown(pages > 1); self.presetNext:SetShown(pages > 1); self.presetPageText:SetShown(pages > 1)
     self.presetPrevious:SetEnabled(self.presetPage > 1); self.presetNext:SetEnabled(self.presetPage < pages)
 end
 
@@ -444,20 +508,26 @@ function Planner:OpenPresetPicker(kind)
         local frame = CreateFrame("Frame", nil, self.panel, "BackdropTemplate"); self.presetPicker = frame
         frame:SetAllPoints(self.panel); frame:SetFrameLevel(self.panel:GetFrameLevel() + 30)
         frame:EnableMouse(true); Suite.Theme:Panel(frame)
-        self.presetTitle = Label(frame, 17, 14, -16, "")
-        Label(frame, 11, 14, -48, "Choose a spec and purpose.\nPreview freely, then learn or edit a copy."):SetHeight(34)
+        self.presetTitle = Label(frame, 18, 16, -16, "", 300)
+        Label(frame, 12, 16, -46, "Choose a build to preview it on your tree.", 300)
+        self.levelTab = Button(frame, 16, -78, 145, "Leveling", function() self:OpenPresetPicker("Leveling") end)
+        self.endTab = Button(frame, 171, -78, 145, "Endgame", function() self:OpenPresetPicker("Endgame") end)
         self.presetRows = {}
         for i = 1, 8 do
             local row
-            row = Button(frame, 14, -100 - (i - 1) * 42, 248, "", function() self:ChoosePreset(row.presetID) end)
+            row = Button(frame, 16, -122 - (i - 1) * 42, 300, "", function() self:ChoosePreset(row.presetID) end)
+            row:SetHeight(34)
             self.presetRows[i] = row
         end
-        self.presetPrevious = Button(frame, 14, -446, 56, "<", function() self.presetPage = self.presetPage - 1; self:RenderPresetPicker() end)
-        self.presetPageText = Label(frame, 11, 82, -454, "", 98); self.presetPageText:SetJustifyH("CENTER")
-        self.presetNext = Button(frame, 206, -446, 56, ">", function() self.presetPage = self.presetPage + 1; self:RenderPresetPicker() end)
+        self.presetPrevious = Button(frame, 16, -464, 56, "<", function() self.presetPage = self.presetPage - 1; self:RenderPresetPicker() end)
+        self.presetPageText = Label(frame, 12, 72, -469, "", 188); self.presetPageText:SetJustifyH("CENTER")
+        self.presetNext = Button(frame, 260, -464, 56, ">", function() self.presetPage = self.presetPage + 1; self:RenderPresetPicker() end)
         Suite.Theme:PageWheel(frame, self.presetRows, self.presetPrevious, self.presetNext, self.presetNext)
-        self.presetDetails = Label(frame, 11, 14, -500, ""); self.presetDetails:SetHeight(100); self.presetDetails:SetJustifyV("TOP")
-        Button(frame, 14, -614, 248, "Back to my builds", function() frame:Hide(); self:Render() end)
+        self.presetDetails = Label(frame, 12, 16, -515, "", 300); self.presetDetails:SetHeight(80); self.presetDetails:SetJustifyV("TOP")
+        self.presetBack = Button(frame, 16, -614, 300, "Back to my builds", function()
+            self.starter, self.preview = false, false
+            frame:Hide(); self:Render()
+        end)
     end
     self.presetPage = 1; self.expanded = true
     self:Render(); self.presetPicker:Show(); self:RenderPresetPicker()
@@ -469,32 +539,62 @@ function Planner:RenderStarterPanel()
     local data = self:PresetData(self.presetID)
     local leveling = data and data.kind == "Leveling"
     self.starterTitle:SetText(data and data.name or "Built-in build")
-    self.starterTiming:SetText(leveling and "Reference schedule; bonus points may differ." or "Full allocation; not a leveling path.")
+    self.starterTiming:SetText(leveling and "Leveling guide  ·  Preview only" or "Level 60  ·  Full build preview")
+    self.stepHeading:SetText(leveling and "Level" or "Point")
+    self.allocation:SetShown(not leveling and full ~= nil)
+    if not leveling and full then self.allocation:SetText("All 51 points are compared on the tree.") end
     for _, control in ipairs(self.starterLevelControls) do control:SetShown(leveling == true) end
     self.starterLevelInput:SetText(tostring(self.starterLevel or 60))
+    self.previousLevel:SetEnabled((self.starterLevel or 60) > 1)
+    self.nextLevel:SetEnabled((self.starterLevel or 60) < 60)
     self.starterLearn:SetEnabled(full ~= nil and full.verified); self.starterCustomize:SetEnabled(full ~= nil and full.verified)
-    self.starterDetails:SetText(data and ("Reference: Icy Veins • Forever\n" .. data.tip) or "No starter available for this class.")
-    self.starterSource:SetText(data and data.source or "")
-    if not full then
-        self.starterSchedule:SetText(reason or "Talent data unavailable."); self.starterMilestone:SetText(""); return
+    self.starterDetails:SetText(data and data.tip or "No starter available for this class.")
+    local source = data and data.source or ""
+    if self.starterSource:GetText() ~= source then
+        self.starterSource:SetText(source); self.starterSource:SetCursorPosition(0)
     end
+    local paged = full ~= nil and not leveling
+    self.pointPrevious:SetShown(paged); self.pointNext:SetShown(paged); self.pointRange:SetShown(paged)
+    self.pointFirst:SetShown(paged); self.pointLast:SetShown(paged)
+    self.pointWheel:SetShown(paged)
+    self.levelWheel:SetShown(leveling == true)
+    local wheel = (paged and self.pointWheel or self.levelWheel):GetScript("OnMouseWheel")
+    self.scheduleError:SetText(not full and (reason or "Talent data unavailable.") or "")
+    for _, row in ipairs(self.steps) do row:Hide(); row:SetScript("OnMouseWheel", wheel) end
+    if not full then self.starterMilestone:SetText(""); return end
     local level = self.starterLevel or 60
     local first = math.max(1, math.min(46, level - 9))
-    local lines = {}
+    if paged then
+        local count = #full.sequence
+        local pages = math.max(1, math.ceil(count / 6))
+        self.pointPage = math.min(pages, math.max(1, self.pointPage or 1))
+        self.pointPages = pages
+        self.pointFirst:SetEnabled(self.pointPage > 1); self.pointLast:SetEnabled(self.pointPage < pages)
+        first = (self.pointPage - 1) * 6 + 1
+        self.pointPrevious:SetEnabled(self.pointPage > 1); self.pointNext:SetEnabled(self.pointPage < pages)
+        self.pointRange:SetText("Points " .. first .. "–" .. math.min(first + 5, count) .. " of " .. count)
+    end
     for index = first, math.min(first + 5, #full.sequence) do
         local step = full.sequence[index]
-        lines[#lines + 1] = (index + 9 == level and "> " or "") .. (leveling and "Level " .. (index + 9) or "Point " .. index) .. ": "
-            .. self.model.nodes[step.node].entries[step.entry].name .. " (" .. step.rank .. ")"
+        local entry = self.model.nodes[step.node].entries[step.entry]
+        local row = self.steps[index - first + 1]
+        local selected = leveling and index + 9 == level
+        row.position:SetText(tostring(leveling and index + 9 or index))
+        row.icon:SetTexture(entry.icon)
+        row.talent:SetText(entry.name)
+        row.rank:SetText(step.rank .. "/" .. entry.max)
+        row.highlight:SetShown(selected == true)
+        row.position:SetTextColor(unpack(selected and {1, 0.82, 0.38} or Suite.Theme.secondary))
+        row:Show()
     end
-    self.starterSchedule:SetText(table.concat(lines, "\n"))
-    local milestone = "This path adds points without a planned respec."
+    local milestone = level == 60 and "Level 60  ·  Full leveling path" or "No further single-rank milestones."
     for index, step in ipairs(full.sequence) do
         local entry = self.model.nodes[step.node].entries[step.entry]
         if index + 9 > level and entry.max == 1 then
-            milestone = "Next milestone: level " .. (index + 9) .. "\n" .. entry.name; break
+            milestone = "Level " .. (index + 9) .. " milestone  ·  " .. entry.name; break
         end
     end
-    self.starterMilestone:SetText(leveling and milestone or "Full " .. (data and data.kind or "reference") .. " build • " .. #full.sequence .. " points\nEdit a copy to change its point order.")
+    self.starterMilestone:SetText(leveling and milestone or TreeTotals(self.model, full))
 end
 
 function Planner:CloseStarterPanel()
@@ -512,43 +612,85 @@ function Planner:OpenStarterPanel()
         local frame = CreateFrame("Frame", nil, self.panel, "BackdropTemplate"); self.starterPanel = frame
         frame:SetAllPoints(self.panel); frame:SetFrameLevel(self.panel:GetFrameLevel() + 25)
         frame:EnableMouse(true); Suite.Theme:Panel(frame)
-        self.starterTitle = Label(frame, 14, 14, -16, ""); self.starterTitle:SetHeight(28)
-        Label(frame, 11, 14, -48, "Compare the plan with your talents.")
-        local timing = Label(frame, 10, 14, -65, "Reference schedule; bonus points may differ.")
-        self.starterTiming = timing
-        timing:SetWordWrap(false)
-        local previousLevel = Button(frame, 14, -82, 52, "<", function() self:ChooseStarterLevel(math.max(1, (self.starterLevel or 60) - 1)) end)
-        self.starterLevelInput = Input(frame, 114, -82, 48, 2)
-        local levelLabel = Label(frame, 11, 72, -89, "Level", 40)
+        self.starterTitle = Label(frame, 16, 16, -10, "", 300); self.starterTitle:SetHeight(38)
+        self.starterTiming = Label(frame, 12, 16, -50, "", 300)
+        local previousLevel = Button(frame, 16, -76, 48, "<", function() self:ChooseStarterLevel(math.max(1, (self.starterLevel or 60) - 1)) end)
+        self.starterLevelInput = Input(frame, 168, -76, 48, 2)
+        local levelLabel = Label(frame, 13, 112, -80, "Level", 50)
         self.starterLevelInput:SetScript("OnEnterPressed", function(box)
-            self:ChooseStarterLevel(tonumber(box:GetText())); box:ClearFocus()
+            local text = box:GetText()
+            if Suite.IsReadable(text) and type(text) == "string" then self:ChooseStarterLevel(tonumber(text)) end
+            box:ClearFocus()
         end)
-        local nextLevel = Button(frame, 210, -82, 52, ">", function() self:ChooseStarterLevel(math.min(60, (self.starterLevel or 1) + 1)) end)
-        local myLevel = Button(frame, 14, -118, 120, "My level", function()
+        local nextLevel = Button(frame, 268, -76, 48, ">", function() self:ChooseStarterLevel(math.min(60, (self.starterLevel or 1) + 1)) end)
+        self.previousLevel, self.nextLevel = previousLevel, nextLevel
+        self.starterLevelInput:SetScript("OnEditFocusLost", function(box)
+            box:SetText(tostring(self.starterLevel or 60))
+        end)
+        local myLevel = Button(frame, 16, -111, 145, "My level", function()
             local level = self:Budget()
             if Suite.IsReadable(level) and type(level) == "number" then self:ChooseStarterLevel(math.max(1, math.min(60, level))) end
         end)
-        local fullBuild = Button(frame, 142, -118, 120, "Full build", function() self:ChooseStarterLevel(60) end)
+        local fullBuild = Button(frame, 171, -111, 145, "Full build", function() self:ChooseStarterLevel(60) end)
         self.starterLevelControls = {previousLevel, self.starterLevelInput, levelLabel, nextLevel, myLevel, fullBuild}
-        self.starterSchedule = Label(frame, 12, 14, -166, "", 248); self.starterSchedule:SetHeight(146)
-        self.starterMilestone = Label(frame, 11, 14, -320, "", 248); self.starterMilestone:SetHeight(46)
-        self.starterDetails = Label(frame, 11, 14, -378, "", 248); self.starterDetails:SetHeight(62)
-        Button(frame, 14, -446, 248, "Choose another build", function()
+        self.allocation = Label(frame, 12, 16, -81, "", 300)
+        self.stepHeading = Label(frame, 12, 16, -152, "", 52)
+        Label(frame, 12, 72, -152, "Talent", 180)
+        Label(frame, 12, 263, -152, "Rank", 50):SetJustifyH("RIGHT")
+        self.scheduleError = Label(frame, 13, 16, -183, "", 300); self.scheduleError:SetHeight(140)
+        self.steps = {}
+        for i = 1, 6 do
+            local row = CreateFrame("Frame", nil, frame)
+            row:SetSize(300, 32); row:SetPoint("TOPLEFT", 16, -174 - (i - 1) * 32)
+            row.highlight = row:CreateTexture(nil, "BACKGROUND"); row.highlight:SetAllPoints()
+            row.highlight:SetColorTexture(0.19, 0.45, 0.58, 0.38)
+            row.position = Label(row, 13, 4, -7, "", 32)
+            row.icon = row:CreateTexture(nil, "ARTWORK")
+            row.icon:SetSize(24, 24); row.icon:SetPoint("LEFT", 40, 0)
+            row.talent = Label(row, 13, 72, 0, "", 183); row.talent:SetHeight(32)
+            row.rank = Label(row, 13, 256, -7, "", 40); row.rank:SetJustifyH("RIGHT")
+            self.steps[i] = row
+        end
+        self.pointFirst = Button(frame, 16, -111, 50, "First", function()
+            self.pointPage = 1; self:RenderStarterPanel()
+        end)
+        self.pointLast = Button(frame, 266, -111, 50, "Last", function()
+            self.pointPage = self.pointPages; self:RenderStarterPanel()
+        end)
+        self.pointPrevious = Button(frame, 70, -111, 28, "<", function()
+            self.pointPage = self.pointPage - 1; self:RenderStarterPanel()
+        end)
+        self.pointNext = Button(frame, 234, -111, 28, ">", function()
+            self.pointPage = self.pointPage + 1; self:RenderStarterPanel()
+        end)
+        self.pointRange = Label(frame, 13, 98, -115, "", 136); self.pointRange:SetJustifyH("CENTER")
+        self.pointWheel = Suite.Theme:PageWheel(frame, self.steps, self.pointPrevious, self.pointNext)
+        self.levelWheel = Suite.Theme:PageWheel(frame, self.steps, previousLevel, nextLevel)
+        self.starterMilestone = Label(frame, 14, 16, -372, "", 300); self.starterMilestone:SetHeight(38)
+        self.starterDetails = Label(frame, 12, 16, -416, "", 300); self.starterDetails:SetHeight(48)
+        Button(frame, 16, -572, 300, "Choose another build", function()
             local data = self:PresetData(self.presetID)
             self:OpenPresetPicker(data and data.kind == "Leveling" and "Leveling" or "Endgame")
         end)
-        Label(frame, 10, 14, -482, "Source guide (select and copy URL)")
-        self.starterSource = Input(frame, 14, -500, 248, 256)
-        self.starterLearn = Button(frame, 14, -542, 248, "Learn this build", function() self:StartGuide() end)
+        Label(frame, 12, 16, -469, "Icy Veins guide  ·  Click to select the URL", 300)
+        self.starterSource = Input(frame, 16, -491, 300, 256)
+        self.starterSource:SetScript("OnMouseUp", function(box) box:HighlightText() end)
+        self.starterSource:SetScript("OnEditFocusLost", function(box)
+            local data = self:PresetData(self.presetID)
+            box:SetText(data and data.source or ""); box:SetCursorPosition(0)
+        end)
+        self.starterLearn = Button(frame, 16, -530, 145, "Learn this build", function() self:StartGuide() end)
         Suite.Theme:StyleAction(self.starterLearn, "primary")
-        self.starterCustomize = Button(frame, 14, -578, 248, "Customize a copy", function() self:CustomizeStarter() end)
-        Button(frame, 14, -614, 248, "Back to my builds", function()
+        self.starterCustomize = Button(frame, 171, -530, 145, "Customize a copy", function() self:CustomizeStarter() end)
+        self.starterLearn:SetHeight(32); self.starterCustomize:SetHeight(32)
+        Button(frame, 16, -612, 300, "Back to my builds", function()
             self:StopGuide(); self.starter, self.preview = false, false; frame:Hide(); self:Render()
         end)
     end
     local level = self:Budget()
     if not self.starter then self.starterLevel = type(level) == "number" and math.max(1, math.min(60, level)) or 10 end
     self.starter, self.preview, self.expanded = true, true, true
+    self.pointPage = 1
     self:RememberFullBuild()
     self.notice = nil; self.starterPanel:Show(); self:Render(); self:RenderStarterPanel()
 end
@@ -603,19 +745,21 @@ function Planner:RenderGuideMarks(reference, nextStep)
                     mark = CreateFrame("Frame", nil, self.root, "BackdropTemplate")
                     self.guideMarks[id] = mark
                     mark:SetFrameLevel(3002); mark:EnableMouse(false); mark:EnableMouseWheel(false)
-                    mark:SetSize(26, 17); Surface(mark)
+                    -- Native rows leave 20 UI units between adjacent icons.
+                    mark:SetSize(18, 16); Surface(mark)
                     Suite.Theme:Backdrop(mark, 1, {r=0.7,g=0.72,b=0.75})
-                    mark.caption = Label(mark, 12, 0, 0, "", 24)
+                    -- Leave room for the outline when measuring rank text.
+                    mark.caption = Label(mark, 11, 0, 0, "", 24)
                     mark.caption:ClearAllPoints(); mark.caption:SetPoint("CENTER", mark, "CENTER", 0, 0)
                     mark.caption:SetWordWrap(false)
-                    mark.caption:SetJustifyH("CENTER"); Suite.Theme:HUDText(mark.caption, 12)
+                    mark.caption:SetJustifyH("CENTER"); Suite.Theme:HUDText(mark.caption, 11)
                 end
                 local r, g, b = 1, 0.3, 0.25
                 if value.kind == "complete" or (value.kind == "planned" and nextStep and nextStep.node == id) then
                     r, g, b = 0.4, 0.9, 0.55
                 end
                 mark.caption:SetText(value.text); mark.caption:SetTextColor(r, g, b)
-                mark:ClearAllPoints(); mark:SetPoint("TOPLEFT", native, "TOPRIGHT", 5, 0)
+                mark:ClearAllPoints(); mark:SetPoint("TOPLEFT", native, "TOPRIGHT", 1, 0)
                 mark:Show()
             end
         end
@@ -657,14 +801,24 @@ function Planner:RenderOrder()
     if not self:Ready() or not self.orderDraft or self.orderBuild ~= self:Current() then return end
     local pages = math.max(1, math.ceil(#self.orderDraft / 10))
     self.orderPage = math.min(self.orderPage or 1, pages)
-    self.orderPageText:SetText(self.orderPage .. " / " .. pages)
+    local first = (self.orderPage - 1) * 10 + 1
+    if self.orderSelected and (self.orderSelected < first or self.orderSelected >= first + 10) then
+        self.orderSelected = nil
+        self.orderStatus:SetText("Select a point on this page to move it.")
+    end
+    self.orderPageText:SetText(#self.orderDraft == 0 and "No points planned" or
+        "Points " .. first .. "–" .. math.min(first + 9, #self.orderDraft) .. " of " .. #self.orderDraft)
     self.orderPrevious:SetEnabled(self.orderPage > 1); self.orderNext:SetEnabled(self.orderPage < pages)
     for index, row in ipairs(self.orderRows) do
         local position = (self.orderPage - 1) * 10 + index
         local step = self.orderDraft[position]; row:SetShown(step ~= nil)
         if step then
             local entry = self.model.nodes[step.node].entries[step.entry]
-            row.caption:SetText((position == self.orderSelected and "> " or "") .. position .. ". " .. entry.name .. " (" .. step.rank .. ")")
+            Suite.Theme:StyleAction(row, "normal", position == self.orderSelected)
+            row.position:SetText(tostring(position))
+            row.icon:SetTexture(entry.icon)
+            row.caption:SetText(entry.name)
+            row.rank:SetText(step.rank .. "/" .. entry.max)
         end
     end
     self.orderUp:SetEnabled(self.orderSelected ~= nil and self.orderSelected > 1)
@@ -679,7 +833,7 @@ function Planner:MoveOrder(delta)
     local clean, reason = self:ValidateOrder(self:Current().ranks, order)
     if not clean then self.orderStatus:SetText(reason); return end
     self.orderDraft, self.orderSelected = clean, target
-    self.orderPage = math.ceil(target / 10); self.orderStatus:SetText("Order edits are saved when you click Save."); self:RenderOrder()
+    self.orderPage = math.ceil(target / 10); self.orderStatus:SetText("Point " .. target .. " selected. Choose Save order to keep your changes."); self:RenderOrder()
 end
 function Planner:OpenOrder()
     if not self:Ready() or self.starter or not self:Current() then return end
@@ -692,38 +846,67 @@ function Planner:OpenOrder()
         frame:SetAllPoints(self.panel); frame:SetFrameLevel(self.panel:GetFrameLevel() + 20)
         Suite.Theme:Panel(frame); frame:EnableMouse(true)
         Label(frame, 17, 14, -16, "Leveling order")
-        Label(frame, 11, 14, -46, "Each step spends one point.\nRanks and prerequisites stay in order."):SetHeight(34)
+        self.orderTitle = Label(frame, 13, 14, -42, "", 304)
+        self.orderTitle:SetWordWrap(false)
+        Label(frame, 12, 18, -76, "Point", 42)
+        Label(frame, 12, 80, -76, "Talent", 176)
+        Label(frame, 12, 262, -76, "Rank", 50):SetJustifyH("RIGHT")
         self.orderRows = {}
         for index = 1, 10 do
-            local row = Button(frame, 14, -100 - (index - 1) * 29, 248, "", function()
-                self.orderSelected = (self.orderPage - 1) * 10 + index; self:RenderOrder()
+            local row = Button(frame, 14, -100 - (index - 1) * 29, 304, "", function()
+                self.orderSelected = (self.orderPage - 1) * 10 + index
+                self.orderStatus:SetText("Move this point earlier or later. Ranks and prerequisites must stay in order.")
+                self:RenderOrder()
             end)
-            row.caption:SetJustifyH("LEFT"); self.orderRows[index] = row
+            row.position = Label(row, 13, 5, -4, "", 32)
+            row.icon = row:CreateTexture(nil, "ARTWORK")
+            row.icon:SetSize(20, 20); row.icon:SetPoint("LEFT", 37, 0)
+            row.caption:ClearAllPoints(); row.caption:SetPoint("LEFT", 66, 0)
+            row.caption:SetSize(191, 24); row.caption:SetJustifyH("LEFT")
+            row.rank = Label(row, 13, 258, -4, "", 40); row.rank:SetJustifyH("RIGHT")
+            self.orderRows[index] = row
         end
         self.orderPrevious = Button(frame, 14, -404, 56, "<", function() self.orderPage = math.max(1, self.orderPage - 1); self:RenderOrder() end)
-        self.orderPageText = Label(frame, 11, 82, -412, "", 98); self.orderPageText:SetJustifyH("CENTER")
-        self.orderNext = Button(frame, 206, -404, 56, ">", function() self.orderPage = self.orderPage + 1; self:RenderOrder() end)
+        self.orderPageText = Label(frame, 13, 82, -408, "", 168); self.orderPageText:SetJustifyH("CENTER")
+        self.orderNext = Button(frame, 262, -404, 56, ">", function() self.orderPage = self.orderPage + 1; self:RenderOrder() end)
         Suite.Theme:PageWheel(frame, self.orderRows, self.orderPrevious, self.orderNext, self.orderNext)
-        self.orderUp = Button(frame, 14, -442, 120, "Move earlier", function() self:MoveOrder(-1) end)
-        self.orderDown = Button(frame, 142, -442, 120, "Move later", function() self:MoveOrder(1) end)
-        Button(frame, 14, -480, 248, "Generate order", function()
+        self.orderUp = Button(frame, 14, -442, 148, "Move earlier", function() self:MoveOrder(-1) end)
+        self.orderDown = Button(frame, 170, -442, 148, "Move later", function() self:MoveOrder(1) end)
+        Button(frame, 14, -480, 304, "Generate order", function()
             if not self:Ready() or self.orderBuild ~= self:Current() then return end
             local generated = self:BuildSequence(self:Current().ranks)
-            if generated then self.orderDraft, self.orderPage, self.orderSelected = generated, 1, nil; self:RenderOrder() end
+            if generated then
+                self.orderDraft, self.orderPage, self.orderSelected = generated, 1, nil
+                self.orderStatus:SetText("Generated a new order. Choose Save order to keep it or Cancel to discard it.")
+                self:RenderOrder()
+            end
         end)
-        self.orderStatus = Label(frame, 10, 14, -520, "", 248); self.orderStatus:SetHeight(42)
-        self.orderSave = Button(frame, 14, -578, 120, "Save order", function()
+        self.orderStatus = Label(frame, 12, 14, -514, "", 304); self.orderStatus:SetHeight(46)
+        self.orderSave = Button(frame, 14, -578, 148, "Save order", function()
             if self.orderBuild == self:Current() then
                 if self:SaveOrder(self.orderDraft) then self:CloseOrder()
                 else self.orderStatus:SetText(self.notice or "Unable to save this order.") end
             end
         end)
         Suite.Theme:StyleAction(self.orderSave, "primary")
-        self.orderCancel = Button(frame, 142, -578, 120, "Cancel", function() self:CloseOrder() end)
+        self.orderCancel = Button(frame, 170, -578, 148, "Cancel", function() self:CloseOrder() end)
     end
     self.orderBuild, self.orderDraft, self.orderPage, self.orderSelected = self:Current(), Suite.Copy(order), 1, nil
-    self.orderStatus:SetText("Select a step to move it. This does not learn talents.")
+    self.orderTitle:SetText(self.orderBuild.name)
+    self.orderStatus:SetText(#order == 0 and "Add points to your draft before arranging them." or "Select a point to move it. This only changes your draft.")
     self:RenderOrder(); self.orderFrame:Show()
+end
+
+local function ConfigurePlanText(scroll)
+    -- InputScrollFrameTemplate draws its scrollbar inside the right edge.
+    local edit = scroll.EditBox
+    edit:SetWidth(262); Suite.Theme:Font(edit, 13)
+    local function wheel(_, delta)
+        local offset = scroll:GetVerticalScroll() - delta * 39
+        scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), offset)))
+    end
+    scroll:EnableMouseWheel(true); scroll:SetScript("OnMouseWheel", wheel)
+    edit:EnableMouseWheel(true); edit:SetScript("OnMouseWheel", wheel)
 end
 
 function Planner:CloseImport()
@@ -744,18 +927,18 @@ function Planner:OpenImport()
         frame:SetAllPoints(self.panel); frame:SetFrameLevel(self.panel:GetFrameLevel() + 20)
         Suite.Theme:Panel(frame); frame:EnableMouse(true)
         Label(frame, 17, 14, -16, "Review talent plan")
-        self.importTitle = Label(frame, 11, 14, -46, "", 248); self.importTitle:SetWordWrap(false)
-        self.importSummary = Label(frame, 11, 14, -74, "", 248); self.importSummary:SetHeight(64)
+        self.importTitle = Label(frame, 14, 14, -46, "", 304); self.importTitle:SetWordWrap(false)
+        self.importSummary = Label(frame, 12, 14, -74, "", 304); self.importSummary:SetHeight(64)
         local scroll = CreateFrame("ScrollFrame", nil, frame, "InputScrollFrameTemplate")
         self.importScroll, self.importEdit = scroll, scroll.EditBox
         scroll:SetPoint("TOPLEFT", 14, -148); scroll:SetPoint("BOTTOMRIGHT", -34, 126)
         if scroll.CharCount then scroll.CharCount:Hide() end
         local edit = self.importEdit
         edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetMaxLetters(0)
-        edit:SetWidth(224); Suite.Theme:Font(edit, 12)
+        ConfigurePlanText(scroll)
         edit:HookScript("OnTextChanged", function(box, user) if user then box:SetText(self.importText or "") end end)
         edit:SetScript("OnEscapePressed", function() self:CloseImport() end)
-        self.importConfirm = Button(frame, 14, -550, 120, "Import as new", function()
+        self.importConfirm = Button(frame, 14, -550, 148, "Import as new", function()
             if not self:Ready() or not self.importCode or self.importOwner ~= self:Current()
                 or self.importContext ~= self.model.config or self.importTree ~= self.model.tree
                 or self.importHash ~= self.model.hash or self.importClass ~= self.model.class then self:CloseImport(); return end
@@ -764,10 +947,11 @@ function Planner:OpenImport()
             if self:Import(self.importCode) then self:CloseImport()
             else self.importStatus:SetText(self.notice or "Unable to import this plan.") end
         end)
-        self.importCancel = Button(frame, 142, -550, 120, "Cancel", function() self:CloseImport() end)
+        self.importCancel = Button(frame, 170, -550, 148, "Cancel", function() self:CloseImport() end)
         self.importConfirm:SetFrameLevel(edit:GetFrameLevel() + 2)
         self.importCancel:SetFrameLevel(edit:GetFrameLevel() + 2)
-        self.importStatus = Label(frame, 10, 14, -593, "", 248); self.importStatus:SetHeight(48)
+        Suite.Theme:StyleAction(self.importConfirm, "primary")
+        self.importStatus = Label(frame, 12, 14, -593, "", 304); self.importStatus:SetHeight(48)
         frame:SetScript("OnHide", function()
             self.importCode, self.importText, self.importOwner = nil, nil, nil
             self.importContext, self.importTree, self.importHash, self.importClass = nil, nil, nil, nil
@@ -777,7 +961,7 @@ function Planner:OpenImport()
     local lines = { "Build: " .. plan.name, "", "Notes", plan.notes ~= "" and plan.notes or "(No notes)", "", "Point order" }
     for index, step in ipairs(plan.sequence) do
         local entry = self.model.nodes[step.node].entries[step.entry]
-        lines[#lines + 1] = index .. ". " .. entry.name .. " (rank " .. step.rank .. ")"
+        lines[#lines + 1] = index .. ". " .. entry.name .. "  " .. step.rank .. "/" .. entry.max
     end
     if #plan.sequence == 0 then lines[#lines + 1] = "(Empty plan)" end
     self.importCode, self.importText, self.importOwner = text, table.concat(lines, "\n"), self:Current()
@@ -788,7 +972,8 @@ function Planner:OpenImport()
     local analysis = self:Analyze(plan.ranks, self:RulesEnabled())
     self.importStatus:SetText(analysis.valid and "No talent points are learned. Notes are included when you share this plan."
         or "To import the full plan, turn off Limit to current level or resolve its requirements.")
-    self.importEdit:SetText(self.importText); self.importScroll:SetVerticalScroll(0); self.importFrame:Show()
+    self.importEdit:SetText(self.importText); self.importEdit:SetCursorPosition(0)
+    self.importFrame:Show(); self.importScroll:SetVerticalScroll(0)
 end
 
 function Planner:CloseNotes()
@@ -807,29 +992,30 @@ function Planner:OpenNotes()
         self.notesFrame = frame; frame:SetAllPoints(self.panel); frame:SetFrameLevel(self.panel:GetFrameLevel() + 20)
         Suite.Theme:Panel(frame); frame:EnableMouse(true)
         Label(frame, 17, 14, -16, "Build notes")
-        self.notesTitle = Label(frame, 11, 14, -44, "", 248)
+        self.notesTitle = Label(frame, 14, 14, -44, "", 304)
         self.notesTitle:SetWordWrap(false)
-        Label(frame, 10, 14, -70, "Up to 512 characters. Save when finished.", 248)
+        Label(frame, 12, 14, -70, "Up to 512 characters. Exports include these notes.", 304)
         local scroll = CreateFrame("ScrollFrame", nil, frame, "InputScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", 14, -100); scroll:SetPoint("BOTTOMRIGHT", -34, 90)
+        scroll:SetPoint("TOPLEFT", 14, -100); scroll:SetPoint("BOTTOMRIGHT", -34, 130)
         if scroll.CharCount then scroll.CharCount:Hide() end
         self.notesEdit = scroll.EditBox
         self.notesEdit:SetMultiLine(true); self.notesEdit:SetAutoFocus(false); self.notesEdit:SetMaxLetters(512)
-        self.notesEdit:SetWidth(224); Suite.Theme:Font(self.notesEdit, 12)
+        ConfigurePlanText(scroll)
         self.notesEdit:SetScript("OnEscapePressed", function() self:CloseNotes() end)
-        local save = Button(frame, 14, -550, 120, "Save notes", function()
+        local save = Button(frame, 14, -550, 148, "Save notes", function()
             if self:Ready() and self.notesBuild == self:Current() then
                 if self:SetNotes(self.notesEdit:GetText()) then self:CloseNotes()
                 else self.notesStatus:SetText(self.notice or "Unable to save these notes.") end
             end
         end)
-        local cancel = Button(frame, 142, -550, 120, "Cancel", function() self:CloseNotes() end)
+        local cancel = Button(frame, 170, -550, 148, "Cancel", function() self:CloseNotes() end)
         save:SetFrameLevel(self.notesEdit:GetFrameLevel() + 2); cancel:SetFrameLevel(self.notesEdit:GetFrameLevel() + 2)
         self.notesSave, self.notesCancel = save, cancel
-        self.notesStatus = Label(frame, 10, 14, -593, "", 248); self.notesStatus:SetHeight(46); self.notesStatus:SetJustifyV("TOP")
+        Suite.Theme:StyleAction(save, "primary")
+        self.notesStatus = Label(frame, 12, 14, -593, "", 304); self.notesStatus:SetHeight(46); self.notesStatus:SetJustifyV("TOP")
     end
     self.notesBuild = self:Current(); self.notesTitle:SetText(self.notesBuild.name)
-    self.notesStatus:SetText("Notes stay with this saved build.")
+    self.notesStatus:SetText("Save notes to keep your changes. Cancel leaves the original notes intact.")
     self.notesEdit:SetText(self.notesBuild.notes); self.notesFrame:Show(); self.notesEdit:SetFocus()
 end
 

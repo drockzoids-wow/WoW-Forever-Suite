@@ -83,6 +83,19 @@ local nativeTooltip=C_TooltipInfo.GetBagItem;C_TooltipInfo.GetBagItem=nil
 equal(open:Candidate(0,3),nil,"missing tooltip API leaves unknown clams alone")
 equal(open:Candidate(0,1).id,100,"native loot flag remains sufficient without tooltip API")
 C_TooltipInfo.GetBagItem=nativeTooltip;items[3],tooltips[3]=nil,nil;tipReads=0
+equal(open:Candidate(0,1),nil,"wait for lock information when the tooltip is pending")
+tooltips[1]={lines={{leftText=ITEM_OPENABLE},{leftText="|cffff0000Locked (75)|r"}}}
+equal(open:Candidate(0,1),nil,"loot flag and opening prompt cannot override a lock")
+local oldLocked=LOCKED
+LOCKED="Verschlossen"
+items[1].hasLoot=false
+tooltips[1].lines={{leftText=LOCKED},{leftText=ITEM_OPENABLE}}
+equal(open:Candidate(0,1),nil,"localized lock before a prompt also blocks tooltip-only opening")
+LOCKED=oldLocked
+items[1].hasLoot=true
+tooltips[1].lines[1].leftText="Unlocked"
+equal(open:Candidate(0,1).id,100,"an unlocked container is eligible again")
+tooltips[1],tooltips[2]={lines={{leftText="First"}}},{lines={{leftText="Second"}}}
 SetCombat(false);open:Apply()
 equal(made,0,"auto-open default off constructs nothing");equal(Pending(),0,"auto-open default off queues nothing")
 Suite.db.autoOpenContainers=true;SetCombat(true);open:Apply()
@@ -250,7 +263,10 @@ local function FreshContainers(count)
     Suite.db.autoOpenContainers=false;open:Apply();Drain()
     items,tooltips={},{};loot,free,family,targeting=0,1,0,false;reject=false
     _G.LootFrame=nil
-    for i=1,count do items[i]={itemID=100+i,stackCount=1,hasLoot=true,isLocked=false,guid="sequence-"..i}end
+    for i=1,count do
+        items[i]={itemID=100+i,stackCount=1,hasLoot=true,isLocked=false,guid="sequence-"..i}
+        tooltips[i]={id=100+i,lines={{leftText="Container "..i}}}
+    end
     Suite.db.autoOpenContainers=true;open:Apply()
 end
 local quick=Suite.Loot
@@ -265,6 +281,13 @@ LootSlot=function()
         open:OnEvent("LOOT_CLOSED")
     end
 end
+FreshContainers(2)
+tooltips[1].lines[2]={leftText="Locked"}
+local beforeLocked=#calls
+Drain()
+equal(#calls,beforeLocked+1,"a lockbox does not block another container")
+equal(calls[#calls][2],2,"only the unlocked container receives a request")
+equal(open.attempted["sequence-1"],nil,"skipping the lockbox leaves its attempt available")
 FreshContainers(3)
 local beforeSequence=#calls
 C_Container.UseContainerItem=function(bag,slot)

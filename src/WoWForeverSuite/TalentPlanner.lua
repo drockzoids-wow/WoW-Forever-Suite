@@ -445,6 +445,14 @@ function Planner:Open()
     if not PlayerSpellsUtil or type(PlayerSpellsUtil.OpenToClassTalentsTab) ~= "function" then
         Suite.Print("The talent window is unavailable on this client."); return
     end
+    if C_SpecializationInfo and type(C_SpecializationInfo.CanPlayerUseTalentUI) == "function" then
+        local ok, available, reason = pcall(C_SpecializationInfo.CanPlayerUseTalentUI)
+        if ok and Suite.IsReadable(available) and available == false then
+            Suite.Print(Suite.IsReadable(reason) and type(reason) == "string" and reason ~= "" and reason
+                or "Talent Builds requires access to your character's Talents tab.")
+            return
+        end
+    end
     PlayerSpellsUtil.OpenToClassTalentsTab()
     self.expanded = true; self:Refresh()
     if not self.model then Suite.Print("Talent data is not ready. Reopen Talents after it loads.") end

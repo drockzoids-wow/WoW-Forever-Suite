@@ -104,6 +104,8 @@ Add("talentPlanner", "Talent planner", "TalentPlanner", { "C_Traits.GetTreeNodes
 Add("manualMacros", "Macro Builder actions", "Macros", { "GetMacroInfo", "CreateMacro", "EditMacro" }, "", true)
 Add("randomMount", "Random mount keybinding", "Macros", { "C_MountJournal.GetMountIDs", "C_MountJournal.GetMountInfoByID", "C_MountJournal.GetMountUsabilityByID", "C_MountJournal.SummonByID", "IsMounted", "Dismount" }, "mountBinding", true)
 Add("contactBook", "Standalone contact book", "Mail")
+Add("targetCraftingCasts", "Target crafting casts", "Castbars", {}, "targetCraftingCasts")
+Add("focusCraftingCasts", "Focus crafting casts", "Castbars", {}, "focusCraftingCasts")
 for _, unit in ipairs({ "player", "target", "focus" }) do Add("castbars." .. unit .. ".enabled", unit .. " castbar sizing", "Castbars", {}, "castbars") end
 
 local manual = { manualMacros = true, randomMount = true, contactBook = true }
@@ -272,9 +274,10 @@ end
 function Support:Display(body, captured)
     if InCombatLockdown() or not self.frame or not self.frame:IsShown() then return end
     self.body = body
-    self.edit:SetText(self.body); self.scroll:SetVerticalScroll(0)
+    self.edit:SetText(self.body)
     self.caption:SetText(captured and "Captured combat snapshot; Refresh shows current state." or "Current snapshot; refresh after conditions change.")
-    self.edit:SetFocus(); self.edit:HighlightText()
+    self.edit:SetFocus(); self.edit:SetCursorPosition(0); self.edit:HighlightText()
+    self.scroll:SetVerticalScroll(0)
 end
 function Support:Refresh()
     if InCombatLockdown() or not self.frame or not self.frame:IsShown() then return end
@@ -321,7 +324,7 @@ function Support:Open(owner)
         end)
     end
     Suite.PlaceWindow(self.frame, owner)
-    self.frame:Show(); self.frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    Suite.ShowToolWindow(self.frame); self.frame:RegisterEvent("PLAYER_REGEN_DISABLED")
     if self.captured then
         local body = self.captured; self.captured = nil; self:Display(body, true)
     else self:Refresh() end

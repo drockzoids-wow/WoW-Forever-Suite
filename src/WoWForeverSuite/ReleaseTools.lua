@@ -338,7 +338,7 @@ function Supplies:Open(owner)
         frame.shopping = Button(frame, "Shopping list", 330, -544, 158, function() Suite.ToggleWindow(Suite.ShoppingList, self.frame) end)
     end
     Suite.PlaceWindow(self.frame, owner)
-    self.requested = {}; self.frame:Show(); self:Apply()
+    self.requested = {}; Suite.ShowToolWindow(self.frame); self:Apply()
 end
 function Supplies:OnHide()
     self:CancelRefresh()
@@ -411,7 +411,15 @@ local function DeadlineText(saved, now, compact)
     if remaining <= 0 then
         return compact and " · Deadline passed" or " · Recorded deadline passed; check mailbox"
     end
-    return (compact and " · Due in " or " · Earliest deadline in ") .. math.ceil(remaining / 3600) .. "h"
+    local prefix = compact and " · Due in " or " · Earliest deadline in "
+    if remaining < 60 then return prefix .. "under 1m" end
+    local hours = math.floor(remaining / 3600)
+    local minutes = math.floor(remaining % 3600 / 60)
+    if hours >= 24 then
+        return prefix .. math.floor(hours / 24) .. "d" .. (hours % 24 > 0 and " " .. (hours % 24) .. "h" or "")
+    end
+    if hours == 0 then return prefix .. minutes .. "m" end
+    return prefix .. hours .. "h" .. (minutes > 0 and " " .. minutes .. "m" or "")
 end
 local function ClassNameText(name, class)
     local color = Read(RAID_CLASS_COLORS, "table") and Text(class, 32) and RAID_CLASS_COLORS[class]
@@ -436,6 +444,9 @@ function Expiry:Rows()
             if saved then
                 hasRecords = true
                 local stamp = Call(date, "%b %d, %H:%M", saved.at)
+                if saved.deadline and Integer(now, 1, 10000000000) then
+                    row.remaining = saved.deadline - now
+                end
                 local partial = saved.total > saved.count
                 local count = partial and (saved.count .. " / " .. saved.total) or tostring(saved.count)
                 row.mailCount = (saved.count > 0 and "|cff68d6bf" or "|cff8ca6b3") .. count .. "|r"
@@ -474,7 +485,7 @@ local function UpdateMailList(frame, rows)
             row:SetBackdropColor(0.07, 0.095, 0.11, 1)
             row.label = Label(row, 6, -4, MAIL_COUNT_X - 12, 13)
             row.label:SetHeight(17); row.label:SetWordWrap(false)
-            row.detail = Label(row, 6, -23, MAIL_LIST_WIDTH - 14, 10)
+            row.detail = Label(row, 6, -20, MAIL_LIST_WIDTH - 14, 10)
             row.detail:SetHeight(12); row.detail:SetWordWrap(false)
             row.detail:SetTextColor(unpack(Suite.Theme.secondary))
             row.mailCount = Label(row, MAIL_COUNT_X, -4, MAIL_COUNT_WIDTH, 13)
@@ -484,6 +495,9 @@ local function UpdateMailList(frame, rows)
         end
         row.label:SetText(entry.title)
         row.detail:SetText(entry.detail)
+        local remaining = entry.remaining
+        row.detail:SetTextColor(unpack(remaining and remaining <= 0 and { 1, 0.56, 0.52 }
+            or remaining and remaining <= 86400 and { 1, 0.81, 0.44 } or Suite.Theme.secondary))
         row.mailCount:SetText(entry.mailCount)
         row:Show()
     end
@@ -550,8 +564,8 @@ function Expiry:Open(owner)
         local viewport = math.max(1, math.min(8, #rows)) * MAIL_ROW_STEP
         frame.scroll:SetHeight(viewport)
         frame:SetHeight(MAIL_ROW_TOP + viewport + MAIL_FOOTER)
-        frame:Show()
     end
+    Suite.ShowToolWindow(frame)
     self:Refresh(rows, hasRecords)
     Suite.PlaceWindow(frame, owner)
 end

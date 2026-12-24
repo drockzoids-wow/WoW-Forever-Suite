@@ -155,6 +155,11 @@ equal(withUnvisited[1].snapshot.count, 1, "a checked inbox stays above missing r
 equal(withUnvisited[2].mailCount, "—", "an unvisited mailbox does not show zero")
 equal(withUnvisited[2].detail, "Mailbox not recorded", "an unvisited mailbox explains the missing count")
 Suite.db.inventory.characters.unvisited = nil
+for _, case in ipairs({ { 740 * 3600, "30d 20h" }, { 86400, "1d" }, { 86399, "23h 59m" },
+    { 3600, "1h" }, { 3599, "59m" }, { 60, "1m" }, { 0.5, "under 1m" } }) do
+    local snapshot = { count = 1, total = 1, at = now, deadline = now + case[1] }
+    equal(mail:Summary(snapshot, now), "1 recorded letter · Earliest deadline in " .. case[2], "mail deadline " .. case[2])
+end
 now = previous.deadline + 1
 equal(mail:Summary(previous, now):find("Recorded deadline passed", 1, true) ~= nil, true, "past deadline is an observation, not a deletion claim")
 equal(mail:Validate({ at = 1, count = 1, total = 0, deadline = 5 }), nil, "invalid inbox totals rejected")
@@ -244,6 +249,8 @@ local oldMailboxRead, mailboxReads = GetInboxNumItems, 0
 local oldDate = date
 date = function(_, at) return "Time " .. tostring(at) end
 GetInboxNumItems = function() mailboxReads = mailboxReads + 1; return oldMailboxRead() end
+now = previous.deadline - 300; mail:Refresh()
+equal(mail.frame.rows[1].detail.text:find("Due in 5m", 1, true) ~= nil, true, "urgent mail shows minutes")
 now = previous.deadline - 7200; mail:Refresh()
 equal(mail.frame.rows[1].detail.text:find("in 2h", 1, true) ~= nil, true, "mail countdown uses the current server time")
 now = now + 3600; mail.frame.refresh.OnClick()
@@ -299,12 +306,20 @@ training.wishlistOnly, training.view = true, "class"; training:Open(); training.
 equal(training.frame.group.text, "Pinned training", "wishlist renders its own filtered group")
 equal(training.frame.rows[1].pin.label.text, "Unpin", "row exposes pinned state")
 training.frame.rows[1].pin.OnClick(); equal(training.db.wishlist[11], nil, "unpin updates stable rank selection")
+training.db.wishlist = {}
+training:Refresh()
+equal(training.frame.empty.text:find("Pin a spell", 1, true) ~= nil, true, "empty wishlist explains how to add training")
 Combat(true); training:TogglePin(snapshot.rows[1]); equal(training.db.wishlist[11], nil, "pin mutation blocked in combat")
 Combat(false); training.frame:Hide()
 training.db, training.wishlistOnly, training.view = oldTrainingDB, oldWishlist, oldView
 Suite.TrainingCatalog.Snapshot, training.ClassIcon = oldSnapshot, oldIcon
 local page = Suite.GUI.page
 Suite.GUI:OpenPage("whatsnew"); equal(Suite.GUI.page, "whatsnew", "What's New has a normal navigation route")
+for action, page in pairs({ newsLayout = "appearance", newsLeveling = "leveling", newsTalents = "talents", newsContacts = "mail", newsInventory = "tooltips", newsCrafting = "castbars", newsTraining = "training" }) do
+    Suite.GUI:Action(action)
+    equal(Suite.GUI.page, page, "What's New opens " .. page)
+    Suite.GUI:OpenPage("whatsnew")
+end
 Suite.GUI:Action("newsSupplies"); equal(Suite.GUI.page, "supplies", "release feature links directly to its settings")
 Suite.GUI:OpenPage(page)
 for _, key in ipairs(globals) do _G[key] = old[key] end

@@ -169,6 +169,7 @@ UnitLevel = function() return 20 end
 leveling:Render(false)
 local alert = leveling.frame.trainingAlert
 equal(alert:IsShown(), true, "fixed alert appears when the next rank is eligible")
+equal(rankHint:IsShown(), false, "the fixed alert replaces the duplicate rank reminder")
 equal(alert.label.text:find("Expert Leatherworking", 1, true) ~= nil, true, "fixed alert names the rank")
 local stepsCollapsed = Suite.db.professionLevelingStepsCollapsed
 Suite.db.professionLevelingStepsCollapsed = true
@@ -177,6 +178,7 @@ alert:OnClick()
 local jumpStep = leveling.frame.stepRows[3]
 equal(jumpStep.expanded, true, "alert expands the training step and the parent section")
 equal(jumpStep.rankPanels[150].rankChoices[1]:IsShown(), true, "alert opens the trainer choice list")
+rankChoices = jumpStep.rankPanels[150].rankChoices
 equal(leveling.frame.scroll.suiteOffset, jumpStep.stepOffset, "alert scrolls to the start of the training step")
 Suite.db.professionLevelingStepsCollapsed = stepsCollapsed
 equal(rankChoices[1].label.text, "Pin Telonis, Darnassus", "Alliance Expert trainer includes the zone")
@@ -193,7 +195,10 @@ rankChoices[1]:OnClick()
 equal(pins[#pins].map, 1456, "Horde rank training pins Thunder Bluff")
 SetProfession("Leatherworking", 125, 225); leveling:Refresh()
 equal(rankHint.text:find("Artisan Leatherworking", 1, true) ~= nil, true, "training Expert advances the reminder using the new cap")
-equal(rankChoices[1]:IsShown(), false, "old destinations hide once the cap increases")
+equal(jumpStep.rankPanels[150]:IsShown(), false, "old destinations hide once the cap increases")
+pinCount = #pins
+rankChoices[1]:OnClick()
+equal(#pins, pinCount, "hidden trainer destinations cannot change a waypoint")
 SetProfession("Cooking", 150, 150); leveling:Refresh(true)
 equal(rankHint.text:find("Buy and use the Expert Cookbook", 1, true) ~= nil, true, "book-based ranks show the purchase action")
 equal(alert:IsShown(), false, "a rank book does not display the trainer eligibility alert")

@@ -45,8 +45,21 @@ local function Money(copper)
     return string.format("%s%dg %ds %dc", sign, math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100)
 end
 
+-- Keep the account preference intact. Only a readable player level can
+-- change the cap decision, including when login precedes world entry.
+function Leveling:RefreshCap()
+    if not (Suite.db and Suite.IsReadable(Suite.db.levelingBar) and Suite.db.levelingBar == true
+        and Suite.IsReadable(Suite.db.levelingStopAt60) and Suite.db.levelingStopAt60 == true) then
+        self.stoppedAt60, self.levelPending = false, nil
+        return
+    end
+    local level = Read(UnitLevel, "player")
+    self.levelPending = not Integer(level, 1, 1000)
+    if not self.levelPending then self.stoppedAt60 = level >= 60 end
+end
+
 function Leveling:Enabled()
-    return Suite.db and Suite.IsReadable(Suite.db.levelingBar) and Suite.db.levelingBar == true
+    return not self.stoppedAt60 and Suite.db and Suite.IsReadable(Suite.db.levelingBar) and Suite.db.levelingBar == true
 end
 
 function Leveling:ValidateCheckpoint(saved)
@@ -90,6 +103,7 @@ function Leveling:InitializeCharacter(saved)
             if record then history[#history + 1] = record end
         end
     end
+    self.stoppedAt60, self.levelPending = false, nil
     self.historyTotal, self.journeyRuntime = nil, nil
     self.db = { history = history, position = Suite.BagSpace:InitializePosition(saved.position), checkpoint = self:ValidateCheckpoint(saved.checkpoint),
         locked = Suite.IsReadable(saved.locked) and saved.locked == true or false,
@@ -109,10 +123,13 @@ function Leveling:Archive(record, reason)
     self.historyTotal = nil
 end
 
-function Leveling:RecordCurrent()
+function Leveling:RecordCurrent(loggingOut)
     if not self.session then return end
-    self:SampleXP(); self:SampleMoney()
-    Suite.Journey:Sync(self)
+    -- PLAYER_LOGOUT can outlive the player unit. Preserve event samples so
+    -- teardown zeros cannot become spending or erase the last known level.
+    if not loggingOut then
+        self:SampleXP(); self:SampleMoney()
+    end
     Suite.Journey:ReconcileVendor(self, true)
     local s, elapsed = self.session, self:Seconds()
     local record = { version = 1, elapsed = Number(elapsed, 0, 315360000) and elapsed or 0,
@@ -188,7 +205,8 @@ function Leveling:SampleXP()
     end
     -- Level-up payloads can precede UnitLevel/UnitXP settling. Never interpret an
     -- early reset as a negative gain, nor replace the old boundary prematurely.
-    if self.expectedLevel and level < self.expectedLevel
+    if s.level and level < s.level
+        or self.expectedLevel and level < self.expectedLevel
         or s.level == level and s.lastXP and (xp < s.lastXP or maximum ~= s.maxXP) then
         self.pendingXP = (self.pendingXP or 0) + 1
         s.xpReadable = false
@@ -272,6 +290,7 @@ function Leveling:StartSession(restore)
         local ticker
         ticker = C_Timer.NewTicker(1, function()
             if self.ticker ~= ticker or not self.active or not self:Enabled() then return end
+            if (self.pendingXP or self.levelPending) and self:CheckLevelStop() then return end
             if self.pendingXP then self:SampleXP() end
             self:Render()
         end)
@@ -280,9 +299,19 @@ function Leveling:StartSession(restore)
     self:Render()
 end
 
+-- Use the normal shutdown path so RecordCurrent takes the final XP sample
+-- before archiving, even if frame changes must wait for combat to end.
+function Leveling:CheckLevelStop()
+    self:RefreshCap()
+    if not self.stoppedAt60 then return false end
+    if self.active or self.session or (self.db and self.db.checkpoint) then self:Stop() end
+    return true
+end
+
 function Leveling:OnWorld(initial, reloading)
     local first = not self.worldEntered
     self.worldEntered = true
+    if self:CheckLevelStop() then return end
     if not self:Enabled() then
         if self.db then self:Archive(self.db.checkpoint, "login"); self.db.checkpoint = nil end
         return
@@ -304,7 +333,7 @@ end
 
 function Leveling:SaveSession()
     if not self.active or not self.session or not self:Enabled() then return end
-    local record = self:RecordCurrent()
+    local record = self:RecordCurrent(true)
     Suite.Journey:SaveProgress(self)
     self.db.checkpoint = record
     self:CancelWork()
@@ -541,6 +570,7 @@ function Leveling:QueueSample()
         if self.work ~= work then return end
         self.work = nil
         if not self.active or not self:Enabled() then return end
+        if self:CheckLevelStop() then return end
         self:SampleXP()
         local state = self.journeyRuntime
         if state and state.reputationDirty then
@@ -571,7 +601,9 @@ function Leveling:OnEvent(event, value, ...)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if self.journeyRuntime and self.journeyRuntime.reputationDirty then self:QueueSample() end
     elseif event == "PLAYER_XP_UPDATE" or event == "UNIT_LEVEL" then
-        if Suite.IsReadable(value) and value == "player" then self:SampleXP(); self:Render() end
+        if Suite.IsReadable(value) and value == "player" and not self:CheckLevelStop() then
+            self:SampleXP(); self:Render()
+        end
     elseif event == "ENABLE_XP_GAIN" or event == "DISABLE_XP_GAIN" then self:SampleXP(); self:Render()
     elseif event == "PLAYER_LEVEL_UP" then
         if Integer(value, 1, 1000) then
@@ -581,18 +613,24 @@ function Leveling:OnEvent(event, value, ...)
     end
 end
 
+function Leveling:Stop()
+    Suite.Journey:ReconcileVendor(self, true)
+    if self.session then Suite.Journey:SaveProgress(self, true) end
+    if self.session then self:Archive(self:RecordCurrent(), "disabled")
+    elseif self.db and self.db.checkpoint then self:Archive(self.db.checkpoint, "disabled") end
+    self.active = false; self:CancelWork(); self:HideTooltip(); self:StopDrag(false)
+    if self.events then self.events:UnregisterAllEvents() end
+    Suite.pending.levelingPresentation = nil
+    self.session, self.expectedLevel, self.pendingXP, self.restorePending = nil, nil, nil, nil
+    if self.db then self.db.checkpoint = nil end
+    Suite.AfterCombat("leveling", function()
+        if not self:Enabled() and Accessible(self.frame) then self.frame:Hide() end
+    end)
+end
+
 function Leveling:Apply()
-    if not self:Enabled() then
-        Suite.Journey:ReconcileVendor(self, true)
-        if self.session then Suite.Journey:SaveProgress(self, true) end
-        if self.session then self:Archive(self:RecordCurrent(), "disabled")
-        elseif self.db and self.db.checkpoint then self:Archive(self.db.checkpoint, "disabled") end
-        self.active = false; self:CancelWork(); self:HideTooltip(); self:StopDrag(false)
-        if self.events then self.events:UnregisterAllEvents() end
-        Suite.pending.levelingPresentation = nil
-        self.session, self.expectedLevel, self.pendingXP, self.restorePending = nil, nil, nil, nil
-        if self.db then self.db.checkpoint = nil end
-    end
+    self:RefreshCap()
+    if not self:Enabled() then self:Stop(); return end
     Suite.AfterCombat("leveling", function()
         if not self:Enabled() then if Accessible(self.frame) then self.frame:Hide() end; return end
         if not self.db then self:InitializeCharacter(nil) end

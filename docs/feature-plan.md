@@ -1,5 +1,86 @@
 # Forever Suite feature plan
 
+## Target and focus crafting casts
+
+Castbars offers independent target and focus crafting toggles. Both default to off and work with native or custom sizes. Targeting or focusing someone mid-craft should show the ongoing cast, including outside combat. Each native bar supplies its own text, icon and progress. The player bar is unchanged.
+
+## Tool windows
+
+Keep the stocked filter reversible when all materials are covered. If any requirement cannot be identified, report incomplete coverage even when every visible row is stocked.
+
+Distinguish shopping previews from saved plans. Show the skill and scope for one saved profession and name the professions when combining plans. Dismissing the removal menu cancels confirmation.
+
+Keep profession skill visible during automatic recipe checks. Use one trainer shortcut for eligible ranks, with destinations available on demand. Reveal the source URL only for copying. Shopping previews identify the starting skill, whether saving adds or replaces a plan, and whether totals include other plans.
+
+Talent Builds labels the full leveling comparison in the sidebar. Green +N marks the next planned talent. Gold outlines identify a selected preview level or an active guided step.
+
+Mail Deadlines and the character summary show days and hours for long waits, hours and minutes below one day, and “under 1m” in the final minute.
+
+Contacts keeps edits open across groups and pages. A saved selection outside the current page is labeled in the editor. Empty lists explain the active group or search.
+
+Inventory keeps spaces and the cursor position while results refresh. Matching and saved searches ignore surrounding whitespace.
+Clear filters resets type, quality and record age while retaining the search and optional category name. The search field has its own clear button.
+
+Search hints disappear on focus and return when the field is empty and unfocused. Both Buffs to track and the Advanced learned-spell picker keep the page height stable while typing. Keep Rules distinguishes an empty reserve from an explicit zero and explains how to remove a reserve.
+
+Training Planner tooltips follow the spell under the pointer while scrolling. Use teal for the heading, green for level met, orange for upcoming spells, gold for prices, blue for the level and lavender for prerequisites. Keep text labels, show the base amount once in base mode and distinguish the original page of a search match from the filtered page counter.
+
+Inventory opens beside the shopping list when space permits. A material lookup names the item and distinguishes missing records from complete counts. Restore search returns to the original query, filters, page and scroll position across consecutive lookups and dismisses the old item link. Dashboard recording options live on Characters so inventory rows have room.
+
+Automatic recipe selection keeps the skill progress visible. Training points to the actual next group. A temporary planner hide during spellbook setup preserves the automatic association until the book closes or the player opens the planner independently.
+
+The auction Shopping list distinguishes no saved plans, completed plans, missing material data and a fully stocked filter. Keep manual supplies reachable with no profession plan. Enable Manage plans only when a saved plan or an unsaved preview exists.
+
+Contacts shows the character's server type in Preferences. When WoW returns blank labels and the character has no recorded or chosen type, offer six choices during login. Decide later defers until reload or relog. Keep existing choices separate by region and character. Confirm the full recipient after one click, including when the native field scrolls.
+
+Restock distinguishes an empty list from a shop with no matching offers. Show On or Off for each automatic purchase preference on both tabs. Keep this separate from the current selection. Disable Select available when every eligible offer is already selected. Explain unavailable vendor totals when journal tracking is off.
+
+Talent drafts highlight the active build and selected leveling step. Order shows the point number, icon, talent and rank. Moving a step follows it across pages. Browsing away clears selection so hidden steps cannot move. Notes and import review reserve space for scrolling and explain what gets shared.
+
+Talent Builds keeps all three native trees visible. Open the labeled button to browse Leveling or Endgame, resume a remembered preset or manage personal drafts. Leveling starts at the character's level when available. The wheel changes the preview level or pages through endgame points. First and Last jump directly to the ends. Only selected drafts expose editing controls. Red and green rank markers retain their meaning.
+
+Talent Builds explains how to start with an empty library and names the active full comparison. Endgame previews show six points per page with arrows and mouse wheel support. The comparison uses all 51 points throughout. Only leveling previews highlight a reference level.
+
+Automatic contact groups list their own members. All contacts stays first. Named groups retain direct and inherited membership controls. Show actionable empty states in Training Planner and Restock. Macro Builder distinguishes placeholder text from usable actions and keeps the selected row visible. Talent Builds explains when the native tab is unavailable. Keep Rules fills in delayed item names without clearing a draft.
+
+## Navigation and update notices
+
+Long sidebar labels can wrap to two lines. The Setup Guide reserves space for wrapped instructions in both layouts. Short settings pages should stay stationary. Castbars and Progress Bars share the meter field styling. Action Bars groups automatic buff ranks under Buff casting, separately from Proc popups.
+
+What's New has a direct sidebar destination in both layouts. Its NEW label pulses until the current version has been viewed on this account. Enabled features and overlap checks replace the settings content in place. Back returns to the original page, including an unapplied Setup Guide draft.
+
+## Leveling at 60
+
+- Session Summary and History use the same confirmed level range. Hide stale XP targets and estimates when milestones have advanced beyond the saved sample. Preserve archived amounts and partial flags. Logout checkpoints retain the last observed live balance and XP.
+
+The shared Leveling tracker has an opt-in **Stop tracking at level 60** switch. At 60 or higher the current session ends and the bar hides. History remains available. Characters below 60 follow the main switch. Existing profiles default to the previous behavior.
+
+## Player experience rollout — December 22, 2026
+
+The first pass adds page favorites, session history, direct access to enabled features, search states, a shopping filter and clearer training and Buyback feedback. Both settings layouts retain their existing destinations. The tabbed layout remains optional.
+
+### Second pass in the development checkout
+
+- **Shared controls.** More legible disabled actions, keyboard focus, dropdown navigation, original sidebar marks and wider tabs. Appearance provides account-wide size and compact spacing. A shorter screen reduces the scrolling viewport before shrinking type. Settings rows name scope and dependency states. Review defaults previews changed profile switches within a section.
+- **Home and setup.** Optional, reorderable cards for the last six sessions’ qualifying XP rates, recorded gold with character coverage, current leveling snapshots and a previous-session XP rate comparison where available, quick tools in both layouts, progress through the setup guide and updated What's New links. The existing layout stays the default.
+- **Materials and inventory.** Shopping List opens an exact item lookup with a return to the previous search. Results show separate bag and bank quantities where both exist, plus applicable shared keep rules. Tooltip totals can stand alone or show owners on Shift. Profession skill, session XP, class marks, talent modes and deadline emphasis use existing data.
+- **HUD.** Separate draggable preview toolbar, optional center guides and snapping, unlocked placement for Suite previews, four-second combat text and per-meter type and row presets. The minimap compresses narrow stat lines and indicates when the drawer is open. Right-clicking the grid lets players pin buttons ahead of the alphabetical list.
+- **Automation and reference.** Vendor settings can summarize confirmed amounts for a completed visit. README now leads with player tasks and links to the preserved detailed notes. The CurseForge description is a local draft.
+
+### Follow-up and native validation
+
+Use the [post-maintenance checklist](post-maintenance-checklist.md) before treating the new visuals or interactions as verified. The larger design ideas below describe the full direction. Some require a separate pass, including native bag changes after the right-click investigation, longer-term history graphs, additional planner layouts and public screenshots. No new native mail-send or talent-spending path is part of this work.
+
+### Original scope by player task
+
+- **Read and configure the Suite.** Audit typography, focus, contrast, spacing, dropdown layers, small-screen reflow, scale controls and density. Test the tabbed layout before changing defaults. Group dependent switches, surface scope and provide section resets with previews.
+- **Get started and return to a task.** Expand Home with optional summaries from enabled modules. Refine setup, overlap review, quick actions and navigation icons. Keep character alerts separate pending reconciliation with the earlier decision to skip that list.
+- **Find items and prepare supplies.** Resolve the outstanding native bag right-click issue before restructuring bag headers. Design item indicator priorities, storage breakdowns, inventory links, profession milestones, tooltip detail levels and filters. Keep incomplete quantities explicit.
+- **Arrange the HUD.** Bring existing previews together with alignment guides. Review meter density, combat alerts, castbars, minimap information and drawer usability with several modules active. Preserve native ownership and combat restrictions.
+- **Plan character progression.** Clarify talent planning versus spending, refine training and wishlist navigation, and improve character and journal summaries from existing records.
+- **Understand automation.** Review merchant summaries, mail recipients, deadlines, recoverability and notifications. Keep transaction changes separate from visual work.
+- **Discover and learn.** Reorganize the README and prepare a consistent screenshot set and public description after in-game review. Publishing requires separate authorization.
+
 ## Bag right-click investigation — December 20, 2026
 
 Keep bag search ownership and sort-button visibility under Blizzard control. Selector refresh only changes geometry. Development builds retain the last opening and latest clean-to-tainted opening independently of blocked clicks. The exact initiating operation remains unconfirmed.
@@ -23,7 +104,7 @@ Offer 48 endgame builds across all 27 specs, including separate Destruction Fire
 
 With Automatically sell junk enabled, Shift + middle-click a carried stack away from merchants and outside combat to toggle a one-time sale. A coin in the upper-left corner identifies marked stacks in your bags. Chat confirms changes and the tooltip explains each mark. The gesture preserves Blizzard's Shift + right-click actions. No item is deleted.
 
-## First login Contacts tip — December 13, 2026
+## First login Contacts tip — December 13, 2026 (superseded December 22)
 
 Show each new Suite character a brief explanation of how to find missing alts through /wfs contacts. Got it dismisses the notice. Open Preferences goes straight to the server type setting. Either choice replaces automatic opening of Preferences for these characters and leaves the server type unchanged.
 
@@ -449,7 +530,7 @@ Final offline validation: node scripts/check-addon.cjs passes 92 Lua 5.1 files, 
 
 ## Talent comparison badge colors — November 13, 2026
 
-Color +N missing-rank badges green for the active NEXT talent and red otherwise. Without an actionable next step, default to the lowest-level unfilled talent in the reference leveling order, including passive full-build/level views, no available points and live talents spent out of order. No Learn this build click required. Preserve OK/X colors, existing level-reference outlines and learning safety checks; fallback color is informational. Native appearance retest pending.
+Color +N missing-rank badges green for the active NEXT talent and red otherwise. Without an actionable next step, default to the lowest-level unfilled talent in the reference leveling order, including passive full-build/level views, no available points and live talents spent out of order. No Learn this build click required. Preserve green checks and red X marks, existing level-reference outlines and learning safety checks; fallback color is informational. Native appearance retest pending.
 
 ## Permanent tracking reminders — November 13, 2026
 
@@ -977,7 +1058,7 @@ Exclude armor kits and unidentified enhancement-category items from weapon-coati
 
 ## Automatic starter level helper — November 6, 2026
 
-Opening the starter level browser now automatically compares learned talents with the selected level: OK matches, +N missing ranks, X differences, and a LEVEL N outline marks that level's exact planned pick. Keep native ranks and Apply visible and show a comparison summary above the tree. Paging updates immediately without Learn this build. Unverified structural requirements no longer erase a safely mapped reference schedule; disclose reference-only status and block learning/customization. Missing identities/caps/choices remain hard failures. Native retest pending; the screenshot's specific unsupported requirement record is not yet diagnosed.
+Opening the starter level browser now automatically compares learned talents with the selected level: green checks for matches, +N missing ranks, X differences, and a LEVEL N outline marks that level's exact planned pick. Keep native ranks and Apply visible and show a comparison summary above the tree. Paging updates immediately without Learn this build. Unverified structural requirements no longer erase a safely mapped reference schedule; disclose reference-only status and block learning/customization. Missing identities/caps/choices remain hard failures. Native retest pending; the screenshot's specific unsupported requirement record is not yet diagnosed.
 
 ## Built-in class leveling plans — November 5, 2026
 

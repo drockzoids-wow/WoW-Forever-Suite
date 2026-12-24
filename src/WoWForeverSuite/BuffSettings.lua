@@ -23,8 +23,9 @@ local function Input(parent,x,y,width,callback)
     Suite.Theme:Font(f, 12);f:SetTextInsets(8,8,0,0)
     Suite.Theme:Field(f)
     f:SetScript("OnTextChanged",function()
-        if f.hint then f.hint:SetShown(f:GetText()=="") end
-        if not InCombatLockdown() then callback(f:GetText()) end
+        local value=f:GetText()
+        if not Text(value) then value="" end
+        if not InCombatLockdown() then callback(value) end
     end)
     f:SetScript("OnEnterPressed",function() f:ClearFocus() end)
     f:SetScript("OnEscapePressed",function() f:ClearFocus() end)
@@ -190,6 +191,18 @@ function View:Build()
     Label(choices,"Buffs to track",0,0,780,14,colors.teal)
     self.choiceSearch=Input(choices,0,-34,384,function(value) self.choiceQuery=value;self.page=1;self:Refresh() end)
     self.choiceSearch.hint=Label(self.choiceSearch,"Search by spell or class",8,-7,368,11,colors.muted)
+    -- Keep the scroll range from collapsing under the active search field.
+    local function SetupSearch(field)
+        Suite.Theme:SearchHint(field,field.hint)
+        field:HookScript("OnEditFocusGained",function()
+            self.searchHeight=self.panel:GetHeight()
+        end)
+        field:HookScript("OnEditFocusLost",function()
+            self.searchHeight=nil
+            if not InCombatLockdown() then self:Refresh() end
+        end)
+    end
+    SetupSearch(self.choiceSearch)
     self.filters={}
     for i,option in ipairs({{"mine","My class"},{"all","All classes"},{"hidden","Hidden"}}) do
         self.filters[option[1]]=Button(choices,option[2],396+(i-1)*130,-34,124,function() self.filter=option[1];self.page=1;self:Refresh() end)
@@ -238,6 +251,7 @@ function View:Build()
     Label(spells,"Choose a buff you can cast; adding a reminder never casts it. Combat reminders use your combat setting.",0,-28,780,11,colors.muted)
     self.search=Input(spells,0,-60,580,function(value) self.query=value;self.spellPage=1;self:Refresh() end)
     self.search.hint=Label(self.search,"Search your learned spells",8,-7,564,11,colors.muted)
+    SetupSearch(self.search)
     Button(spells,"Clear search",592,-60,188,function() self.query="";self.search:SetText("");self.spellPage=1;self:Refresh() end)
     self.spellEmpty=Label(spells,"",0,-108,780,11,colors.muted)
     self.results={}
@@ -346,8 +360,6 @@ function View:Refresh()
         return
     end
     if not self.appearanceOpen then Buffs:SetPreview(false) end
-    self.search.hint:SetShown(not self.query or self.query=="")
-    self.choiceSearch.hint:SetShown(not self.choiceQuery or self.choiceQuery=="")
     local scale,size=Buffs:DisplayOptions()
     self.scale.label:SetText("Bar scale: "..math.floor(scale*100+0.5).."%")
     self.size.label:SetText("Icon size: "..size.." px")
@@ -442,7 +454,8 @@ function View:Refresh()
             self.spellsHeight=start+math.max(1,math.ceil(#Suite.db.missingBuffCustom/2))*60+22
             self.spells:SetHeight(self.spellsHeight)
             self.spellPrev:SetEnabled(self.spellPage>1);self.spellNext:SetEnabled(self.spellPage*5<#list)
-            self.spellCount:SetText(#list==0 and "No learned spells match your search." or #list.." learned spells / Page "..self.spellPage)
+            local count=#list==1 and "1 learned spell" or #list.." learned spells"
+            self.spellCount:SetText(#list==0 and (complete and "No results" or "Loading spells…") or count.." / Page "..self.spellPage)
             self.savedTitle:SetText("Your custom reminders ("..#Suite.db.missingBuffCustom.." / 8)")
             for i,row in ipairs(self.saved) do
                 local record=Suite.db.missingBuffCustom[i];row:SetShown(record~=nil)
@@ -466,6 +479,6 @@ function View:Refresh()
         Place(self.visibility,y);y=y+224
         Place(self.spells,y);y=y+(self.spellsHeight or 650)
     end
-    self.panel:SetHeight(y+12)
+    self.panel:SetHeight(math.max(y+12,self.searchHeight or 0))
     if GUI.page=="buffs" then GUI:LayoutPage("buffs") end
 end

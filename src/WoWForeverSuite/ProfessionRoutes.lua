@@ -148,6 +148,10 @@ function Routes:UpdateBack()
     local button = leveling.frame and leveling.frame.recipeBack
     if InCombatLockdown() or not button then return end
     button:SetShown(self.holding ~= nil)
+    if leveling.frame.relatedSource then
+        local guide = leveling:SelectedGuide()
+        leveling.frame.relatedSource:SetShown(self.holding == nil and guide ~= nil and guide.relatedURL ~= nil)
+    end
     button:SetText(#self.history > 0 and "Back to recipe" or "Back to route")
 end
 function Routes:MaterialClick(row, button)

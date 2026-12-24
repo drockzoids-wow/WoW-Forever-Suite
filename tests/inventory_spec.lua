@@ -105,6 +105,25 @@ equal(first.bank, nil, "unvisited banks remain unknown")
 equal(first.bags.at, now, "snapshots record a readable server timestamp")
 equal(inventory.events.registered.PLAYER_LOGOUT, true, "logout flushes the current character")
 local initial = Hover({ id = 100 })
+do
+    local detail, shift = Suite.db.inventoryDetail, IsShiftKeyDown
+    Suite.db.inventoryDetail = "total"
+    local short = Hover({ id = 100 })
+    equal(HasLine(short, "Inventory")[2], "|cff80bfffKnown total:|r 15", "totals mode preserves incomplete status")
+    equal(HasLine(short, "First"), nil, "totals mode omits owners")
+    Suite.db.inventoryDetail = "shift"
+    for _, state in ipairs({ false, { secret = true } }) do
+        IsShiftKeyDown = function() return state end
+        local compact = Hover({ id = 100 })
+        equal(HasLine(compact, "First"), nil, "released or unreadable Shift hides owners")
+        equal(HasLine(compact, "Inventory")[2], "|cff80bfffKnown total:|r 15", "Shift mode retains known totals")
+    end
+    IsShiftKeyDown = function() return true end
+    equal(HasLine(Hover({ id = 100 }), "First") ~= nil, true, "Shift reveals owner rows on hover")
+    IsShiftKeyDown = function() return false end
+    equal(HasLine(Hover({ id = 100 }), "First"), nil, "next hover after releasing Shift hides owners")
+    Suite.db.inventoryDetail, IsShiftKeyDown = detail, shift
+end
 equal(HasLine(initial, "Inventory")[2], "|cff80bfffKnown total:|r 15", "unknown bank gives a known subtotal with blue label and white value")
 equal(HasLine(initial, "First")[2], "|cff80bfffBags:|r 15", "unvisited bank is hidden without a question mark or trailing comma")
 equal(HasLine(initial, "First")[1]:find("UI-CharacterCreate-Classes:16:16:0:0:256:256:64:127:0:64", 1, true) ~= nil,

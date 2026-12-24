@@ -10,7 +10,7 @@ GUI.contentWidth = CONTENT_WIDTH
 local palette = {
     background = Suite.Theme.background, sidebar = Suite.Theme.sidebar,
     error = { 1, 0.3, 0.3 }, row = Suite.Theme.row, accent = Suite.Theme.accent,
-    text = { 0.95, 0.97, 1 }, muted = Suite.Theme.secondary, gold = { 0.9, 0.72, 0.4 },
+    text = Suite.Theme.text, muted = Suite.Theme.secondary, gold = { 0.9, 0.72, 0.4 },
 }
 
 local function Fill(frame, color)
@@ -33,21 +33,22 @@ local pages = {
         { key = "updateNotifications", label = "Update notifications", help = "Warn once per login or reload when another Suite user has a newer version.\nChecks nearby players, guild and groups; check CurseForge to download updates." },
         { action = "supportOpen", label = "Open support report", help = "Copy client/build details, feature switches and capability reasons.\nNames, contacts, chat, inventory contents and private notes are omitted." },
         { passive = true, label = "Current status in chat", help = "Use /wfs status, including during combat. /wfs support also captures in combat;\nrun it again afterward to copy that snapshot. Refresh captures current state." },
-        { action = "enabledFeatures", label = "Review enabled features", help = "See enabled switches and options, their settings scope and links to their controls.\nSaved On options includes preferences waiting for a main feature." },
+        { action = "enabledFeatures", label = "Review enabled features", help = "See enabled switches and options, their settings scope and links to their controls.\nSaved On options include preferences waiting for a main feature." },
         { action = "addonOverlap", label = "Review possible addon overlap", help = "Check known addons that may offer the same tools as your enabled Suite features.\nPresence is only a hint; matching options may be off. No settings change automatically." },
     }, note = "Reports are snapshots. Refresh to capture current reasons. Ready means capabilities are present;\nit does not verify gameplay, visuals or taint safety. Nothing is uploaded automatically." },
-    whatsnew = { title = "What's New", singleColumn = true, description = "Recent additions · Choose a feature to find its controls.", rows = {
-        { action = "newsTraining", label = "Pin your next training", help = "Pin class skills and ranks in Training Planner. Review their estimated total\nwith trained skills excluded, then choose base or recorded prices." },
-        { action = "newsSupplies", label = "Keep a supply checklist", help = "Choose item targets for this character and see what your bags are missing.\nCarried-item tracking starts off; purchases and item use stay manual." },
-        { action = "newsMail", label = "Watch recorded mail deadlines", help = "Optionally record mailbox deadlines during visits and review them across alts.\nSaved times show when they were checked; login reminders flag nearby deadlines." },
-        { action = "newsTalents", label = "Plan and learn talent builds", help = "Create drafts or browse your class leveling starter.\nPreview planned levels and follow the build through native talent learning." },
-        { action = "newsContacts", label = "Organize your contacts anywhere", help = "Edit full names, categories and notes away from the mailbox.\nFind contacts with search and category filters." },
-        { action = "newsMacros", label = "More class macros", help = "Find leveling and PvP utilities for your class, alongside supply macros.\nPreview and explicitly create each recipe; native spell rules still apply." },
-        { action = "newsShortcuts", label = "Open Blizzard tools quickly", help = "Optional chat shortcuts open key bindings, Edit Mode, macros and more.\nExisting commands keep priority; enable shortcuts in their settings." },
-    }, note = "New tracking features start off independently. Find this page in Suite Settings or type /wfs whatsnew.\nOpening a feature's settings keeps your existing choices." },
+    whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. Suite.version .. " · Choose a feature to find its controls.", rows = {
+        { action = "newsLayout", label = "Make the Suite easier to read", help = "Adjust window size and row spacing. Pin favorite pages to Home\nand arrange HUD previews together." },
+        { action = "newsLeveling", label = "Stop tracking at level 60", help = "Save your session and hide the tracker at 60 while keeping it active\non characters who are still leveling." },
+        { action = "newsTalents", label = "Compare talent builds", help = "Check the next suggested rank, review your leveling order and see\npending changes before applying them in the talent tree." },
+        { action = "newsSupplies", label = "Shop for profession materials", help = "Hide stocked materials or right-click a row to find stock across characters.\nShift-click to fill the auction search, then click Search." },
+        { action = "newsContacts", label = "Find alts and guild members", help = "Contacts uses your character’s server type. If WoW can’t identify it,\nchoose the correct type for this character." },
+        { action = "newsInventory", label = "Choose inventory tooltip detail", help = "See all owners, show totals only or hold Shift when hovering for details." },
+        { action = "newsCrafting", label = "Show crafting casts", help = "Turn on crafting progress separately for your target and focus." },
+        { action = "newsTraining", label = "Review training costs", help = "Check requirements and compare base costs with recorded trainer prices." },
+    }, note = "Open What's New from the sidebar or type /wfs whatsnew. Opening a settings page keeps your choices." },
     supplies = { title = "Supply Checklist", singleColumn = true, description = "Plan the items you want to carry for your next trip.", rows = {
         { action = "suppliesOpen", label = "Open Supply Checklist", help = "Drop an item into the editor, or paste an ID/link, then Save target.\nHover rows for item details; click to edit. Targets save per character." },
-        { key = "supplyChecklist", label = "Track carried supplies", help = "Starts off. Count current bags while the checklist is open.\nBank stock is excluded; unreadable inventory is shown as unavailable." },
+        { key = "supplyChecklist", label = "Track carried supplies", help = "Count current bags while the checklist is open.\nBank stock is excluded; unreadable inventory is shown as unavailable." },
         { key = "merchantRestock", label = "Merchant restocking", help = "Review shortages when opening a merchant that sells your checklist items.\nEnable Automatic Purchase on individual items to buy them on later visits." },
         { action = "restockOpen", label = "Open Restock list", help = "Edit saved targets and Automatic Purchase settings anywhere.\nVendor offers appear when a shop is open." },
         { key = "professionShopping", label = "Track profession shopping stock", help = "Record bags on each character and banks when visited.\nProfession plans subtract all recorded stock; shared banks count once." },
@@ -56,24 +57,29 @@ local pages = {
         { action = "shoppingOpen", label = "Open profession shopping list", help = "Review material targets; Shift-click items for auction search or chat.\nA small Shopping list button is available above the auction house when tracking is on." },
     }, note = "Open directly with /wfs checklist. Targets remain available with tracking off." },
     shortcuts = { title = "Chat Shortcuts", singleColumn = true, description = "Open familiar Blizzard tools with a short chat command.", rows = {
-        { key = "chatShortcuts", label = "Enable chat shortcuts", help = "Starts off. Existing commands from the game or other addons take priority.\nUse /wfs commands for the list, or /wfs followed by a shortcut if its alias is taken." },
+        { key = "chatShortcuts", label = "Enable chat shortcuts", help = "Existing commands from the game or other addons take priority.\nUse /wfs commands for the list, or /wfs followed by a shortcut if its alias is taken." },
         { passive = true, label = "/kb  ·  Quick Keybind", help = "Hover an action button and press a key using Blizzard's binding mode." },
         { passive = true, label = "/edit  ·  Edit Mode     /binds  ·  Key bindings", help = "Arrange your HUD or open the full list of keyboard bindings." },
         { passive = true, label = "/macros  ·  Macros     /cal  ·  Calendar", help = "Open Blizzard's macro editor or calendar." },
         { passive = true, label = "/settings  ·  Settings     /addons  ·  AddOns     /rl  ·  Reload UI", help = "Open game options, manage addons, or reload the interface." },
     }, note = "Available outside combat. Binding and layout changes use Blizzard's normal controls.\nDisabling shortcuts releases their aliases. /wfs macros still opens the Suite Macro Builder." },
     talents = { title = "Talent Builds", description = "Explore builds on your talent tree without spending points.", rows = {
-        { key = "talentPlanner", label = "Talent build planner", help = "Add a build library beside the native talent window.\nStarts off. Drafts are shared across your characters of the same class." },
+        { key = "talentPlanner", label = "Talent build planner", help = "Add a build library beside the native talent window.\nDrafts are shared across your characters of the same class." },
         { key = "talentPlannerRules", label = "Limit to current level", help = "On: also enforce your current level and earned point budget.\nOff: plan ahead. Tree tiers and prerequisites always apply." },
         { key = "talentPlannerFullBuild", label = "Always show full build information", help = "Show the current spec's remembered comparison even with Builds closed.\nLeveling builds show the full level-60 plan. Talent points are spent manually." },
         { action = "talentsOpen", label = "Open Talent Builds", help = "Create an empty draft or copy the native tree, then edit its overlay.\nLeft-click adds ranks; right-click removes. Drafts save automatically." },
     }, note = "Tree tiers and prerequisites always apply. Turn Limit to current level off to plan ahead.\nSuite build codes work with this planner. Selecting a draft never applies talents." },
-    appearance = { title = "Appearance", description = "Choose your settings layout and Suite border color.", rows = {
+    appearance = { title = "Appearance", description = "Adjust settings size and spacing, try tabbed navigation or change Suite borders.", rows = {
         { action = "navigationPreview", label = "Preview tabbed layout", help = "Try the new sidebar, tabs and Home shortcuts. Both layouts use your existing settings.\nChoose Exit layout preview in the header to switch back." },
+        { action = "settingsScale", label = "Settings window size", help = "Choose a preferred size for this account. The window shrinks to fit smaller screens." },
+        { action = "settingsDensity", label = "Settings row spacing", help = "Compact fits more settings on screen without reducing text size." },
+        { action = "homeSummaries", label = "Home summaries", help = "Show, hide or move a summary first for this account. Open Home to refresh its numbers." },
+        { action = "hudLayout", label = "Arrange HUD elements", help = "Position Suite previews against center guides outside combat. Live features stay optional." },
     },
         note = "Applies to borders added or styled by the Suite. Changes during combat apply when combat ends." },
     leveling = { title = "Leveling", description = "Your XP, gold and pace in one compact tracker.", rows = {
         { key = "levelingBar", label = "Leveling tracker", help = "Stack XP/hour, net gold/hour, level progress and time to level.\nStarts at the top left. Drag its unlocked header; position saves per character." },
+        { key = "levelingStopAt60", label = "Stop tracking at level 60", help = "Save the session and hide the tracker at level 60. Characters below 60 keep tracking." },
         { action = "levelingLock", label = "Lock tracker", help = "Locked clicks pass through; hover details remain available.\nThe header lock and minimize buttons stay clickable." },
         { action = "levelingMinimize", label = "Minimize tracker", help = "Show only the Leveling header. Tracking continues while minimized.\nClick the header's + button to expand it again." },
         { action = "levelingSession", label = "Start a new session", help = "Save this session in the log and start fresh. Rates appear after one minute.\nReload keeps the session; a fresh login starts a new one. Idle time counts." },
@@ -83,18 +89,20 @@ local pages = {
         { key = "modifierDisenchant", label = "Modifier-click Disenchant", help = "Hold the selected modifier and left-click highlighted bag equipment.\nDisenchant destroys the item; the character must know the spell." },
         { action = "disenchantModifier", label = "Modifier key", help = "Choose Alt, Ctrl or Shift. Hold only that modifier.\nEquipped gear, bank items, locked slots and combat are excluded." },
         { key = "autoReplaceEnchant", label = "Automatically replace existing enchants", help = "Enchanters: skip Yes when replacing an enchant on your gear or through trade.\nThe old enchant is lost. You still choose the enchant and item; unavailable in combat." },
-        { key = "professionLeveling", label = "Profession leveling guides", help = "Add Leveling to the profession window. Starts off. Collapse materials and steps separately.\nChoose any profession from the dropdown; Current returns to your open profession.\nUse Materials first / Current first in the guide header to change the order." },
-        { key = "professionLevelingAutoRecipe", label = "Select current leveling recipe", help = "While the guide is open and showing your active profession, select the current step's learned recipe on opening or a recipe-range change. Starts on.\nClosing the guide leaves your recipe choice alone. Crafting stays manual; waits for active crafting to finish. Reopen the profession after combat." },
+        { key = "professionLeveling", label = "Profession leveling guides", help = "Add Leveling to the profession window. Collapse materials and steps separately.\nChoose any profession from the dropdown; Current returns to your open profession.\nUse Materials first / Current first in the guide header to change the order." },
+        { key = "professionLevelingAutoRecipe", label = "Select current leveling recipe", help = "While the guide is open and showing your active profession, select the current step's learned recipe on opening or a recipe-range change.\nClosing the guide leaves your recipe choice alone. Crafting stays manual; waits for active crafting to finish. Reopen the profession after combat." },
     }, note = "Only uncommon, rare or epic weapons and armor are offered.\nThe game makes the final skill and eligibility check. Nothing is disenchanted automatically." },
     training = { title = "Training Planner", description = "Review class skills, future training costs and weapon trainers.", rows = {
         { action = "trainingOpen", label = "Open Training Planner", help = "Browse class skills through level 60; pin ranks to a wishlist with estimated costs.\nWeapon trainers include locations, class eligibility and base costs." },
-        { key = "trainingPlanner", label = "Record trainer offerings", help = "Save class skills separately from weapon trainer visits.\nStarts off. Training purchases remain manual." },
+        { key = "trainingPlanner", label = "Record trainer offerings", help = "Save class skills separately from weapon trainer visits.\nTraining purchases remain manual." },
         { key = "trainingSpellbook", label = "Show with spellbook", help = "Open your class catalog with the spellbook while recording is enabled.\nClosing the spellbook dismisses its companion." },
         { key = "trainingAuto", label = "Show Training Planner at trainers", help = "Open Class or Weapons beside the trainer after offerings arrive.\nClosing the planner dismisses it for that visit." },
         { key = "trainingLevelUp", label = "Show Training Planner on level up", help = "Review the built-in catalog after leveling while recording is enabled.\nWeapon trainer visits keep their own list." },
     }, note = "The built-in level 1–60 catalog works without trainer recording. Base costs exclude discounts; visits add recorded prices. Enable recording for automatic openings. Purchases stay manual." },
-    castbars = { title = "Castbars", description = "Adjust player, target and focus castbar sizes. Native positions are kept.", rows = {},
-        note = "Each bar is optional. Turning custom size off restores its native dimensions.\nPreview ends on leaving this page or a real cast; combat cleanup waits until combat ends." },
+    castbars = { title = "Castbars", description = "Adjust player, target and focus castbar sizes. Native positions are kept.", rows = {
+        { key = "targetCraftingCasts", label = "Show crafting casts on target", help = "See what your target is crafting on the target frame.\nWorks with the default castbar size, even outside combat." },
+        { key = "focusCraftingCasts", label = "Show crafting casts on focus", help = "See what your focus is crafting while targeting someone else.\nWorks with the default castbar size, even outside combat." },
+    }, note = "Reset restores the selected bar’s native size. Preview ends when you leave this page or a real cast starts." },
     audio = { title = "Audio", description = "Keep game sound with the Windows playback device you choose.", rows = {
         { key = "audioSync", label = "Follow Windows audio device", help = "Switch game sound when your default Windows playback device changes.\nUses System Default output; refreshing may briefly interrupt sound." },
         { action = "audioRefresh", label = "Sync now", help = "Refresh game sound for your current Windows default device.\nWaits until movies and cinematics finish." },
@@ -111,7 +119,7 @@ local pages = {
     } },
     minimap = { title = "Minimap", description = "A compact header, a clear map, and coordinates you can share.", rows = {
         { key = "minimapButton", label = "Minimap button", help = "Show the Suite settings button. /wfs works when hidden." },
-        { key = "minimapDrawer", label = "Addon button drawer", help = "Click the grid button to open addons; drag it around the map." },
+        { key = "minimapDrawer", label = "Addon button drawer", help = "Click the grid to open addons. Right-click to pin favorites. Drag to move the grid." },
         { key = "squareMinimap", label = "Square map and header", help = "Expand the shorter side for a square map. Size and move it in Edit Mode.\nKeeps the header and clock; turning this off restores the native shape." },
         { key = "minimapStats", label = "Stats row", help = "A slim row below the coordinates. Click to open Forever Suite." },
         { key = "showFPS", label = "Frame rate", help = "Show frames per second in the enabled stats row." },
@@ -143,8 +151,10 @@ local pages = {
         { key = "classNames", label = "Class color names", help = "Use each player's class color for their tooltip name." },
         { key = "unitLevelColors", label = "Level difficulty colors", help = "Color the level number in unit tooltips by difficulty relative to your level.\nAdd a black outline to target and focus level numbers." },
         { key = "professionUsage", label = "Profession material uses", help = "Show professions and skill ranges from the leveling guides.\nThese are guide recipe ranges, not every possible use or recipe difficulty." },
+        { action = "inventoryDetail", label = "Inventory tooltip detail", help = "In Shift for owners mode, hold Shift before hovering an item to see who has it." },
     }, note = "Player equipment details depend on inspect range and availability. New inspect requests pause during combat." },
-    macros = { title = "Useful macros, without the setup.", description = "Shared recipes and macros for your class. Choose, preview, then create.\nGeneral macros are shared; the last character to update sets their supplies.", rows = { hideMacroNamesRow },
+    macros = { title = "Useful macros, without the setup.", cardDescription = "Preview and create macros for your class and supplies.",
+        description = "Shared recipes and macros for your class. Choose, preview, then create.\nGeneral macros are shared; the last character to update sets their supplies.", rows = { hideMacroNamesRow },
         note = "Create never uses an item. Drag the macro from Blizzard's General tab onto your action bar." },
     camping = { title = "A quiet moment by the fire.", description = "Rest, share a camp object, and continue your journey.", rows = {
         { key = "campingBar", label = "Camping bar", help = "Show a small bar while the Campfire Nearby buff is active.\nYour carried camp objects appear automatically, with counts and cooldowns." },
@@ -153,8 +163,8 @@ local pages = {
         { action = "campingReset", label = "Reset bar position", help = "Return the camping bar to its starting position." },
     }, note = "Rest and place objects outside combat. Camp capacity, profession requirements and shared cooldowns still apply." },
     meters = { title = "Two views of the fight.", description = "Suite colors, familiar bars, and independent metric and fight menus.", rows = {
-        { key = "damageMeters", label = "Damage meters", help = "Show two configurable windows using the game's recorded fights." },
-    }, note = "Drag the dotted header area to move; either lower corner resizes. Ctrl+scroll also resizes. Alt+drag detaches; Ctrl+right-click resets." },
+        { key = "damageMeters", label = "Damage meters", help = "Show up to three windows using the game's recorded fights. Choose a window below to customize it." },
+    }, note = "Unlock windows to drag the dotted header or resize from a lower corner. Ctrl+scroll also resizes.\nAlt+drag detaches a window. Ctrl+right-click resets its position." },
     buffs = { title = "Ready for the next pull.", description = "Missing buffs for you and your group, plus class upkeep.\nClickable outside combat; optional passive combat reminders.", rows = {
         { key = "missingBuffs", label = "Missing buff bar", help = "Show reminders for missing buffs and class upkeep." },
         { key = "missingBuffSelf", label = "My missing buffs", help = "Show learned group buffs you can cast on yourself." },
@@ -204,10 +214,10 @@ local pages = {
     }, note = "NPCs and vehicles keep their normal health bars. Party and raid use Blizzard's class color setting.\nThreat appears for enemy NPCs; -- means no percentage is available." },
     mail = { title = "A familiar name, a quicker letter.", description = "One place for contacts, groups and mail recipients.", rows = {
         { action = "mailBook", label = "Open Contacts", help = "Browse contacts, edit notes and organize groups in one window.\nThe same window is used beside Send Mail." },
-        { key = "mailHelper", label = "Show Contacts with Send Mail", help = "Open the shared Contacts window beside Send Mail.\nSelect a contact, then Use as recipient to fill To." },
+        { key = "mailHelper", label = "Show Contacts with Send Mail", help = "Open Contacts beside Send Mail.\nClick a contact to fill To. You still choose when to send." },
         { key = "mailRememberRecipient", label = "Remember recipient", help = "Keep the recipient in the To field after a successful send.\nClosing the mailbox clears it for the next visit." },
         { action = "mailDeadlines", label = "Review mail deadlines", help = "Review recorded mailbox deadlines for characters in this region.\nVisit each mailbox to refresh; saved mail may have changed." },
-        { key = "mailExpiry", label = "Record mail deadlines and remind at login", help = "Starts off. Record the earliest deadline when visiting a mailbox.\nAt login, flag deadlines within three days or already passed; partial inboxes are labelled." },
+        { key = "mailExpiry", label = "Record mail deadlines and remind at login", help = "Record the earliest deadline when visiting a mailbox.\nAt login, flag deadlines within three days or already passed; partial inboxes are labelled." },
     }, note = "Open Contacts here or type /wfs contacts anywhere outside combat. Saved contacts are immediately available for mailing.\nYour active character stays hidden from Send Mail; known alts fill missing last names when available." },
     chat = { title = "A quieter place for conversation.", description = "A clean chat panel using your active settings profile.", rows = {},
         note = "Click the small copy icon on chat, then drag across text and release to copy. A chat message reports the result. Click the icon again for normal chat." },
@@ -220,7 +230,7 @@ local pages = {
         { key = "autoVendor", label = "Automatically open vendor shops", help = "Open the shop when it is the only service and no quests remain listed.\nInformational chat is ignored; quests and several services wait for your choice.\nHold Shift when talking to keep the menu open." },
         { key = "vendorKnownItems", label = "Highlight already-known vendor items", help = "Green highlights and a checkmark mark learned or collected items.\nIncludes already-known recipes and collected pets; not ordinary bag contents." },
         { key = "merchantRestock", label = "Merchant restocking", help = "Review carried shortages and their cost when you open a merchant.\nOnly targets marked Automatic Purchase can buy without confirmation." },
-    }, note = "Buyback retains only the last 12 sold stacks. Later sales can displace them. Instant sales aren't recoverable.\nShop opening pauses for confirmations and menus with more than one shop." },
+    }, note = "Instant gray sales are permanent. Marked stacks use Buyback, which keeps only the last 12 individual sales.\nShop opening pauses for confirmations and menus with more than one shop." },
     quests = { title = "Keep your journey moving.", description = "Style your tracker and choose how conversations and looting are handled.", rows = {
         { key = "autoQuestPickup", label = "Automatically pick up quests", help = "Open and accept available quests, including low-level quests.\nIgnored quests and PvP confirmations stay manual." },
         { key = "autoQuestTurnIn", label = "Automatically turn in quests", help = "Complete ready quests with no reward choice or one item.\nChoose between multiple rewards yourself; gold costs stay manual." },
@@ -253,9 +263,28 @@ function GUI:Choose(anchor, options, current, apply)
 end
 
 function GUI:Action(action, anchor)
-    local news = { newsTraining = "training", newsSupplies = "supplies", newsMail = "mail", newsTalents = "talents", newsContacts = "mail", newsMacros = "macros", newsShortcuts = "shortcuts" }
+    local news = { newsLayout = "appearance", newsLeveling = "leveling", newsTalents = "talents", newsSupplies = "shopping", newsContacts = "mail", newsInventory = "tooltips", newsCrafting = "castbars", newsTraining = "training" }
     if news[action] then self:OpenPage(news[action])
     elseif action == "navigationPreview" then self:ToggleNavigationPreview()
+    elseif action == "settingsScale" then
+        local options = {}
+        for _, size in ipairs({ 85, 90, 100, 110, 120, 130 }) do
+            options[#options + 1] = { value = size, label = size .. "%" }
+        end
+        self:Choose(anchor, options, Suite.db.settingsScale, function(size)
+            Suite.db.settingsScale = size
+            self:FitToScreen(); self:RecoverPosition(); self:Select("appearance")
+        end)
+    elseif action == "settingsDensity" then
+        self:Choose(anchor, { { value = "standard", label = "Standard" }, { value = "compact", label = "Compact" } },
+            Suite.db.settingsDensity, function(value) Suite.db.settingsDensity = value; self:Select("appearance") end)
+    elseif action == "inventoryDetail" then
+        self:Choose(anchor, { { value = "full", label = "All owners" }, { value = "total", label = "Totals only" },
+            { value = "shift", label = "Shift for owners" } }, Suite.db.inventoryDetail, function(value)
+            Suite.Set("inventoryDetail", value); self:Select("tooltips")
+        end)
+    elseif action == "homeSummaries" then self:ChooseHomeSummaries(anchor)
+    elseif action == "hudLayout" then self:StartWorldPreview(self:HUDLayout())
     elseif action == "suppliesOpen" then Suite.ToggleWindow(Suite.SupplyChecklist, self.frame)
     elseif action == "shoppingOpen" then Suite.ToggleWindow(Suite.ShoppingList, self.frame)
     elseif action == "restockOpen" then Suite.ToggleWindow(Suite.MerchantRestock, self.frame)
@@ -321,7 +350,7 @@ function GUI:Action(action, anchor)
         self:Choose(anchor,{{value="personal",label="Personal gold"},{value="guild",label="Guild gold"}},Suite.db.repairSource,
             function(value) Suite.Set("repairSource",value);self:Select("vendor") end)
     elseif action == "junkMode" then
-        self:Choose(anchor,{{value="slow",label="Slow (Buyback available)"},{value="instant",label="Instant (permanent sales)"}},Suite.db.junkMode,
+        self:Choose(anchor,{{value="slow",label="Slow (Buyback available)"},{value="instant",label="Instant (permanent grays)"}},Suite.db.junkMode,
             function(value) Suite.Set("junkMode",value);self:Select("vendor") end)
     end
 end
@@ -347,12 +376,18 @@ function GUI:GetRow(index)
     row.switch.knob = row.switch:CreateTexture(nil, "OVERLAY")
     row.switch.knob:SetSize(12, 12)
     row.switch.knob:SetColorTexture(0.9, 0.94, 0.95)
-    row.value = Text(row, 11, palette.accent)
+    row.state = Text(row, 12, palette.accent)
+    row.state:SetPoint("TOPRIGHT", -62, -12); row.state:SetSize(82, 18); row.state:SetJustifyH("RIGHT")
+    row.scope = Text(row, 11, palette.muted)
+    row.scope:SetPoint("TOPRIGHT", -14, -33); row.scope:SetSize(134, 16)
+    row.scope:SetJustifyH("RIGHT"); row.scope:SetWordWrap(false)
+    row.value = Text(row, 12, palette.accent)
+    row.menuAlignRight = true
     row.value:SetPoint("RIGHT", -14, 0)
     row.value:SetJustifyH("RIGHT")
     row.value:SetSize(120, 17); row.value:SetWordWrap(false)
     Fill(row, palette.row)
-    row:SetScript("OnEnter", function() row:SetBackdropColor(0.09, 0.13, 0.145) end)
+    row:SetScript("OnEnter", function() row:SetBackdropColor(unpack(Suite.Theme.hover)) end)
     row:SetScript("OnLeave", function() Fill(row, row.baseColor or palette.row) end)
     row.rule = row:CreateTexture(nil, "BACKGROUND")
     row.rule:SetHeight(1); row.rule:SetPoint("BOTTOMLEFT"); row.rule:SetPoint("BOTTOMRIGHT")
@@ -383,6 +418,7 @@ function GUI:Select(key, view)
     end
     local page = Catalog:Page(key, preview)
     if not page then return end
+    if Suite.FeatureReview.frame and Suite.FeatureReview.frame:IsShown() then Suite.FeatureReview.frame:Hide() end
     if key ~= "leveling" then Suite.pending.levelingJournalLayout = nil end
     local previousPage, previousScroll = self.page, self.scrollOffset or 0
     self.pageScroll = self.pageScroll or {}
@@ -408,7 +444,10 @@ function GUI:Select(key, view)
     Suite.ProfileSettings:RefreshCaption()
     local dashboardTitle = Suite.CharacterDashboard.view == "inventory" and "Inventory" or "Characters"
     self.heading:SetText(preview and key == "characters" and dashboardTitle or page.title)
-    self.description:SetText(page.description)
+    self:UpdatePageShortcut()
+    local description = page.description
+    if key == "vendor" and Suite.Vendor.lastSummary then description = Suite.Vendor.lastSummary end
+    self.description:SetText(description)
     self.note:SetHeight(key == "setup" and 12 or 40)
     self.note:SetText(page.note or "Every tool is optional. Changes apply as you make them.")
     for i = 1, #page.rows do self:GetRow(i) end
@@ -469,6 +508,7 @@ function GUI:Select(key, view)
             header.page, header.firstRow = key, i
             header:SetPoint("TOPLEFT", 0, -offset)
             header.label:SetText(section)
+            header.reset:SetShown(#self:SectionChanges(key, i) > 0)
             header.indicator:SetText(collapsed and "+" or "-")
             header:Show()
             offset = offset + 25
@@ -478,14 +518,16 @@ function GUI:Select(key, view)
             row.baseColor = page.singleColumn and palette.background or palette.row
             Fill(row, row.baseColor); row.rule:SetShown(page.singleColumn == true)
             local top, gap, bottom = page.singleColumn and 10 or 16, page.singleColumn and 4 or 6, page.singleColumn and 10 or 16
+            local compact = page.singleColumn and Suite.db.settingsDensity == "compact"
+            if compact then top, gap, bottom = 6, 2, 6 end
             local nextSection = Catalog.sections[key] and Catalog.sections[key][i + 1]
             local paired = not page.singleColumn and (column > 0 or (i < #page.rows and not nextSection))
             local width = paired and (CONTENT_WIDTH - 16) / 2 or CONTENT_WIDTH
             row:SetWidth(width)
-            local textWidth = width - (data.passive and 28 or data.key and 82 or 154)
+            local textWidth = width - (data.passive and 28 or 162)
             row.label:SetText(data.label); row.label:SetWidth(textWidth)
             row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT", 14, -top)
-            row.label:SetWordWrap(true)
+            row.label:SetWordWrap(true); row.label:SetHeight(0)
             local labelHeight = 18 * math.max(1, math.ceil(#data.label / math.max(1, math.floor(textWidth / 7))))
             if row.label.GetStringHeight then
                 local measured = row.label:GetStringHeight()
@@ -497,6 +539,17 @@ function GUI:Select(key, view)
             row.switch:ClearAllPoints(); row.switch:SetPoint("TOPRIGHT", -14, -15)
             row.value:ClearAllPoints(); row.value:SetPoint("TOPRIGHT", -14, -17)
             local help = data.help
+            row.state:SetShown(data.key ~= nil); row.scope:SetShown(data.key ~= nil)
+            if data.key then
+                local ready, parent = Suite.FeatureReview:Ready(data.key)
+                local dependency = parent and Suite.FeatureReview:Entry(parent)
+                local active = Suite.db[data.key] == true
+                row.state:SetText(active and (ready and "On" or "Saved On") or "Off")
+                row.state:SetTextColor(unpack(active and (ready and palette.accent or palette.gold) or palette.muted))
+                local scope = Suite.FeatureReview:Scope(data.key)
+                row.scope:SetText(scope:match("^Shared") and "Shared profile" or scope)
+                if dependency then help = help .. "\nRequires " .. dependency.label .. "." end
+            end
             if data.action == "junkDetails" then
                 help = Suite.db.junkMode == "instant"
                     and "Instant gray sales need no confirmation and aren't recoverable.\nMarked stacks sell separately and appear in Buyback until replaced."
@@ -515,6 +568,7 @@ function GUI:Select(key, view)
             end
             local height = top + labelHeight + gap + helpHeight + bottom
             row.help:SetHeight(helpHeight)
+            if data.key then height = math.max(54, height) end
             row:SetHeight(height)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", column * ((CONTENT_WIDTH + 16) / 2), -offset)
@@ -523,7 +577,7 @@ function GUI:Select(key, view)
             if paired and column == 0 then column, pairedRow = 1, row
             else
                 if pairedRow then pairedRow:SetHeight(lineHeight); row:SetHeight(lineHeight) end
-                offset = offset + lineHeight + (page.singleColumn and 6 or 12); column, lineHeight, pairedRow = 0, 0, nil
+                offset = offset + lineHeight + (compact and 2 or page.singleColumn and 6 or 12); column, lineHeight, pairedRow = 0, 0, nil
             end
             row.label:SetText(data.label)
             row.help:SetText(help)
@@ -538,6 +592,10 @@ function GUI:Select(key, view)
             else
                 row.value:SetText((data.action == "bankColumns" or data.action == "combinedBagColumns") and (Suite.db[data.action] .. " slots")
                     or data.action == "buffWarning" and (Suite.db.missingBuffWarning .. "s")
+                    or data.action == "inventoryDetail" and (Suite.db.inventoryDetail == "total" and "Totals only"
+                        or Suite.db.inventoryDetail == "shift" and "Shift for owners" or "All owners")
+                    or data.action == "settingsScale" and (Suite.db.settingsScale .. "%")
+                    or data.action == "settingsDensity" and (Suite.db.settingsDensity == "compact" and "Compact" or "Standard")
                     or data.action == "navigationPreview" and (preview and "On" or "Off")
                     or data.action == "disenchantModifier" and Suite.ProfessionHelper:Modifier():upper()
                     or data.action == "campingPose" and Suite.Camping:GetPose().label
@@ -577,7 +635,26 @@ function GUI:FitToScreen()
     local width, height = UIParent:GetWidth(), UIParent:GetHeight()
     if not Suite.IsReadable(width) or not Suite.IsReadable(height) or type(width) ~= "number" or type(height) ~= "number"
         or width ~= width or height ~= height or width < 320 or height < 240 or width > 100000 or height > 100000 then return end
-    local scale = math.min(1, (width - 48) / WINDOW_WIDTH, (height - 48) / WINDOW_HEIGHT)
+    local preferred = Suite.db and Suite.db.settingsScale
+    if not Suite.IsReadable(preferred) or type(preferred) ~= "number" or not (preferred >= 85 and preferred <= 130) then preferred = 100 end
+    -- Give up some scroll area before shrinking the fonts on wide, short
+    -- displays. Keep the header, navigation and setup buttons at full size.
+    local target = math.min(preferred / 100, (width - 48) / WINDOW_WIDTH)
+    local cut = math.min(88, math.max(0, WINDOW_HEIGHT - math.floor((height - 48) / target)))
+    local scale = math.min(target, (height - 48) / (WINDOW_HEIGHT - cut))
+    if cut ~= (self.heightCut or 0) then
+        self:StopScrollDrags()
+        self.heightCut = cut
+        self.frame:SetHeight(WINDOW_HEIGHT - cut)
+        self.body:SetHeight(BODY_HEIGHT - cut)
+        if self.page then
+            local offset = self.scrollOffset or 0
+            self:LayoutNavigation(self.page)
+            if self.page == "setup" then self:RefreshSetup() end
+            self:LayoutPage(self.page)
+            self:ScrollTo(offset)
+        end
+    end
     if self.frame:GetScale() ~= scale then self:StopScrollDrags(); self.frame:SetScale(scale) end
 end
 
@@ -588,7 +665,7 @@ function GUI:RecoverPosition()
     local width, height = UIParent:GetWidth(), UIParent:GetHeight()
     -- CapturePosition validates the screen geometry and scale before arithmetic.
     local x, y = (position.x + 0.5) * width, (position.y + 0.5) * height
-    local halfWidth, halfHeight = WINDOW_WIDTH * position.scale / 2, WINDOW_HEIGHT * position.scale / 2
+    local halfWidth, halfHeight = WINDOW_WIDTH * position.scale / 2, (WINDOW_HEIGHT - (self.heightCut or 0)) * position.scale / 2
     local top = y + halfHeight
     -- Reopening recovers an unreachable header; dragging itself remains unrestricted.
     if x + halfWidth < 80 or x - halfWidth > width - 80 or top < 24 or top - 76 * position.scale > height - 24 then
@@ -611,6 +688,244 @@ function GUI:ResetPosition()
     end)
 end
 
+-- Only store stable page IDs. A preview-only destination stays pinned while
+-- the original layout is in use, without redirecting to an unrelated page.
+local function ShortcutLabel(id, preview)
+    if not Suite.IsReadable(id) or type(id) ~= "string" then return end
+    if id == "inventory" then return "Inventory" end
+    if id == "characters" then return "Characters" end
+    local page = Catalog:Page(id, preview)
+    if page and not page.directory then return page.title end
+end
+
+local function FavoritePages()
+    local list, seen = {}, {}
+    for _, id in ipairs(Suite.db.homeFavorites) do
+        if ShortcutLabel(id, true) and not seen[id] then
+            list[#list + 1], seen[id] = id, true
+        end
+    end
+    return list, seen
+end
+
+function GUI:UpdatePageShortcut()
+    local id = self.page
+    if id == "characters" and Suite.CharacterDashboard.view == "inventory" then id = "inventory" end
+    local button = self.favoriteButton
+    local visible = ShortcutLabel(id, self:NavigationPreviewEnabled()) ~= nil
+    button:SetShown(visible)
+    self.homeReview:SetShown(id == "overview")
+    self.heading:SetWidth((visible or id == "overview") and CONTENT_WIDTH - 194 or CONTENT_WIDTH)
+    if not visible then return end
+    local _, pinned = FavoritePages()
+    button.route = id
+    button.label:SetText(pinned[id] and "Remove from favorites" or "Add to favorites")
+    Suite.Theme:StyleAction(button, "normal", pinned[id])
+    self.recentPages = self.recentPages or {}
+    local recent = self.recentPages
+    for i = #recent, 1, -1 do if recent[i] == id then table.remove(recent, i) end end
+    table.insert(recent, 1, id)
+    recent[4] = nil
+end
+
+function GUI:ToggleFavorite()
+    if InCombatLockdown() then return end
+    local id = self.favoriteButton.route
+    if not ShortcutLabel(id, self:NavigationPreviewEnabled()) then return end
+    local list, pinned = FavoritePages()
+    if pinned[id] then
+        for i, value in ipairs(list) do if value == id then table.remove(list, i); break end end
+    else
+        table.insert(list, 1, id)
+    end
+    Suite.db.homeFavorites = list
+    self:UpdatePageShortcut()
+end
+
+function GUI:BuildShortcuts()
+    local preview = self:NavigationPreviewEnabled()
+    if not self.shortcuts then
+        self.shortcuts = CreateFrame("Frame", nil, self.homePanel)
+        self.shortcuts:SetPoint("TOPLEFT"); self.shortcuts:SetSize(780, 78)
+        self.shortcutRows = {}
+        for i, title in ipairs({ "Favorites", "Recent" }) do
+            local row = {}
+            self.shortcutRows[i] = row
+            local top = -(i - 1) * 40
+            row.title = Text(self.shortcuts, 13, palette.accent)
+            row.title:SetPoint("TOPLEFT", 0, top - 8); row.title:SetSize(124, 18); row.title:SetText(title)
+            row.hint = Text(self.shortcuts, 12, palette.muted)
+            row.hint:SetPoint("TOPLEFT", 132, top - 8); row.hint:SetSize(640, 18)
+            for j = 1, 3 do
+                local button = Suite.Theme:ActionButton(self.shortcuts, "", 210, 32)
+                row[j] = button
+                button:SetPoint("TOPLEFT", 132 + (j - 1) * 219, top)
+                button:SetScript("OnClick", function()
+                    if InCombatLockdown() or not button.route then return end
+                    local id = button.route
+                    if id == "inventory" or id == "characters" then self:Select("characters", id)
+                    else self:Select(id) end
+                end)
+            end
+        end
+        self.nextFavorites = Suite.Theme:ActionButton(self.shortcuts, "", 120, 32, function()
+            self.favoritePage = self.favoritePage % self.favoritePages + 1
+            self:BuildShortcuts()
+        end)
+        self.nextFavorites:SetPoint("TOPLEFT")
+    end
+    self.shortcuts:Show()
+    for i, list in ipairs({ FavoritePages(), self.recentPages or {} }) do
+        local row, available = self.shortcutRows[i], {}
+        for _, id in ipairs(list) do
+            if ShortcutLabel(id, preview) then available[#available + 1] = id end
+        end
+        local start = 0
+        if i == 1 then
+            self.favoritePages = math.max(1, math.ceil(#available / 3))
+            self.favoritePage = math.min(self.favoritePage or 1, self.favoritePages)
+            start = (self.favoritePage - 1) * 3
+            self.nextFavorites:SetShown(self.favoritePages > 1)
+            self.nextFavorites.label:SetText("Favorites " .. self.favoritePage .. "/" .. self.favoritePages .. " ›")
+            row.title:SetShown(self.favoritePages == 1)
+        end
+        row.hint:SetShown(#available == 0)
+        row.hint:SetText(i == 2 and "Pages you visit this session appear here."
+            or #list > 0 and "Your favorites are in the tabbed layout. Open Appearance to switch."
+            or "Choose Add to favorites on a page to keep it here across characters.")
+        for j = 1, 3 do
+            local button, id = row[j], available[start + j]
+            button.route = id
+            button:SetShown(id ~= nil)
+            if id then button.label:SetText(ShortcutLabel(id, preview)) end
+        end
+    end
+end
+
+local widgetNames = { gold = "Recorded gold", session = "Current session", history = "XP per hour" }
+
+local function HomeOrder()
+    local saved, order, seen = Suite.db.homeWidgets, {}, {}
+    if Suite.IsReadable(saved) and type(saved) == "table" then
+        for i = 1, 3 do
+            local key = saved[i]
+            if Suite.IsReadable(key) and type(key) == "string" and widgetNames[key] and not seen[key] then
+                order[#order + 1], seen[key] = key, true
+            end
+        end
+    end
+    return order, seen
+end
+
+function GUI:ChooseHomeSummaries(anchor)
+    local order, seen = HomeOrder()
+    local options = {}
+    for _, key in ipairs({ "gold", "session", "history" }) do
+        local name = widgetNames[key]
+        if seen[key] and order[1] ~= key then
+            options[#options + 1] = { label = "Move first · " .. name, value = { key, true } }
+        end
+        options[#options + 1] = { label = (seen[key] and "Hide · " or "Show · ") .. name, value = { key, not seen[key] } }
+    end
+    self:Choose(anchor, options, nil, function(choice)
+        local updated = choice[2] and { choice[1] } or {}
+        for _, key in ipairs(order) do
+            if key ~= choice[1] then updated[#updated + 1] = key end
+        end
+        Suite.db.homeWidgets = updated
+        self:Select("appearance")
+    end)
+end
+
+local function SessionRate(entry)
+    if entry and not entry.timePartial and not entry.xpPartial and not entry.xpPaused and entry.elapsed >= 60 then
+        return entry.xp * 3600.0 / entry.elapsed
+    end
+end
+
+local function HomeSnapshot(card, key)
+    if InCombatLockdown() then return "Unavailable", "Reopen outside combat" end
+    if key == "gold" then
+        local dashboard = Suite.CharacterDashboard
+        if not dashboard:Enabled() then return "Recording off", "Open Characters" end
+        local _, total, gold, known, limited, scoped = dashboard:Rows("")
+        if not scoped or total == 0 then return "No records", "Open Characters" end
+        return dashboard:Money(known > 0 and gold or nil),
+            known .. " of " .. total .. " balances known" .. (limited and " (limited)" or "")
+    end
+    local journal = Suite.Journey
+    if key == "session" then
+        if Suite.Leveling.stoppedAt60 then return "Off at level 60", "Open Leveling Tracker" end
+        if not Suite.db.levelingBar then return "Tracking off", "Open Leveling Tracker" end
+        local current = Suite.Leveling:Recap("Current")
+        if not current then return "No session", "Open Leveling Tracker" end
+        return current.xpPartial and "XP incomplete" or journal:Count(current.xp) .. " XP",
+            (current.timePartial and "Time incomplete" or journal:Duration(current.elapsed))
+            .. (current.goldPartial and "" or "   ·   " .. journal:Money(current.gold) .. " net")
+    end
+    local history = Suite.Leveling.db and Suite.Leveling.db.history or {}
+    local rates, peak = {}, 1
+    for i = math.max(1, #history - 5), #history do
+        local rate = SessionRate(history[i])
+        if rate then rates[#rates + 1], peak = rate, math.max(peak, rate) end
+    end
+    if #rates == 0 then return "No qualifying runs", "Needs a full minute of tracked XP" end
+    for i, rate in ipairs(rates) do
+        local bar = card.bars[i]
+        bar:SetHeight(math.max(1, 23 * rate / peak))
+        bar:Show()
+    end
+    return "Latest full · " .. journal:Count(rates[#rates]), #rates .. " of last " .. math.min(6, #history)
+end
+
+function GUI:BuildHomeSummaries(home)
+    self.homeSummaries = self.homeSummaries or {}
+    for _, card in ipairs(self.homeSummaries) do card:Hide() end
+    if not home then return 0 end
+    local order = HomeOrder()
+    if #order == 0 then return 0 end
+    local pitch = 792 / #order
+    for index, key in ipairs(order) do
+        local card = self.homeSummaries[index]
+        if not card then
+            card = Suite.Theme:ActionButton(self.homePanel, "", 252, 86)
+            card.label:Hide()
+            card.title, card.value, card.detail = Text(card, 12, palette.accent), Text(card, 15, palette.text), Text(card, 12, palette.muted)
+            card.title:SetPoint("TOPLEFT", 14, -8)
+            card.value:SetPoint("TOPLEFT", 14, -28)
+            card.detail:SetPoint("TOPLEFT", 14, -56)
+            card.bars = {}
+            for i = 1, 6 do
+                local bar = card:CreateTexture(nil, "ARTWORK")
+                bar:SetColorTexture(unpack(palette.accent))
+                bar:SetPoint("BOTTOMRIGHT", -14 - (6 - i) * 14, 12)
+                bar:SetWidth(10)
+                card.bars[i] = bar
+            end
+            card:SetScript("OnClick", function(button)
+                if InCombatLockdown() then return end
+                if button.key == "gold" then self:Select("characters", "characters"); return end
+                self.levelingRecord, self.levelingScope, self.levelingLogPage = nil, "Current", 1
+                self.levelingView = button.key == "history" and "History" or "Summary"
+                self:Select("leveling")
+                self:ScrollTo(self.controlsOffset or 0)
+            end)
+            self.homeSummaries[index] = card
+        end
+        card.key = key
+        card:ClearAllPoints(); card:SetPoint("TOPLEFT", (index - 1) * pitch, -84)
+        card:SetSize(pitch - 12, 86)
+        for _, bar in ipairs(card.bars) do bar:Hide() end
+        local value, detail = HomeSnapshot(card, key)
+        card.title:SetText(widgetNames[key])
+        card.value:SetSize(pitch - 40, 22); card.value:SetWordWrap(false); card.value:SetText(value)
+        card.detail:SetSize(pitch - (card.bars[1]:IsShown() and 130 or 40), 20)
+        card.detail:SetWordWrap(false); card.detail:SetText(detail)
+        card:Show()
+    end
+    return 96
+end
+
 function GUI:BuildHome(key)
     key = key or "overview"
     if not self.homePanel then
@@ -623,36 +938,49 @@ function GUI:BuildHome(key)
         entries = Catalog.previewHome
     elseif key == "overview" then
         for _, group in ipairs(Catalog.groups) do
-            if group.key ~= "overview" and not group.utility then entries[#entries + 1] = { group.directory, group.label, group.description } end
+            if group.key ~= "overview" and not group.direct and not group.utility then entries[#entries + 1] = { group.directory, group.label, group.description } end
         end
     else
         for _, entry in ipairs(Catalog.pageGroup[key].pages) do
-            entries[#entries + 1] = { entry[1], entry[2], pages[entry[1]].description }
+            local page = pages[entry[1]]
+            entries[#entries + 1] = { entry[1], entry[2], page.cardDescription or page.description }
         end
     end
-    panel:SetSize(780, math.ceil(#entries / 2) * 112 - 12)
+    local home = key == "overview"
+    local extra = self:BuildHomeSummaries(home)
+    local top, pitch = home and 88 + extra or 0, home and 98 or 112
+    if home then
+        self.favoritePage = 1
+        self:BuildShortcuts()
+    elseif self.shortcuts then self.shortcuts:Hide() end
+    panel:SetSize(780, top + math.ceil(#entries / 2) * pitch - (home and 8 or 12))
     if self.homeToolHeading then self.homeToolHeading:Hide() end
     for _, button in ipairs(self.homeToolButtons or {}) do button:Hide() end
-    if key == "overview" and not preview then
+    if home then
         if not self.homeToolHeading then
             self.homeToolHeading = Text(panel, 14, palette.text)
-            self.homeToolHeading:SetPoint("TOPLEFT", 0, -342); self.homeToolHeading:SetText("Open a tool")
+            self.homeToolHeading:SetText("Open a tool")
             self.homeToolButtons = {}
             for index, route in ipairs({ "characters", "training", "talents", "macros" }) do
                 local button = Suite.Theme:ActionButton(panel, route == "characters" and "Characters & inventory" or Catalog.labels[route], 186, 34)
-                button:SetSize(186, 34); button:SetPoint("TOPLEFT", (index - 1) * 198, -370)
+                button:SetSize(186, 34)
                 button:SetScript("OnClick", function()
                     if InCombatLockdown() then return end
                     if route == "training" then Suite.ToggleWindow(Suite.Training, nil, nil, self.frame)
                     elseif route == "talents" then Suite.TalentPlanner:Toggle()
+                    elseif route == "characters" then self:Select(route, "characters")
                     else self:Select(route) end
                 end)
                 button.page = route; self.homeToolButtons[index] = button
             end
         end
-        self.homeToolHeading:Show()
-        for _, button in ipairs(self.homeToolButtons) do button:Show() end
-        panel:SetHeight(410)
+        local toolsTop = (preview and 288 or 386) + extra
+        self.homeToolHeading:ClearAllPoints(); self.homeToolHeading:SetPoint("TOPLEFT", 0, -toolsTop); self.homeToolHeading:Show()
+        for index, button in ipairs(self.homeToolButtons) do
+            button:ClearAllPoints(); button:SetPoint("TOPLEFT", (index - 1) * 198, -toolsTop - 24)
+            button:Show()
+        end
+        panel:SetHeight(toolsTop + 58)
     end
     panel:Show()
     for _, card in ipairs(self.homeCards) do card:Hide() end
@@ -665,7 +993,7 @@ function GUI:BuildHome(key)
         card:SetBackdropColor(unpack(palette.row))
         card.label = Text(card, 14, palette.text); card.label:SetPoint("TOPLEFT", 18, -17)
         card.label:SetSize(330, 22); card.label:SetWordWrap(false)
-        card.help = Text(card, 11, palette.muted); card.help:SetPoint("TOPLEFT", 18, -44)
+        card.help = Text(card, 12, palette.muted); card.help:SetPoint("TOPLEFT", 18, -44)
         card.help:SetSize(346, 42); card.help:SetWordWrap(true); card.help:SetJustifyV("TOP"); card.help:SetText(entry[3])
         card.arrow = Text(card, 16, palette.accent); card.arrow:SetPoint("TOPRIGHT", -16, -16); card.arrow:SetText("›")
         card:SetScript("OnClick", function()
@@ -680,8 +1008,8 @@ function GUI:BuildHome(key)
         card:SetScript("OnLeave", function() Suite.Theme:Backdrop(card, 0.35) end)
         self.homeCards[index] = card
         end
-        card:SetSize(382, 100); card:ClearAllPoints()
-        card:SetPoint("TOPLEFT", ((index - 1) % 2) * 398, -math.floor((index - 1) / 2) * 112)
+        card:SetSize(382, home and 90 or 100); card:ClearAllPoints()
+        card:SetPoint("TOPLEFT", ((index - 1) % 2) * 398, -top - math.floor((index - 1) / 2) * pitch)
         card.page, card.action, card.view = entry[1], entry.action, entry.view
         card.label:SetText(entry[2]); card.help:SetText(entry[3]); card:Show()
     end
@@ -748,6 +1076,7 @@ function GUI:BuildLevelingLog()
         card:SetSize(cardWidth, 66); Fill(card, palette.row)
         card.caption = Label(card, 11, palette.muted, 12, -10, cardWidth - 24, 16)
         card.value = Label(card, 19, palette.text, 12, -32, cardWidth - 24, 26)
+        if index == 6 then card.progress = Suite.Theme:Progress(card, cardWidth, 63) end
         self.levelingCards[index] = card
     end
     local detailY = math.ceil(6 / columns) * 78 + 8
@@ -845,6 +1174,9 @@ function GUI:RefreshLevelingLog()
     local summary, model
     if view == "Summary" then summary = journal:Summary(record, scope)
     else model = journal:Rows(feature, record, scope, view, self.levelingLootSort or "quantity", self.levelingLootDescending ~= false) end
+    if summary and not record and feature.stoppedAt60 then
+        summary.note = "Tracking stops at level 60. Turn off Stop tracking at level 60 to resume."
+    end
     local rows = model and model.rows or {}
     local pages = math.max(1, math.ceil(#rows / 6))
     self.levelingLogPage = math.max(1, math.min(self.levelingLogPage or 1, pages))
@@ -862,6 +1194,9 @@ function GUI:RefreshLevelingLog()
             card:SetShown(data ~= nil)
             if data then
                 card.caption:SetText(data[1]); card.value:SetText(data[2])
+                if card.progress then
+                    card.progress:Update(scope ~= "Overall" and summary.progressXP, record and record.maxXP)
+                end
                 local size = #data[2] > math.floor((card:GetWidth() - 24) / 10) and 13 or 19
                 Suite.Theme:Font(card.value, size)
                 card.value:SetTextColor(unpack(data[3] == "negative" and { 1, 0.52, 0.45 } or palette.text))
@@ -948,7 +1283,19 @@ function GUI:RefreshLevelingLog()
     self.levelingLogBack:SetShown(navigation); self.levelingLogNext:SetShown(navigation); self.levelingLogCount:SetShown(navigation)
     self.levelingLogBack:SetEnabled(self.levelingLogPage > 1); self.levelingLogNext:SetEnabled(self.levelingLogPage < pages)
     self.levelingLogCount:SetText(self.levelingLogPage .. " / " .. pages)
-    self.levelingJournalNote:SetText(summary and summary.note or model.note)
+    local note = summary and summary.note or model.note
+    if summary and record and scope == "Current" then
+        local previous = feature:Recap("Previous")
+        local function Rate(entry)
+            local rate = SessionRate(entry)
+            if rate then return journal:Count(rate) end
+        end
+        local currentRate, previousRate = Rate(record), Rate(previous)
+        if currentRate and previousRate then
+            note = "XP per hour    Current " .. currentRate .. "    ·    Previous " .. previousRate .. "\n" .. note
+        end
+    end
+    self.levelingJournalNote:SetText(note)
     for _, row in ipairs(self.levelingLogRows) do if row:IsShown() then
         for _, text in ipairs(row.cells) do if text:IsShown() then
             Suite.Theme:Font(text, 12)
@@ -1027,22 +1374,25 @@ function GUI:BuildCharacterDashboard()
     self.characterPanel = Suite.CharacterDashboard:Build(self.content)
 end
 
+local SETUP_STEP_TOP = 77
 function GUI:BuildSetup()
     if self.setupPanel then return end
     local width, viewport = (self.contentWidth or CONTENT_WIDTH) - 36, 316
     local panel = CreateFrame("Frame", nil, self.body)
     panel:SetPoint("TOPLEFT", 18, 0)
     panel:SetSize(width, 550)
+    self.setupProgress = Suite.Theme:Progress(panel, width, 104)
     self.setupPanel, self.setupCards, self.setupSteps = panel, {}, {}
     local function Button(x, y, width, label, callback)
         local button = Suite.Theme:ActionButton(panel, label, width, 26, callback)
+        button.setupX = x
         button:SetPoint("TOPLEFT", x, y)
         return button
     end
     local stepWidth = (width - (#Suite.Setup.pages - 1) * 6) / #Suite.Setup.pages
     for i, page in ipairs(Suite.Setup.pages) do
-        local step = Button((i - 1) * (stepWidth + 6), -77, stepWidth, i .. "  " .. page.short, function() Suite.Setup:Move(i) end)
-        Suite.Theme:Font(step.label, 10)
+        local step = Button((i - 1) * (stepWidth + 6), -SETUP_STEP_TOP, stepWidth, i .. "  " .. page.short, function() Suite.Setup:Move(i) end)
+        Suite.Theme:Font(step.label, 11, true)
         self.setupSteps[i] = step
     end
     self.setupSuggested = Button(0, -109, 194, "Use suggested choices", function()
@@ -1130,6 +1480,14 @@ end
 function GUI:RefreshSetup()
     local setup = Suite.Setup
     if self.page ~= "setup" or not self.setupPanel or not setup.draft then return end
+    local cut = self.heightCut or 0
+    local viewport = 316 - cut
+    self.setupPanel:SetHeight(550 - cut)
+    self.setupChoices:SetHeight(viewport); self.setupReview:SetHeight(viewport)
+    self.setupTip:ClearAllPoints(); self.setupTip:SetPoint("TOPLEFT", 0, -467 + cut)
+    for _, button in ipairs({ self.setupBack, self.setupLater, self.setupOverlap, self.setupNext }) do
+        button:ClearAllPoints(); button:SetPoint("TOPLEFT", button.setupX, -512 + cut)
+    end
     local page = setup.pages[setup.page]
     local review = setup.page == #setup.pages
     self.heading:SetText(page.title)
@@ -1150,9 +1508,9 @@ function GUI:RefreshSetup()
     self.setupCurrent:SetShown(not review)
     self.setupChoices:SetShown(not review)
     self.setupReview:SetShown(review)
-    local choiceHeight = math.max(316, math.ceil(#page.options / 2) * 70)
+    local choiceHeight = math.max(viewport, math.ceil(#page.options / 2) * 70)
     self.setupChoiceChild:SetHeight(choiceHeight)
-    self.setupChoices.suiteMaximum = choiceHeight - 316
+    self.setupChoices.suiteMaximum = choiceHeight - viewport
     self.setupChoices.suiteOffset = math.min(self.setupChoices.suiteOffset, self.setupChoices.suiteMaximum)
     self.setupChoices:SetVerticalScroll(self.setupChoices.suiteOffset)
     self:SyncScrollBar(self.setupChoices)
@@ -1163,6 +1521,7 @@ function GUI:RefreshSetup()
         summary[#summary + 1] = "|cff68d5bf" .. i .. "  " .. setup.pages[i].short .. "|r\n"
             .. (#changes > 0 and table.concat(changes, "\n") or "Keep current choices.")
     end
+    self.setupProgress:Update(setup.page, #setup.pages)
     self.setupCount:SetText(count .. (count == 1 and " change" or " changes"))
     for i, card in ipairs(self.setupCards) do
         local option = page.options[i]
@@ -1185,8 +1544,8 @@ function GUI:RefreshSetup()
         local height = self.setupReviewText:GetStringHeight()
         if Suite.IsReadable(height) and type(height) == "number" and height >= 0 and height < math.huge then
             self.setupReviewText:SetHeight(height)
-            self.setupReviewChild:SetHeight(math.max(316, height + 16))
-            self.setupReview.suiteMaximum = math.max(0, height + 16 - 316)
+            self.setupReviewChild:SetHeight(math.max(viewport, height + 16))
+            self.setupReview.suiteMaximum = math.max(0, height + 16 - viewport)
             self.setupReview.suiteOffset = math.min(self.setupReview.suiteOffset, self.setupReview.suiteMaximum)
             self.setupReview:SetVerticalScroll(self.setupReview.suiteOffset)
             self:SyncScrollBar(self.setupReview)
@@ -1236,7 +1595,8 @@ function GUI:BuildCastbars()
         local x = (index - 1) * 264
         local caption = Text(panel, 12, palette.text); caption:SetPoint("TOPLEFT", x, -103); caption:SetText(label .. " (" .. low .. "–" .. high .. ")")
         local input = CreateFrame("EditBox", nil, panel, "BackdropTemplate")
-        input:SetSize(70, 26); input:SetPoint("TOPLEFT", x+174, -96); Fill(input, palette.row)
+        input:SetSize(70, 26); input:SetPoint("TOPLEFT", x+174, -96)
+        input:SetJustifyH("RIGHT"); input:SetTextInsets(6, 6, 0, 0); input:SetTextColor(unpack(palette.text))
         Suite.Theme:Font(input, 12); input:SetAutoFocus(false); input:SetNumeric(true); input:SetMaxLetters(3)
         local slider = CreateFrame("Slider", nil, panel)
         slider:SetSize(244, 20); slider:SetPoint("TOPLEFT", x, -136); slider:SetOrientation("HORIZONTAL")
@@ -1270,6 +1630,7 @@ function GUI:BuildCastbars()
             self.castbarStatus:SetText(Suite.Castbars:SizeStatus(self.castbarKey) or "Size updated.")
         end)
         input:SetScript("OnEscapePressed", function() self:RefreshCastbars(); input:ClearFocus() end)
+        Suite.Theme:Field(input)
         slider:SetScript("OnValueChanged", function(_, value) Commit(value) end)
         slider:SetScript("OnMouseWheel", function(_, direction)
             if Suite.IsReadable(direction) and type(direction) == "number" and math.abs(direction) == 1 then Commit(Suite.Castbars:DisplayOptions(self.castbarKey)[key] + direction) end
@@ -1300,7 +1661,7 @@ function GUI:RefreshCastbars()
     self.castbarSyncing = true
     for key, field in pairs(self.castbarFields) do field.input.suiteEdited = nil; field.input:SetText(tostring(settings[key])); field.slider:SetValue(settings[key]) end
     self.castbarSyncing = nil
-    for key, tab in pairs(self.castbarTabs) do Fill(tab, key == self.castbarKey and {0.1,0.2,0.21} or palette.row) end
+    for key, tab in pairs(self.castbarTabs) do Suite.Theme:StyleAction(tab, "normal", key == self.castbarKey) end
     self.castbarMatch.label:SetText("Match size to: " .. (settings.match == "manual" and "Manual" or settings.match:sub(1,1):upper() .. settings.match:sub(2)))
     self.castbarPreviewButton.label:SetText(Suite.Castbars.preview and "Stop preview" or "Preview native castbar")
     self.castbarStatus:SetText(Suite.Castbars:SizeStatus(self.castbarKey) or self.castbarMessage or (settings.enabled and "Custom size applied." or "Using native size."))
@@ -1335,10 +1696,10 @@ function GUI:BuildProgress()
         local caption = Text(panel, 12, palette.text)
         caption:SetPoint("TOPLEFT", x, -111); caption:SetText(label)
         local input = CreateFrame("EditBox", nil, panel, "BackdropTemplate")
-        input:SetPoint("TOPLEFT", x + 174, -104); input:SetSize(70, 24); Fill(input, palette.row)
-        Suite.Theme:Font(input, 12); input:SetTextColor(unpack(palette.accent))
+        input:SetPoint("TOPLEFT", x + 174, -104); input:SetSize(70, 24)
+        Suite.Theme:Font(input, 12); input:SetTextColor(unpack(palette.text))
         input:SetAutoFocus(false); input:SetNumeric(true); input:SetMaxLetters(4)
-        input:SetJustifyH("CENTER")
+        input:SetJustifyH("RIGHT"); input:SetTextInsets(6, 6, 0, 0)
         local slider = CreateFrame("Slider", nil, panel)
         self.progressFields[key] = { input = input, slider = slider }
         slider:SetPoint("TOPLEFT", x, -137); slider:SetSize(244, 20)
@@ -1365,6 +1726,7 @@ function GUI:BuildProgress()
         end
         input:SetScript("OnEnterPressed", function() CommitInput(); input:ClearFocus() end)
         input:SetScript("OnEditFocusLost", CommitInput)
+        Suite.Theme:Field(input)
         input:SetScript("OnEscapePressed", function() self:RefreshProgress(); input:ClearFocus() end)
         slider:SetScript("OnValueChanged", function(_, value) if not self.progressSyncing then Commit(value) end end)
         slider:SetScript("OnMouseWheel", function(_, direction)
@@ -1518,7 +1880,7 @@ function GUI:RefreshKeybinds()
     controls.shortKeybinds.label:SetText("Short keybinds: " .. (short and "On" or "Off"))
     controls.keybindFontStyle.label:SetText("Custom font: " .. (style and "On" or "Off"))
     controls.font.label:SetText("Font: " .. module.fonts[font].label)
-    controls.outline.label:SetText("Outline: " .. module.outlines[outline].label)
+    controls.outline.label:SetText("Outline: " .. (outline == "outline" and "Standard" or module.outlines[outline].label))
     controls.keybindBold.label:SetText("Bold treatment: " .. (bold and "On" or "Off"))
     self.keybindSizeLabel:SetText("Text size: " .. size)
     self.keybindSyncing = true
@@ -1673,6 +2035,46 @@ function GUI:RefreshChat()
     self.chatStatus:SetText(enabled and "Active for this account, including new characters. Blizzard's scroll-to-current button stays available."
         or "Choose your defaults, then use Suite chat. Restoring Blizzard chat keeps these account defaults saved.")
 end
+-- Only the visible profile switches in this section participate. Never
+-- reset records, action buttons, protected choices or account-level switches.
+function GUI:SectionChanges(key, first)
+    local page = Catalog:Page(key, self:NavigationPreviewEnabled())
+    local changes = {}
+    for index = first, #page.rows do
+        if index > first and Catalog.sections[key][index] then break end
+        local row = page.rows[index]
+        local id = row.key
+        if id and not row.hidden and not row.passive and not Suite.alwaysEnabled[id] and not Suite.Profiles.excluded[id]
+            and type(Suite.defaults[id]) == "boolean" and Suite.IsReadable(Suite.db[id])
+            and type(Suite.db[id]) == "boolean" and Suite.db[id] ~= Suite.defaults[id] then
+            changes[#changes + 1] = { id = id, label = row.label, value = Suite.defaults[id] }
+        end
+    end
+    return changes
+end
+
+function GUI:ReviewSection(header)
+    if InCombatLockdown() or self.page ~= header.page then return end
+    local key, first, serial = header.page, header.firstRow, self.selectionSerial
+    local changes = self:SectionChanges(key, first)
+    if #changes == 0 then return end
+    Suite.Menus.CreateContextMenu(header.reset, function(_, root)
+        root:CreateTitle("Switch defaults · " .. #changes .. (#changes == 1 and " change" or " changes"))
+        for _, change in ipairs(changes) do
+            root:CreateTitle((change.value and "On   " or "Off   ") .. change.label)
+        end
+        root:CreateButton("Apply listed defaults", function()
+            if InCombatLockdown() or not self.frame:IsShown() or self.page ~= key or self.selectionSerial ~= serial then return end
+            local current = self:SectionChanges(key, first)
+            if #current ~= #changes then return end
+            for i, change in ipairs(current) do if change.id ~= changes[i].id then return end end
+            for _, change in ipairs(changes) do Suite.db[change.id] = change.value end
+            Suite.Apply(); self:Select(key)
+        end)
+        root:CreateButton("Cancel", function() end)
+    end)
+end
+
 function GUI:GetSection(index)
     self.sections = self.sections or {}
     if not self.sections[index] then
@@ -1680,8 +2082,10 @@ function GUI:GetSection(index)
         Suite.Theme:ButtonFeedback(header)
         header:SetSize(CONTENT_WIDTH, 22)
         header:RegisterForClicks("LeftButtonUp")
-        header.label = Text(header, 11, palette.accent)
-        header.label:SetPoint("LEFT", 22, 0); header.label:SetSize(CONTENT_WIDTH - 28, 18)
+        header.label = Text(header, 13, palette.accent)
+        header.label:SetPoint("LEFT", 22, 0); header.label:SetSize(CONTENT_WIDTH - 182, 18)
+        header.reset = Suite.Theme:ActionButton(header, "Review defaults", 136, 22, function() self:ReviewSection(header) end)
+        header.reset:SetPoint("RIGHT", -14, 0)
         header.indicator = Text(header, 13, palette.accent)
         header.indicator:SetPoint("LEFT", 4, 0); header.indicator:SetSize(12, 18)
         header.indicator:SetJustifyH("CENTER")
@@ -1839,6 +2243,13 @@ function GUI:CreateSuiteScrollFrame(parent)
     end)
     scroll:SetScript("OnScrollRangeChanged", function(_, _, range)
         if not ScrollNumber(range) or range < 0 then return end
+        -- Native bounds can include decorations outside the measured page.
+        -- Keep a fully visible settings page stationary, even after changing tabs.
+        if scroll == self.scrollFrame and self.viewportHeight and self.contentHeight == self.viewportHeight then
+            -- WoW rounds the resolved frame size at fractional UI scales.
+            local height = scroll:GetHeight()
+            if ScrollNumber(height) and math.abs(height - self.viewportHeight) < 1 then range = 0 end
+        end
         if range ~= scroll.suiteMaximum then Stop() end
         scroll.suiteMaximum = range
         SetOffset(math.max(0, math.min(range, scroll.suiteOffset)))
@@ -1853,10 +2264,42 @@ function GUI:ScrollTo(offset)
     local maximum = self.scrollFrame and self.scrollFrame.suiteMaximum
         or math.max(0, (self.contentHeight or 0) - (self.viewportHeight or 0))
     self.scrollOffset = math.max(0, math.min(maximum, offset))
+    if self.page == "characters" and Suite.CharacterDashboard.view == "inventory" then
+        Suite.CharacterBrowser.scrollOffset = self.scrollOffset
+    end
     if self.scrollFrame and self.scrollFrame.SetVerticalScroll then
         self.scrollFrame.suiteOffset = self.scrollOffset
         self.scrollFrame:SetVerticalScroll(self.scrollOffset)
         self:SyncScrollBar(self.scrollFrame)
+    end
+end
+
+-- Original 7 x 7 sidebar marks. Merge horizontal runs into single strips.
+local categoryMarks = {
+    overview = "0001000/0011100/0110110/1100011/0100010/0101010/0111110",
+    inventory = "0011100/0010100/1111111/1000001/1010101/1000001/1111111",
+    combat = "1000001/1100011/0110110/0011100/1010101/0100010/1010101",
+    layout = "0010010/1110011/0010010/0100100/1101111/0100100/0000000",
+    journey = "0000011/0000011/0001100/0001100/0110000/0110000/1000000",
+    everyday = "0111110/1001001/1011101/1010101/1011101/1001001/0111110",
+    tools = "1100111/0100101/1111111/1000001/1110111/1000001/1111111",
+    whatsnew = "0001000/0001000/0011100/1111111/0011100/0001000/0001000",
+    suite = "0011100/0110110/1100011/1001001/1100011/0110110/0011100",
+    supplies = "0001000/0011100/0100010/1111111/1010101/0101010/0111110",
+    mail = "0000000/1111111/1100011/1010101/1001001/1111111/0000000",
+    professions = "0011100/0111110/1101011/0001000/0001000/0001000/0001000",
+}
+local function CategoryMark(tab, key)
+    tab.mark = {}
+    local y = 0
+    for line in (categoryMarks[key] or ""):gmatch("[01]+") do
+        for x, run in line:gmatch("()(1+)") do
+            local strip = tab:CreateTexture(nil, "ARTWORK")
+            strip:SetPoint("TOPLEFT", 12 + 2 * (x - 1), -11 - 2 * y)
+            strip:SetSize(2 * #run, 2)
+            tab.mark[#tab.mark + 1] = strip
+        end
+        y = y + 1
     end
 end
 
@@ -1865,7 +2308,21 @@ function GUI:CreateCategoryTab(entry, callback)
     Suite.Theme:ButtonFeedback(tab)
     tab:SetSize(SIDEBAR_WIDTH - 24, 36)
     tab.label = Text(tab, 13, palette.muted)
-    tab.label:SetPoint("LEFT", 15, 0); tab.label:SetText(entry.label)
+    CategoryMark(tab, entry.key)
+    if entry.key == "whatsnew" then
+        local badge = Text(tab, 11, palette.gold)
+        tab.badge = badge
+        badge:SetPoint("RIGHT", -10, 0); badge:SetText("NEW"); badge:Hide()
+        if type(badge.CreateAnimationGroup) == "function" then
+            local pulse = badge:CreateAnimationGroup()
+            local fade = pulse:CreateAnimation("Alpha")
+            fade:SetFromAlpha(1); fade:SetToAlpha(0.48); fade:SetDuration(1.1)
+            fade:SetSmoothing("IN_OUT"); pulse:SetLooping("BOUNCE")
+            badge.pulse = pulse
+        end
+    end
+    tab.label:SetPoint("LEFT", 34, 0); tab.label:SetSize(SIDEBAR_WIDTH - 64, 34)
+    tab.label:SetWordWrap(true); tab.label:SetJustifyV("MIDDLE"); tab.label:SetText(entry.label)
     tab.indicator = tab:CreateTexture(nil, "ARTWORK")
     tab.indicator:SetWidth(2)
     tab.indicator:SetPoint("TOPLEFT", 0, -8); tab.indicator:SetPoint("BOTTOMLEFT", 0, 8)
@@ -1876,6 +2333,7 @@ end
 
 local function PaintCategory(tab, active)
     Fill(tab, active and Suite.Theme.active or palette.sidebar)
+    for _, strip in ipairs(tab.mark) do strip:SetColorTexture(unpack(active and palette.accent or palette.muted)) end
     tab.indicator:SetShown(active); tab.label:SetTextColor(unpack(active and palette.accent or palette.text))
 end
 
@@ -1910,7 +2368,8 @@ function GUI:LayoutPreviewNavigation(key)
                 end)
                 self.previewTabs[index] = tab
             end
-            local width = math.max(70, #entry[2] * 7 + 16)
+            -- Allow for side padding and the wide capitals in Window Movement.
+            local width = math.max(76, #entry[2] * 7 + 23, entry[1] == "windows" and 142 or 0)
             tab.entry, tab.selected = entry, active
             tab:ClearAllPoints(); tab:SetPoint("TOPLEFT", x, 0)
             tab:SetWidth(width); tab.label:SetWidth(width - 12); tab.label:SetText(entry[2])
@@ -1940,8 +2399,29 @@ function GUI:LayoutDirectoryNavigation(key)
         end
     end
     self.breadcrumbGroup.label:SetText(group.label)
-    self.breadcrumbGroup:SetShown(key ~= "overview")
+    self.breadcrumbGroup:SetShown(key ~= "overview" and not group.direct)
     self.breadcrumbGroup.route = group.directory
+end
+
+-- Pulse only the unread badge. The label stays steady and usable at all times.
+function GUI:RefreshNewsBadge()
+    local preview = self:NavigationPreviewEnabled()
+    local tab = preview and self.previewCategoryTabs and self.previewCategoryTabs.whatsnew or self.groupTabs.whatsnew
+    local visible = self.frame:IsShown()
+    if visible and self.page == "whatsnew" and self.body:IsShown() then
+        Suite.db.newsSeenVersion = Suite.version
+    end
+    local unseen = not Suite.IsReadable(Suite.db.newsSeenVersion) or Suite.db.newsSeenVersion ~= Suite.version
+    for _, candidate in ipairs({ self.groupTabs.whatsnew, self.previewCategoryTabs and self.previewCategoryTabs.whatsnew }) do
+        local badge = candidate.badge
+        local show = visible and candidate == tab and unseen
+        badge:SetShown(show)
+        if badge.pulse then
+            if show then
+                if not badge.pulse:IsPlaying() then badge.pulse:Play() end
+            else badge.pulse:Stop() end
+        end
+    end
 end
 
 function GUI:LayoutNavigation(key)
@@ -1954,16 +2434,18 @@ function GUI:LayoutNavigation(key)
         for _, tab in pairs(self.groupTabs) do tab:Hide() end
         self.breadcrumbGroup:Hide()
         self:LayoutPreviewNavigation(key)
-        if key == "overview" then titleTop, descriptionTop, viewportTop = 0, 34, 72
+        if key == "overview" or key == "whatsnew" then titleTop, descriptionTop, viewportTop = 0, 34, 72
         else titleTop, descriptionTop, viewportTop = 40, 74, 116 end
     else
         self:LayoutDirectoryNavigation(key)
     end
+    self:RefreshNewsBadge()
     self.heading:ClearAllPoints(); self.heading:SetPoint("TOPLEFT", 0, -titleTop)
     self.description:ClearAllPoints(); self.description:SetPoint("TOPLEFT", 0, -descriptionTop)
-    self.viewportHeight = BODY_HEIGHT - viewportTop - 40
+    self.viewportHeight = BODY_HEIGHT - (self.heightCut or 0) - viewportTop - 40
     self.scrollFrame:ClearAllPoints(); self.scrollFrame:SetPoint("TOPLEFT", 0, -viewportTop)
     self.scrollFrame:SetSize(CONTENT_WIDTH, self.viewportHeight)
+    self.viewportTop = viewportTop
 end
 
 function GUI:LayoutPage(key)
@@ -1972,11 +2454,20 @@ function GUI:LayoutPage(key)
         bars = self.progressPanel, worldmap = self.mapPanel, characters = self.characterPanel, castbars = self.castbarPanel }
     local preview = self:NavigationPreviewEnabled()
     if Catalog:Page(key, preview).directory then panels[key] = self.homePanel end
-    if key == "setup" and self.setupPanel then self.setupPanel:SetPoint("TOPLEFT", 18, preview and -24 or 0) end
+    if key == "setup" and self.setupPanel then
+        self.setupPanel:ClearAllPoints()
+        self.setupPanel:SetPoint("TOPLEFT", 18, SETUP_STEP_TOP - self.viewportTop)
+    end
     if key == "actionbars" then
         self.keybindPanel:Show(); self.procPanel:Show()
     end
     local panel, bottom = panels[key], self.controlsOffset or 0
+    local inventory = key == "characters" and Suite.CharacterDashboard.view == "inventory"
+    if key == "characters" then
+        -- The two views share a page. Classic tabs can switch without rebuilding rows.
+        for index in pairs(self.rowOffsets) do self.rows[index]:SetShown(not inventory) end
+        if inventory then bottom = 0 end
+    end
     if panel then
         local collapsed = self:IsSectionCollapsed(key, key == "items" and 4 or self.detailSection)
         panel:SetShown(not collapsed)
@@ -1992,7 +2483,9 @@ function GUI:LayoutPage(key)
         self.keybindPanel:SetPoint("TOPLEFT", math.max(18, (CONTENT_WIDTH - self.keybindPanel:GetWidth()) / 2), -bottom - 20)
         bottom = bottom + 20 + self.keybindPanel:GetHeight()
     end
-    self.contentHeight = math.max(self.viewportHeight, bottom + 36)
+    -- Only add end padding when there is content to scroll to.
+    local endPadding = inventory and 0 or 36
+    self.contentHeight = bottom <= self.viewportHeight and self.viewportHeight or bottom + endPadding
     self.scrollFrame.suiteMaximum = math.max(0, self.contentHeight - self.viewportHeight)
     self.content:SetHeight(self.contentHeight)
     self.scrollFrame:SetShown(key ~= "setup")
@@ -2017,7 +2510,9 @@ function GUI:RevealSetting(entry)
     if preview then entry = Catalog.previewEntriesByKey[entry.key] or entry end
     if not Catalog:Page(entry.page, preview) then return end
     self:SetSectionCollapsed(entry.page, Catalog:SectionFor(entry.page, entry.row, preview), false)
-    self:Select(entry.page, entry.view)
+    local view = entry.view
+    if entry.page == "characters" then view = entry.key == "inventoryBrowser" and "inventory" or "characters" end
+    self:Select(entry.page, view)
     if entry.page == "buffs" then Suite.BuffSettings:Reveal(entry.target) end
     local target, offset = Catalog:Target(self, entry)
     if not target then return end
@@ -2054,7 +2549,6 @@ end
 function GUI:ClearSearch()
     if self.searchBox then
         self.searchBox:SetText(""); self.searchBox:ClearFocus()
-        self.searchBox.placeholder:Show()
     end
     if self.searchPopup then self.searchPopup:Hide() end
     self.searchResults, self.searchPage = nil, 1
@@ -2066,7 +2560,15 @@ function GUI:PaintSearch()
     page = math.max(1, math.min(pagesCount, page)); self.searchPage = page
     for index, button in ipairs(self.searchRows) do
         local entry = results[(page - 1) * 6 + index]; button.entry = entry
-        if entry then button.label:SetText(entry.label); button.context:SetText(entry.context) end
+        if entry then
+            local value = Suite.FeatureReview:Value(entry.key)
+            local state = value == true and (Suite.FeatureReview:Ready(entry.key) and "On" or "Saved On")
+                or value == false and "Off" or ""
+            button.state:SetText(state)
+            button.state:SetTextColor(unpack(state == "On" and palette.accent or state == "Saved On" and palette.gold or palette.muted))
+            button.context:SetWidth(state == "" and 316 or 250)
+            button.label:SetText(entry.label); button.context:SetText(entry.context)
+        end
         button:SetShown(entry ~= nil)
     end
     self.searchEmpty:SetShown(#results == 0)
@@ -2084,10 +2586,8 @@ function GUI:UpdateSearch()
     local query = self.searchBox:GetText()
     if not Suite.IsReadable(query) or type(query) ~= "string" or query:match("^%s*$") or #query > 100 or query:find("[%c|]") then
         self.searchPopup:Hide(); self.searchResults = nil
-        self.searchBox.placeholder:SetShown(Suite.IsReadable(query) and type(query) == "string" and query == "")
         return
     end
-    self.searchBox.placeholder:Hide()
     self.searchResults, self.searchPage = Catalog:Search(query, self:NavigationPreviewEnabled()), 1
     self:PaintSearch()
 end
@@ -2120,6 +2620,9 @@ function GUI:BuildSettingsSearch(header)
         button:SetSize(334, 42); button:SetPoint("TOPLEFT", 8, -25 - (index - 1) * 45); Fill(button, palette.row)
         button.label = Text(button, 12, palette.text); button.label:SetPoint("TOPLEFT", 9, -6); button.label:SetSize(316, 17)
         button.context = Text(button, 10, palette.muted); button.context:SetPoint("TOPLEFT", 9, -23); button.context:SetSize(316, 16)
+        button.context:SetWordWrap(false)
+        button.state = Text(button, 11, palette.muted); button.state:SetPoint("TOPRIGHT", -9, -23)
+        button.state:SetSize(62, 16); button.state:SetJustifyH("RIGHT")
         button:SetScript("OnEnter", function() button:SetBackdropColor(0.09, 0.13, 0.145) end)
         button:SetScript("OnLeave", function() Fill(button, palette.row) end)
         button:SetScript("OnClick", function() self:ActivateSearchResult(button.entry) end)
@@ -2143,6 +2646,7 @@ function GUI:BuildSettingsSearch(header)
     search:SetScript("OnTextChanged", function() self:UpdateSearch() end)
     Suite.Theme:RouteWheel(popup, popup:GetScript("OnMouseWheel"))
     search:SetScript("OnEditFocusGained", function() self:UpdateSearch() end)
+    Suite.Theme:SearchHint(search, search.placeholder)
     search:SetScript("OnEscapePressed", function() self:ClearSearch() end)
     search:SetScript("OnEnterPressed", function()
         local entry = self.searchResults and self.searchResults[((self.searchPage or 1) - 1) * 6 + 1]
@@ -2226,6 +2730,7 @@ function GUI:Initialize()
     navHelp:SetPoint("BOTTOMLEFT", 24, 94); navHelp:SetSize(160, 32)
     navHelp:SetText("Browse a section.\nEvery feature is optional.")
     self.body = CreateFrame("Frame", nil, frame)
+    self.body:Show()
     self.body:SetPoint("TOPLEFT", 240, -94); self.body:SetSize(CONTENT_WIDTH + 32, BODY_HEIGHT)
     self.scrollFrame = self:CreateSuiteScrollFrame(self.body)
     self.content = CreateFrame("Frame", nil, self.scrollFrame)
@@ -2261,6 +2766,12 @@ function GUI:Initialize()
     self.heading = Text(self.body, 24, palette.text)
     self.heading:SetPoint("TOPLEFT", 0, 0)
     self.heading:SetSize(CONTENT_WIDTH, 32); self.heading:SetWordWrap(false)
+    self.favoriteButton = Suite.Theme:ActionButton(self.body, "Add to favorites", 182, 30, function() self:ToggleFavorite() end)
+    self.favoriteButton:SetPoint("TOPRIGHT", self.heading, "TOPLEFT", CONTENT_WIDTH, -1)
+    self.homeReview = Suite.Theme:ActionButton(self.body, "Review enabled features", 182, 30, function()
+        if not InCombatLockdown() then self:Action("enabledFeatures", self.homeReview) end
+    end)
+    self.homeReview:SetPoint("TOPRIGHT", self.heading, "TOPLEFT", CONTENT_WIDTH, -1)
     self.description = Text(self.body, 12, palette.muted)
     self.description:SetPoint("TOPLEFT", 0, -31)
     self.description:SetWidth(CONTENT_WIDTH)
@@ -2273,6 +2784,7 @@ function GUI:Initialize()
     self.note:SetWordWrap(true)
     self.note:SetJustifyV("BOTTOM")
     frame:SetScript("OnShow", function()
+        self:RefreshNewsBadge()
         self:FitToScreen()
         self:RecoverPosition()
         Suite.CharacterDashboard:RefreshView()
@@ -2281,6 +2793,8 @@ function GUI:Initialize()
         Suite.MissingBuffs:SetSettingsVisible(self.page == "buffs")
     end)
     frame:SetScript("OnHide", function()
+        if Suite.FeatureReview.frame then Suite.FeatureReview.frame:Hide() end
+        self:RefreshNewsBadge()
         self:StopScrollDrags()
         if self.worldPreview then
             self.searchBox:ClearFocus()
@@ -2395,6 +2909,105 @@ function GUI:OpenFromSettings()
     end)
 end
 
+-- Inputs use UIParent units, measured from the bottom left. Snap the
+-- element's center independently on each axis, never outside this editor.
+function GUI:SnapHUD(x, y, width, height)
+    local layout = self.hudLayout
+    if not layout or self.worldPreview ~= layout or not layout.snap or not layout.guides:IsShown()
+        or InCombatLockdown() then return x, y end
+    if math.abs(x - width / 2) <= 8 then x = width / 2 end
+    if math.abs(y - height / 2) <= 8 then y = height / 2 end
+    return x, y
+end
+
+-- The layout toolbar borrows only Suite-owned previews. Each module still
+-- owns its drag rules, locks, saved position and combat teardown.
+function GUI:HUDLayout()
+    if self.hudLayout then return self.hudLayout end
+    local layout = { entries = {
+        { "Buffs", Suite.MissingBuffs }, { "Camping", Suite.Camping },
+        { "Proc alerts", Suite.ProcAlerts }, { "Meters", Suite.DamageMeters },
+    } }
+    self.hudLayout = layout
+    local guides = CreateFrame("Frame", nil, UIParent)
+    guides:SetAllPoints(UIParent); guides:EnableMouse(false); guides:Hide()
+    guides:SetFrameStrata("BACKGROUND")
+    local vertical = guides:CreateTexture(nil, "BACKGROUND")
+    vertical:SetPoint("TOP"); vertical:SetPoint("BOTTOM"); vertical:SetWidth(1)
+    vertical:SetColorTexture(0.41, 0.84, 0.75, 0.75)
+    local horizontal = guides:CreateTexture(nil, "BACKGROUND")
+    horizontal:SetPoint("LEFT"); horizontal:SetPoint("RIGHT"); horizontal:SetHeight(1)
+    horizontal:SetColorTexture(0.41, 0.84, 0.75, 0.75)
+    layout.guides = guides
+    local bar = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    layout.bar = bar
+    bar:Hide(); bar:SetSize(486, 158); bar:SetFrameStrata("FULLSCREEN_DIALOG")
+    bar:SetClampedToScreen(true); bar:SetPoint("TOP", UIParent, "TOP", 0, -62)
+    Suite.Theme:Panel(bar)
+    local handle = CreateFrame("Frame", nil, bar)
+    handle:SetPoint("TOPLEFT"); handle:SetSize(486, 36)
+    Suite.BindWindowDrag(bar, handle)
+    local title = Text(handle, 13, palette.text)
+    title:SetPoint("LEFT", 12, 0); title:SetSize(462, 22)
+    title:SetText("HUD layout   ·   Drag unlocked previews to save their positions")
+    function layout:Toggle(entry, show)
+        if show == entry.active or show and InCombatLockdown() then return end
+        local module = entry[2]
+        if show and module.SetSettingsVisible then module:SetSettingsVisible(true) end
+        entry.active = show
+        local started = module:SetPreview(show)
+        if show and not started then entry.active = false end
+        if not entry.active and module.SetSettingsVisible then module:SetSettingsVisible(false) end
+        Suite.Theme:StyleAction(entry.button, "normal", entry.active)
+    end
+    for i, entry in ipairs(layout.entries) do
+        entry.active = false
+        entry.button = Suite.Theme:ActionButton(bar, entry[1], 110, 30, function()
+            if not InCombatLockdown() then layout:Toggle(entry, not entry.active) end
+        end)
+        entry.button:SetPoint("TOPLEFT", 12 + (i - 1) * 117, -37)
+    end
+    local all = Suite.Theme:ActionButton(bar, "Show all four", 134, 30, function()
+        for _, entry in ipairs(layout.entries) do layout:Toggle(entry, true) end
+    end)
+    all:SetPoint("TOPLEFT", 12, -78)
+    local combat = Suite.Theme:ActionButton(bar, "Combat text · 4s", 154, 30, function()
+        if not InCombatLockdown() then Suite.CombatIndicator:Preview() end
+    end)
+    combat:SetPoint("TOPLEFT", 154, -78)
+    layout.lines = Suite.Theme:ActionButton(bar, "Center guides", 158, 30, function()
+        if InCombatLockdown() then return end
+        guides:SetShown(not guides:IsShown())
+        layout.snapButton:SetEnabled(guides:IsShown())
+        Suite.Theme:StyleAction(layout.lines, "normal", guides:IsShown())
+    end)
+    layout.lines:SetPoint("TOPLEFT", 316, -78)
+    layout.snapButton = Suite.Theme:ActionButton(bar, "Snap to center", 158, 30, function()
+        if InCombatLockdown() or not guides:IsShown() then return end
+        layout.snap = not layout.snap
+        Suite.Theme:StyleAction(layout.snapButton, "normal", layout.snap)
+        layout.snapButton.label:SetText(layout.snap and "Snap to center · On" or "Snap to center · Off")
+    end)
+    layout.snapButton:SetPoint("TOPLEFT", 316, -116)
+    local hint = Text(bar, 12, palette.muted)
+    hint:SetPoint("TOPLEFT", 12, -114); hint:SetSize(296, 36)
+    hint:SetText("With snapping on, drop within 8 px of a guide.\nDocked meters keep their relative positions.")
+    function layout:SetPreview(show)
+        if show and InCombatLockdown() then return end
+        if show then
+            guides:Show(); bar:Show()
+            self.snapButton:SetEnabled(true)
+            self.snapButton.label:SetText(self.snap and "Snap to center · On" or "Snap to center · Off")
+            Suite.Theme:StyleAction(self.lines, "normal", true)
+            return true
+        end
+        guides:Hide(); bar:Hide()
+        for _, entry in ipairs(self.entries) do self:Toggle(entry, false) end
+        Suite.CombatIndicator:StopPreview()
+    end
+    return layout
+end
+
 function GUI:StartWorldPreview(owner)
     if InCombatLockdown() or self.worldPreview or not self.frame or not self.frame:IsShown() then return end
     local start = owner.SetPreview or owner.Preview
@@ -2419,7 +3032,19 @@ end
 
 function GUI:EndWorldPreview(restore, endedOwner)
     local owner = self.worldPreview
-    if not owner or endedOwner and endedOwner ~= owner then return end
+    if not owner then return end
+    if endedOwner and endedOwner ~= owner then
+        if owner == self.hudLayout then
+            for _, entry in ipairs(owner.entries) do
+                if entry[2] == endedOwner and entry.active then
+                    entry.active = false
+                    Suite.Theme:StyleAction(entry.button, "normal", false)
+                    if endedOwner.SetSettingsVisible then endedOwner:SetSettingsVisible(false) end
+                end
+            end
+        end
+        return
+    end
     self.worldPreview = nil
     self.previewReturn:Hide()
     if not endedOwner then
@@ -2453,7 +3078,7 @@ end
 
 function GUI:TogglePage(key, owner)
     if not self:NavigationPreviewEnabled() then key = Catalog.previewFallback[key] or key end
-    if not InCombatLockdown() and self.frame and self.frame:IsShown() and self.page == key then return self:Toggle() end
+    if not InCombatLockdown() and self.frame and self.frame:IsShown() and self.page == key and self.body:IsShown() then return self:Toggle() end
     return self:OpenPage(key, nil, owner)
 end
 
@@ -2535,7 +3160,7 @@ function GUI:BuildMeters()
     if self.meterPanel then self.meterPanel:Show(); return end
     local panel = CreateFrame("Frame", nil, self.content)
     self.meterPanel, self.meterFields, self.meterButtons, self.meterIndex = panel, {}, {}, self.meterIndex or 1
-    panel:SetPoint("TOPLEFT", 0, -154); panel:SetSize(514, 504)
+    panel:SetPoint("TOPLEFT", 0, -154); panel:SetSize(514, 554)
     local function Button(name, x, y, width, callback)
         local button = Suite.Theme:ActionButton(panel, "", width, 30, function() self:FinishMeterInputs(); callback() end)
         self.meterButtons[name] = button
@@ -2660,8 +3285,22 @@ function GUI:BuildMeters()
         local settings = Suite.db.meterWindows[self.meterIndex]
         Suite.DamageMeters:SetOption(self.meterIndex, "clickThrough", not settings.clickThrough)
     end)
-    local inputHint = Text(panel, 11, palette.muted)
-    inputHint:SetPoint("TOPLEFT", 0, -476); inputHint:SetSize(512, 36); inputHint:SetJustifyV("TOP")
+    Button("density", 0, 470, 248, function()
+        local index = self.meterIndex
+        local settings = Suite.db.meterWindows[index]
+        self:Choose(self.meterButtons.density, {
+            { value = 18, label = "Compact · 18 px rows, 12 px text" },
+            { value = 22, label = "Standard · 22 px rows, 14 px text" },
+            { value = 28, label = "Large · 28 px rows, 16 px text" },
+        }, nil, function(height)
+            if index ~= self.meterIndex or settings ~= Suite.db.meterWindows[index] then return end
+            settings.rowHeight, settings.fontSize = height, height == 18 and 12 or height == 22 and 14 or 16
+            Suite.DamageMeters:Apply(); self:RefreshMeters()
+        end)
+    end).label:SetText("Row and text presets")
+    Button("layout", 264, 470, 248, function() self:Action("hudLayout") end).label:SetText("Arrange HUD elements")
+    local inputHint = Text(panel, 12, palette.muted)
+    inputHint:SetPoint("TOPLEFT", 0, -512); inputHint:SetSize(512, 36); inputHint:SetJustifyV("TOP")
     inputHint:SetText("Shift-click a bar to keep details open. Use /wfs to restore mouse input.")
     panel:SetScript("OnHide", function()
         for _, field in pairs(self.meterFields) do field.cancelEdit = true; field:ClearFocus(); field.cancelEdit = nil; field.editIndex = nil end
@@ -2674,7 +3313,7 @@ function GUI:RefreshMeters()
     Suite.DamageMeters:Normalize()
     local index = self.meterIndex or 1
     local settings, buttons = Suite.db.meterWindows[index], self.meterButtons
-    for i = 1, 3 do Fill(buttons["window" .. i], i == index and Suite.Theme.active or palette.row) end
+    for i = 1, 3 do Suite.Theme:StyleAction(buttons["window" .. i], "normal", i == index) end
     buttons.test.label:SetText(Suite.DamageMeters.preview and "Stop test"
         or #Suite.DamageMeters.windows == 3 and "Test windows" or "Test both windows")
     buttons.shown.label:SetText((Suite.DamageMeters.preview and "After test, Window " or "Show Window ") .. index .. ": " .. (settings.shown and "On" or "Off"))
@@ -2741,7 +3380,7 @@ function GUI:ChooseMacroItem()
             local id = item.id
             root:CreateButton(Suite.Items:IconText(id, item.name .. " (" .. item.count .. " carried)"), function() Choose(id) end)
         end
-        if #choices == 0 and not choiceNote then root:CreateTitle("No suitable carried items. Check your bags.") end
+        if #choices == 0 and not choiceNote then root:CreateTitle("No suitable items in your bags.") end
     end)
 end
 
@@ -2792,7 +3431,10 @@ function GUI:BuildMacros()
     for i = 1, Suite.Macros:VisibleCapacity() do
         local row = MacroButton(listContent, 0, -(i - 1) * 52, 248, "", function()
             local selected = self.macroRows[i].entry
-            if selected then self.macroSelected = selected; self:RefreshMacros() end
+            if selected then
+                self.macroSelected, self.macroReveal = selected, selected
+                self:RefreshMacros()
+            end
         end)
         row:SetHeight(46)
         row.label:ClearAllPoints()
@@ -2859,7 +3501,7 @@ function GUI:BuildMacros()
     self.macroStatus:SetJustifyV("TOP")
     local caption = Text(panel, 10, palette.gold)
     caption:SetPoint("TOPLEFT", 288, -229)
-    caption:SetText("Preview · select and copy the generated text")
+    self.macroPreviewCaption = caption
     local scroll = self:CreateSuiteScrollFrame(panel)
     scroll:SetPoint("TOPLEFT", 288, -247)
     scroll:SetSize(464, 93)
@@ -2986,8 +3628,12 @@ function GUI:RefreshMacros()
     self.macroRemove:SetEnabled(not paused)
     self.macroCombat.label:SetText(entry.recipe == "food" and "Combat: Healthstone + healing potion\nBoth are attempted when pressed." or "Combat: mana potion")
     self.macroPreviewBody = body or "#showtooltip"
+    self.macroPreviewCaption:SetText(body == "#showtooltip" and not pending
+        and "Preview · placeholder only. This macro has no action."
+        or "Preview · select and copy the generated text")
     self.macroPreview:SetText(self.macroPreviewBody)
     local status, statusError = macros:PreviewStatus(entry, body, detail, pending)
+    if not statusError and status == recipe.help then status = nil end
     self.macroStatus:SetText(paused and "Changes are paused until combat ends." or status or "")
     local statusColor = (paused or statusError) and palette.error
         or (statusError == false and palette.accent) or palette.muted

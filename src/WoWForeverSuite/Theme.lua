@@ -6,10 +6,12 @@ Suite.modules[#Suite.modules + 1] = Theme
 -- Text on opaque Suite panels, independent of user-configurable borders.
 Theme.background = { 0.035, 0.05, 0.065 }
 Theme.sidebar = { 0.055, 0.075, 0.09 }
-Theme.row = { 0.07, 0.095, 0.11 }
+Theme.row = { 0.082, 0.114, 0.145 }
+Theme.hover = { 0.115, 0.17, 0.205 }
+Theme.text = { 0.94, 0.96, 0.98 }
 Theme.active = { 0.055, 0.24, 0.255 }
 Theme.accent = { 0.41, 0.84, 0.75 }
-Theme.secondary = { 0.68, 0.77, 0.84 }
+Theme.secondary = { 0.72, 0.80, 0.86 }
 Theme.heading = { 0.59, 0.83, 1 }
 
 local fontRoot = "Interface\\AddOns\\" .. addonName .. "\\Media\\Lato\\Lato-"
@@ -41,8 +43,28 @@ function Theme:PanelLabel(label, size)
     else label:SetTextColor(0.93, 0.96, 1) end
 end
 
--- Recycled labels may have a previous row's height. Measure without that
--- constraint, then reserve space for the last line at fractional UI scales.
+-- Tracks supplement the numeric label and disappear for missing or invalid data.
+function Theme:Progress(parent, width, top)
+    local track = CreateFrame("Frame", nil, parent)
+    track:SetSize(width, 3); track:SetPoint("TOPLEFT", 0, -top)
+    local base = track:CreateTexture(nil, "BACKGROUND")
+    base:SetAllPoints(); base:SetColorTexture(0.17, 0.24, 0.29, 1)
+    local fill = track:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("LEFT"); fill:SetHeight(3); fill:SetColorTexture(unpack(self.accent))
+    function track:Update(value, maximum)
+        local known = Suite.IsReadable(value) and Suite.IsReadable(maximum)
+            and type(value) == "number" and type(maximum) == "number"
+            and value >= 0 and value <= maximum and maximum > 0 and maximum < math.huge
+        self:SetShown(known)
+        if not known then return end
+        fill:SetShown(value > 0)
+        if value > 0 then fill:SetWidth(math.max(1, width * (value / maximum))) end
+    end
+    track:Hide()
+    return track
+end
+
+-- Measure recycled labels without their previous height constraint.
 function Theme:FitWrappedLabel(label)
     label:SetHeight(0)
     local measured = label:GetStringHeight()
@@ -102,6 +124,25 @@ end
 local function Channel(value)
     return Suite.IsReadable(value) and type(value) == "number" and value == value and value >= 0 and value <= 1
 end
+-- Character and contact rows recycle icons. An unknown class must never
+-- retain the previous person's icon or reserve space for an empty square.
+function Theme:ClassMark(row, class, x, y, size)
+    local coords = Suite.IsReadable(class) and type(class) == "string" and Suite.IsReadable(CLASS_ICON_TCOORDS)
+        and type(CLASS_ICON_TCOORDS) == "table" and CLASS_ICON_TCOORDS[class]
+    if not Suite.IsReadable(coords) or type(coords) ~= "table" or not Channel(coords[1]) or not Channel(coords[2])
+        or not Channel(coords[3]) or not Channel(coords[4]) or coords[1] >= coords[2] or coords[3] >= coords[4] then
+        if row.classMark then row.classMark:Hide() end
+        return 0
+    end
+    if not row.classMark then
+        row.classMark = row:CreateTexture(nil, "ARTWORK")
+        row.classMark:SetSize(size, size); row.classMark:SetPoint("TOPLEFT", x, y)
+        row.classMark:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+    end
+    row.classMark:SetTexCoord(coords[1], coords[2], coords[3], coords[4]); row.classMark:Show()
+    return size + 6
+end
+
 local function Color(value)
     return Suite.IsReadable(value) and type(value) == "table" and Channel(value.r) and Channel(value.g) and Channel(value.b)
 end
@@ -110,6 +151,10 @@ local function Mode(value)
 end
 
 function Theme:Initialize(db)
+    local size = db.settingsScale
+    if not Suite.IsReadable(size) or type(size) ~= "number" or not (size == 85 or size == 90 or size == 100
+        or size == 110 or size == 120 or size == 130) then db.settingsScale = 100 end
+    if not Suite.IsReadable(db.settingsDensity) or db.settingsDensity ~= "compact" then db.settingsDensity = "standard" end
     if not Mode(db.borderColorMode) then db.borderColorMode = "default" end
     local color = Color(db.customBorderColor) and db.customBorderColor or teal
     -- Store only ordinary RGB channels; discard unrelated or malformed saved fields.
@@ -233,6 +278,29 @@ end
 function Theme:Field(frame)
     if not frame.suiteFlatBorder then self:FlatBackdrop(frame, 0.65) end
     frame:SetBackdropColor(unpack(self.row))
+    -- Some fields are containers. Only edit boxes receive focus scripts.
+    if not frame.suiteFocusLine and frame.GetObjectType and frame:GetObjectType() == "EditBox" and frame.HookScript then
+        local line = frame:CreateTexture(nil, "OVERLAY")
+        line:SetPoint("BOTTOMLEFT", 2, 1); line:SetPoint("BOTTOMRIGHT", -2, 1)
+        line:SetHeight(2); line:SetColorTexture(unpack(self.accent)); line:Hide()
+        frame.suiteFocusLine = line
+        frame:HookScript("OnEditFocusGained", function() line:Show() end)
+        frame:HookScript("OnEditFocusLost", function() line:Hide() end)
+    end
+end
+
+-- Bind after the field's own scripts. Use the displayed text, since filters
+-- may trim whitespace or update later than the edit box.
+function Theme:SearchHint(box, hint)
+    local focused = false
+    local function Update()
+        local value = box:GetText()
+        hint:SetShown(not focused and Suite.IsReadable(value) and (value == nil or value == ""))
+    end
+    box:HookScript("OnEditFocusGained", function() focused = true; hint:Hide() end)
+    box:HookScript("OnEditFocusLost", function() focused = false; Update() end)
+    box:HookScript("OnTextChanged", Update)
+    Update()
 end
 
 -- Buff icons resize independently in combat. Flat strips avoid the separate
@@ -299,7 +367,7 @@ function Theme:ActionButton(parent, text, width, height, callback)
         local enabled = button:IsEnabled()
         local role = button.selected and "selected" or button.actionRole or "normal"
         local ink = inks[role]
-        label:SetTextColor(ink[1], ink[2], ink[3], enabled and 1 or 0.64)
+        label:SetTextColor(ink[1], ink[2], ink[3], enabled and 1 or 0.74)
         mark:SetShown(button.selected == true)
         self:Backdrop(button, button.selected and 1 or enabled and 0.52 or 0.28)
         button:SetBackdropColor(unpack(surfaces[enabled and role or "disabled"]))

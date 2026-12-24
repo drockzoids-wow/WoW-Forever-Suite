@@ -232,21 +232,20 @@ function Rules:Rows()
         if rule.pauseSort then labels[#labels + 1] = "Pause auto sort" end
         local reserve = self:Reserve(id)
         if reserve and reserve > 0 then labels[#labels + 1] = "Carry ≥" .. reserve end
-        rows[#rows + 1] = { id = id, title = Text(name) and name or "Item " .. id, detail = table.concat(labels, " · ") }
+        rows[#rows + 1] = { id = id, title = Text(name) and name or "Item " .. id, pendingName = not Text(name), detail = table.concat(labels, " · ") }
     end
     table.sort(rows, function(a, b) return a.id < b.id end); return rows
 end
 function Rules:Select(id)
     local frame, rule = self.frame, self:Rule(id)
     if not frame or not rule or InCombatLockdown() then return end
-    self.loading = true
     frame.item:SetText(tostring(id)); frame.reserve:SetText(tostring(self:Reserve(id) or 0))
-    self.loading = nil
     for _, flag in ipairs(flags) do frame[flag]:SetChecked(rule[flag] == true) end
     local legacy = Read(Suite.db.bagSpaceBlacklist, "table") and Suite.db.bagSpaceBlacklist[id]
     if Suite.IsReadable(legacy) and legacy == true then frame.neverDelete:SetChecked(true) end
     self.selectedID = id
     self.confirmRemove = nil
+    self:Refresh()
 end
 function Rules:HideTooltip()
     local tip, owner = self.tooltip, self.hovered
@@ -275,6 +274,10 @@ local function ItemID(text)
     local id = tonumber(text:match("^%s*(%d+)%s*$") or text:match("item:(%d+)"))
     if Int(id, 1, 2147483647) then return id end
 end
+local function UpdateEditing(frame, id)
+    local name = id and Call(C_Item and C_Item.GetItemNameByID, id)
+    frame.editing:SetText(id and ("Editing · " .. (Text(name) and name or "Item " .. id)) or "")
+end
 function Rules:Refresh()
     local hovered, itemID = self.hovered, self.hovered and self.hovered.itemID
     self:HideTooltip()
@@ -289,10 +292,20 @@ function Rules:Refresh()
         button.remove:SetShown(row ~= nil)
         button.remove:SetEnabled(row ~= nil and not combat)
         button.remove:SetPending(row ~= nil and self.confirmRemove == row.id)
-        if row then button:SetText(row.title); button.detail:SetText(row.detail); Suite.Items:SetListIcon(button.icon, row.id) end
+        if row then
+            button:SetText(row.title); button.detail:SetText(row.detail); Suite.Items:SetListIcon(button.icon, row.id)
+            if row.pendingName and not combat then
+                frame.requested = frame.requested or {}
+                if not frame.requested[row.id] then
+                    frame.requested[row.id] = true
+                    Call(C_Item and C_Item.RequestLoadItemDataByID, row.id)
+                end
+            end
+        end
     end
     frame.previous:SetEnabled(not combat and self.page > 1); frame.next:SetEnabled(not combat and self.page * 8 < #self.rows)
     frame.page:SetText(self.page .. " / " .. math.max(1, math.ceil(#self.rows / 8)))
+    UpdateEditing(frame, self.selectedID)
     for _, key in ipairs({ "item", "reserve", "neverSell", "neverDelete", "pauseSort", "save", "remove", "load" }) do frame[key]:SetEnabled(not combat) end
     frame.status:SetText(combat and "Edit rules outside combat."
         or self.confirmRemove and "Click the remove control again to confirm."
@@ -308,6 +321,7 @@ function Rules:ConfirmRemoveRule(id)
     self.confirmRemove = nil
     local ok, message = self:Save(id, {}, 0, true)
     if ok and ItemID(frame.item:GetText()) == id then
+        self.selectedID = nil
         frame.item:SetText(""); frame.reserve:SetText("0")
         for _, flag in ipairs(flags) do frame[flag]:SetChecked(false) end
     end
@@ -340,7 +354,7 @@ function Rules:Open(owner)
             end)
             button:SetHeight(34); button.label:SetJustifyH("LEFT"); button.label:ClearAllPoints(); button.label:SetPoint("TOPLEFT", 42, -2); button.label:SetWidth(534)
             button.icon = Suite.Items:CreateListIcon(button, 28, 6, -3)
-            button.detail = Label(button, "", 42, -19, 534, 10); frame.rows[index] = button
+            button.detail = Label(button, "", 42, -17, 534, 10); frame.rows[index] = button
             button.remove = Suite.Theme:RemoveButton(button, "Remove item keep rules", function()
                 if button:IsShown() then self:ConfirmRemoveRule(button.itemID) end
             end)
@@ -352,6 +366,9 @@ function Rules:Open(owner)
         frame.previous = Button("Previous", 14, -403, 90, function() self.page = self.page - 1; self.confirmRemove = nil; self:Refresh() end)
         frame.next = Button("Next", 112, -403, 90, function() self.page = self.page + 1; self.confirmRemove = nil; self:Refresh() end)
         frame.page = Label(frame, "", 218, -409, 90)
+        frame.editing = Label(frame, "", 310, -409, 324, 12)
+        frame.editing:SetJustifyH("RIGHT")
+        frame.editing:SetWordWrap(false)
         Label(frame, "Item ID or pasted link", 20, -446, 270, 11); Label(frame, "Keep carried (this character)", 328, -446, 270, 11)
         frame.item, frame.reserve = Input(frame, 20, -464, 280, 512), Input(frame, 328, -464, 190, 6)
         frame.reserve:SetText("0")
@@ -380,7 +397,13 @@ function Rules:Open(owner)
                 if existing ~= nil or reserve > 0 or legacy == true then frame.status:SetText("Load this item's existing rules before changing them."); return end
             end
             local values = {}; for _, flag in ipairs(flags) do values[flag] = frame[flag]:GetChecked() == true end
-            local ok, message = self:Save(id, values, tonumber(frame.reserve:GetText()))
+            local reserveText = frame.reserve:GetText()
+            local amount = Read(reserveText, "string") and tonumber(reserveText) or nil
+            if id and not Int(amount, 0, 100000) then
+                frame.status:SetText("Enter a whole number from 0 to 100,000 in Keep carried. Use 0 for no reserve.")
+                return
+            end
+            local ok, message = self:Save(id, values, amount)
             if ok then self.selectedID = id end
             self.confirmRemove = nil; self:Refresh(); frame.status:SetText(ok and "Saved. Reserves may keep extra until you split a stack manually." or message)
         end)
@@ -389,17 +412,38 @@ function Rules:Open(owner)
         end)
         Suite.Theme:StyleAction(frame.save, "primary")
         Suite.Theme:StyleAction(frame.remove, "danger")
-        for _, input in ipairs({ frame.item, frame.reserve }) do input:SetScript("OnTextChanged", function(box)
-            if box == frame.item and not self.loading then self.selectedID = nil end
+        for _, input in ipairs({ frame.item, frame.reserve }) do input:SetScript("OnTextChanged", function(box, userInput)
+            -- WoW can deliver the item's SetText notification after Select returns.
+            if box == frame.item and (userInput or ItemID(box:GetText()) ~= self.selectedID) then
+                self.selectedID = nil
+                UpdateEditing(frame, nil)
+            end
             CancelRemoval()
         end) end
         frame.status = Label(frame, "", 14, -591, 620, 10)
-        frame:SetScript("OnShow", function() frame:RegisterEvent("PLAYER_REGEN_DISABLED"); frame:RegisterEvent("PLAYER_REGEN_ENABLED") end)
+        frame:SetScript("OnShow", function()
+            frame.requested = {}
+            frame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+            frame:RegisterEvent("PLAYER_REGEN_DISABLED"); frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+        end)
         frame:SetScript("OnHide", function() self:HideTooltip(); frame:UnregisterAllEvents(); frame.item:ClearFocus(); frame.reserve:ClearFocus(); self.confirmRemove = nil end)
-        frame:SetScript("OnEvent", function() self:Refresh() end)
+        frame:SetScript("OnEvent", function(_, event, id, success)
+            if event ~= "ITEM_DATA_LOAD_RESULT" then self:Refresh(); return end
+            if not Int(id, 1, 2147483647) or not Read(success, "boolean") or not success then return end
+            -- Keep draft inputs, status and tooltip ownership intact during a late load.
+            if id == self.selectedID then UpdateEditing(frame, id) end
+            for index, button in ipairs(frame.rows) do
+                local row = self.rows[index + (self.page - 1) * 8]
+                if button.itemID == id and row and row.id == id and row.pendingName then
+                    local name = Call(C_Item and C_Item.GetItemNameByID, id)
+                    if Text(name) then row.title, row.pendingName = name, false; button:SetText(name) end
+                    return
+                end
+            end
+        end)
         frame:Hide()
     end
-    Suite.PlaceWindow(self.frame, owner); self.frame:Show(); self:Refresh()
+    Suite.PlaceWindow(self.frame, owner); Suite.ShowToolWindow(self.frame); self:Refresh()
 end
 function Rules:Apply()
     local enabled = self:Enabled() == true

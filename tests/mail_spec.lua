@@ -745,6 +745,17 @@ do
     mail:ReadGuild()
     equal(#mail:ContactList("guild", ""), 1, "live roster still populates using the recovered contact scope")
     equal(mail:CurrentRuleset(), nil, "public live ruleset stays separate from contact recovery")
+    local oldUnit, oldSelected = UnitFullName, SelectedRealmName
+    UnitFullName = function(unit) if unit == "player" then return "Active", "ForeverPvP" end end
+    SelectedRealmName = function() return "ForeverPvE" end
+    equal(mail:ResolvedRuleset(), "PvP", "player server wins over selected realm and recorded scope")
+    equal(Find("Saved Alt"), nil, "the player server isolates alts when primary labels are blank")
+    UnitFullName = function() return "Active", "" end
+    equal(mail:CurrentRuleset(), "PvE", "selected realm recovers missing player server")
+    UnitFullName = function() return "Active", { secret = true } end
+    SelectedRealmName = function() return { secret = true } end
+    equal(mail:CurrentRuleset(), nil, "restricted additional labels cannot supply a type")
+    UnitFullName, SelectedRealmName = oldUnit, oldSelected
 
     mail:Database()[own].ruleset = nil
     Suite.db.inventory.characters = {
@@ -761,66 +772,49 @@ do
     equal(#mail:List(true, ""), 0, "a different-region record and other characters cannot supply a scope")
     Suite.db.inventory.characters[player.guid].region = 110
     Suite.db.inventory.characters[player.guid].region = 1
-    local savedOpenBook = mail.OpenBook
-    local prompts = 0
-    mail.OpenBook = function(_, anchor, tab)
-        equal(anchor, nil, "server-type prompt opens away from native mail")
-        equal(tab, "preferences", "login prompt opens Contacts preferences")
-        prompts = prompts + 1
-    end
-    mail.contactRulesetLogin = true
-    mail:PromptContactRuleset(); mail:PromptContactRuleset()
-    equal(prompts, 1, "an unresolved login prompts once")
-    do
-        local fresh, restored, legacy = {}, {}, {}
-        mail:InitializeContactTip({ suiteProfile = {} }, legacy)
-        mail:ShowContactTip()
-        equal(mail.contactTip, nil, "existing characters skip the new character notice")
-        mail:InitializeContactTip(nil, fresh)
-        SetCombat(true)
-        mail:ShowContactTip()
-        equal(mail.contactTip, nil, "first login notice waits for combat")
-        SetCombat(false)
-        Suite.pending.contactsTip()
-        Suite.pending.contactsTip = nil
-        local tip = mail.contactTip
-        mail:ShowContactTip()
-        equal(mail.contactTip, tip, "repeated world entry creates no second notice")
-        equal(fresh.contactsTipSeen, false, "showing the notice does not acknowledge it")
-        tip.accept.OnClick()
-        equal(tip:IsShown(), false, "Got it dismisses the notice")
-        equal(prompts, 1, "Got it leaves the book closed")
-        mail.contactTip = nil
-        mail:InitializeContactTip(Suite.Copy(fresh), restored)
-        mail:ShowContactTip()
-        equal(mail.contactTip, nil, "acknowledgment survives reload")
-        local other = {}
-        mail:InitializeContactTip(nil, other)
-        mail:ShowContactTip()
-        mail.contactTip.preferences.OnClick()
-        equal(other.contactsTipSeen, true, "Preferences acknowledges the second character independently")
-        equal(prompts, 2, "shortcut opens Contacts preferences")
-        mail.contactTip, mail.tipCharacter, prompts = nil, nil, 1
-    end
+    Suite.db.mailHelper = false
+    SetCombat(true)
+    mail:PromptContactRuleset()
+    equal(mail.serverPrompt, nil, "server selection waits for combat to end")
+    SetCombat(false)
+    Suite.pending.mailRuleset()
+    Suite.pending.mailRuleset = nil
+    local panel = mail.serverPrompt
+    equal(panel:IsShown(), true, "an unresolved login offers a choice with the helper off")
+    equal(panel.choices.Automatic, nil, "only concrete server types are offered")
+    panel.later.OnClick()
+    mail:PromptContactRuleset()
+    equal(panel:IsShown(), false, "deciding later survives zoning")
+    equal(mail:ResolvedRuleset(), nil, "deferring does not guess a type")
+    mail.serverDeferred = nil
+    Suite.db.mailHelper = true
+    mail:PromptContactRuleset()
+    equal(panel:IsShown(), true, "unresolved existing characters can choose on the next login")
+    player.realm = "ForeverPvP"
+    panel.choices.PvE.OnClick()
+    equal(panel:IsShown(), false, "late detection dismisses a stale prompt")
+    player.realm = ""
+    equal(mail:ResolvedRuleset(), nil, "late detection prevented saving a conflicting choice")
+    mail:PromptContactRuleset()
     equal(mail:SetContactRuleset("Unknown"), false, "unsupported server type cannot be saved")
-    equal(mail:SetContactRuleset("PvE"), true, "the player can choose the server type when name APIs are blank")
+    panel.choices.PvE.OnClick()
+    equal(panel:IsShown(), false, "choosing a type closes the prompt")
     equal(Find("Same Realm").ruleset, "PvE", "the saved choice restores the matching scope")
     equal(Find("Other Ruleset"), nil, "a saved choice leaves other rulesets separate")
     equal(#mail:ContactList("guild", ""), 1, "a saved choice refreshes the live guild roster")
     equal(mail:Database()[own].ruleset, nil, "a manual choice does not overwrite recorded server data")
     equal(mail:SaveContact(nil, "New Recipient", "", "") ~= nil, true, "manual scope allows saving a new contact")
     Suite.db = Suite.InitializeDB(Suite.Copy(Suite.db))
-    mail.contactRulesetLogin = true
     mail:PromptContactRuleset()
-    equal(prompts, 1, "a saved choice suppresses the next login prompt")
+    equal(panel:IsShown(), false, "a saved choice suppresses the next login prompt")
     equal(Find("New Recipient").ruleset, "PvE", "saved choice survives a saved-variable round trip")
     local guid = player.guid
     player.guid = "Other-Blank-Player"
     equal(#mail:List(true, ""), 0, "the choice belongs to one character")
     player.guid = guid
-    equal(mail:SetContactRuleset(nil), true, "Automatic can clear the manual choice")
-    equal(#mail:List(true, ""), 0, "the manual scope is gone after clearing")
-    mail.OpenBook = savedOpenBook
+    equal(mail:SetContactRuleset(nil), false, "obsolete Automatic choice cannot clear the server type")
+    equal(mail:ResolvedRuleset(), "PvE", "invalid choice keeps the character's server type")
+    mail.serverPrompt = nil
     Suite.db.inventory.characters[player.guid].region = 110
     player.realm = "ForeverUnrecognized"
     equal(#mail:List(true, ""), 0, "unknown live labels do not use the blank-label fallback")
@@ -855,6 +849,7 @@ equal(mail.book.frame:GetParent(), UIParent, "contact book is independent of mai
 assert(loadfile("tests/window_drag_fixture.lua"))(mail.book.frame, equal, "Contacts")
 equal(mail.book.frame.OnUpdate, nil, "contact book has no idle updater")
 local book = mail.book
+equal(book.rulesetButton.label.text, "Server type: " .. mail:ResolvedRuleset(), "preferences names the resolved type")
 equal(book.frame.point[1], "CENTER", "standalone contact book opens centrally")
 local previousPoint = book.frame.point
 mail:OpenBook(book.frame)
@@ -1131,6 +1126,12 @@ equal(book.rows[1].entry.roster, true, "book search finds unsaved guild member")
 equal(book.rows[1].label.textColor[1], 0.2, "book Guild tab uses roster class color")
 book.rows[1].OnClick()
 equal(book.key, nil, "guild selection does not use roster GUID as account identity")
+equal(book.count.text, "1 contact  ·  1 / 1", "one contact uses singular count")
+book.search:SetText("No such member")
+equal(book.editState.text, "Guild member · Outside this view", "filtered selection is identified")
+equal(book.empty.text:find("clear the search", 1, true) ~= nil, true, "search has recovery guidance")
+book.search:SetText("Offline")
+equal(book.editState.text, "Guild roster · Save to keep this contact", "live selection remains visible after filtering")
 equal(book.remove.enabled, false, "unsaved guild member cannot be removed from roster")
 book.groupChanges[mail:SaveGroup(nil, "Friends")] = true; book.notes:SetText("Guild note")
 book.save.OnClick()
@@ -1224,11 +1225,16 @@ equal(#mail:ContactList("category:Friends", "", nil, true), 1, "recovery preserv
 equal(#mail:List(true, ""), 4, "explicit recovery makes one contact available for mail")
 equal(#mail:List(true, "", nil, true), 8, "remaining unassigned contacts remain stored")
 local colored = mail:Store("Colored Person", "PvE", 110, "Colored-Guid", "MAGE")
+local savedClassCoords = CLASS_ICON_TCOORDS
+CLASS_ICON_TCOORDS = { MAGE = { 0.25, 0.5, 0, 0.25 } }
 RAID_CLASS_COLORS = { MAGE = { r = 0.2, g = 0.6, b = 0.9 } }
 book.search:SetText("Colored Person")
 equal(book.rows[1].entry.key, colored, "book renders recorded class contact")
 equal(book.rows[1].label.textColor[1], 0.2, "book uses recorded class color")
+equal(book.rows[1].classMark:IsShown(), true, "known contact shows its class")
 book.search:SetText("Known One")
+equal(book.rows[1].classMark:IsShown(), false, "unknown contact clears the prior icon")
+CLASS_ICON_TCOORDS = savedClassCoords
 equal(book.rows[1].label.textColor[1], 0.88, "reused row resets unknown class to normal text")
 RAID_CLASS_COLORS.MAGE = { r = { secret = true }, g = 0.6, b = 0.9 }
 book.search:SetText("Colored Person")
@@ -1317,7 +1323,18 @@ player.realm = "ClassicBetaPvE"
 mail:OpenGroups()
 local editor = mail.groupEditor
 equal(editor.frame:IsShown(), true, "group editor opens without sending mail")
+editor.id = "all"; mail:RefreshGroups()
+equal(editor.visible.label.text, "Always first in Contacts", "All is a fixed shortcut")
+local hiddenAll, originalOrder = mail:GroupSettings().hidden.all, mail:GroupSettings().order
+editor.visible.OnClick(); editor.down.OnClick()
+equal(mail:GroupSettings().hidden.all, hiddenAll, "All visibility cannot be changed")
+equal(mail:GroupSettings().order, originalOrder, "All cannot be moved")
+editor.id = "alts"; mail:RefreshGroups()
+equal(editor.sourceList.next:IsShown(), false, "automatic groups hide source controls")
+equal(editor.memberList.rows[1].label.text, editor.memberList.rows[1].entry.name, "automatic members have no unchecked box")
+equal(editor.memberList.rows[1].entry.member, true, "automatic list includes actual members")
 editor.id = outer; mail:RefreshGroups()
+equal(editor.sourceList.next:IsShown(), true, "named groups restore source controls")
 local function GroupRow(list, key)
     for page = 1, 20 do
         list.page = page; list.refresh()
@@ -1675,6 +1692,7 @@ book.search:SetText("Ready Recipient")
 local rowWrites = writes
 book.rows[1].OnClick()
 equal(SendMailNameEditBox:GetText(), "Ready Recipient", "single contact-row click fills native To")
+equal(book.status.text, "Filled To with Ready Recipient.", "confirm the full name even when native To scrolls")
 equal(writes, rowWrites + 1, "row click writes native To exactly once")
 equal(book.entry.key, readyKey, "clean row click also selects contact details")
 equal(book.dirty, nil, "row click clears a false dirty flag by comparing actual fields")
@@ -1697,6 +1715,7 @@ book.search:SetText("Scope Guard")
 book.rows[1].OnClick()
 equal(book.name:GetText(), "Unsaved Recipient", "selecting a row cannot discard a draft")
 equal(SendMailNameEditBox:GetText(), "Scope Guard", "mailbox row click addresses a different saved row while retaining editor draft")
+equal(book.status.text, "Filled To with Scope Guard.\nYour unsaved edits are still here.", "distinguish the mail recipient from the editor draft")
 equal(book.entry.key, readyKey, "addressing a different row preserves the draft owner")
 book.search:SetText("")
 mail:SelectContactTab("guild"); mail:SelectContactTab("all")

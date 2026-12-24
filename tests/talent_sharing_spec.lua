@@ -130,6 +130,15 @@ equal(#planner:Library(), before, "opening review creates no draft")
 equal(planner.selected, selected, "opening review retains current selection")
 equal(planner.importTitle:GetText(), name, "review displays the shared name")
 equal(planner.importEdit:GetText():find(notes, 1, true) ~= nil, true, "review discloses exact shared notes")
+equal(planner.importEdit.cursor,0,"import review starts at the top of the plan")
+local preview, offset = planner.importScroll, 0
+preview.GetVerticalScroll = function() return offset end
+preview.GetVerticalScrollRange = function() return 56 end
+preview.SetVerticalScroll = function(_, value) offset = value end
+planner.importEdit.OnMouseWheel(planner.importEdit, -2)
+equal(offset, 56, "review wheel reaches the final point without overscrolling")
+preview.OnMouseWheel(preview, 2)
+equal(offset, 0, "review wheel returns to the notes")
 equal(planner.importEdit:GetText():find("1. " .. planner.model.nodes[sequence[1].node].entries[sequence[1].entry].name, 1, true) ~= nil,
     true, "review displays the actual first ordered point")
 local body = planner.importEdit:GetText()

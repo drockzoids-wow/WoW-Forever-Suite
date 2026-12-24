@@ -21,6 +21,7 @@ CreateFrame = function(...)
     frame.SetDesaturated = function(self, value) self.desaturated = value end
     frame.SetFocus = function(self) self.focused = true end
     frame.HighlightText = function(self) self.highlighted = true end
+    frame.SetCursorPosition = function(self, position) self.cursor = position end
     frame.RegisterEvent = function(self, event) self.registered = self.registered or {}; self.registered[event] = true end
     frame.UnregisterAllEvents = function(self) self.registered = {} end
     if select(4, ...) == "InputScrollFrameTemplate" then
@@ -94,6 +95,14 @@ equal(planner.model.order[1], 101, "node order is deterministic")
 equal(#planner.model.groups, 3, "sidebar knows the three native tree names")
 equal(registrations[1][3], "[combat] hide; show", "secure driver hides all owned input in combat")
 equal(planner.overlay:IsShown(), false, "opening native talents never starts editing")
+do
+    local previous, printMessage, message = C_SpecializationInfo, Suite.Print
+    C_SpecializationInfo = { CanPlayerUseTalentUI = function() return false, "Talents locked" end }
+    Suite.Print = function(value) message = value end
+    planner:Open()
+    equal(message, "Talents locked", "locked talent UI explains the native restriction")
+    C_SpecializationInfo, Suite.Print = previous, printMessage
+end
 planner:Open()
 equal(planner.panel:IsShown(), true, "slash opens right-side build panel")
 planner:New("Leveling")
@@ -604,8 +613,21 @@ invalid=Suite.Copy(orderedBuild.sequence);invalid[1].node={secret=true}
 equal(planner:ValidateOrder(orderedBuild.ranks,invalid),nil,"secret sequence identifiers never reach table lookups")
 invalid=Suite.Copy(orderedBuild.sequence);table.remove(invalid)
 equal(planner:ValidateOrder(orderedBuild.ranks,invalid),nil,"order must account for all planned ranks")
+planner:OpenOrder()
+planner.orderRows[1].OnClick()
+equal(planner.orderRows[1].selected,true,"order highlights selected point")
+equal(planner.orderRows[1].position:GetText(),"1","point column is independent of talent name")
+equal(planner.orderRows[1].rank:GetText(),"1/"..planner.model.nodes[103].entries[orderedBuild.sequence[1].entry].max,"order shows rank and maximum")
+planner.orderDraft[10]=Suite.Copy(planner.orderDraft[1])
+planner.orderDraft[11]=Suite.Copy(planner.orderDraft[2])
+planner:RenderOrder();planner.orderNext.OnClick()
+equal(planner.orderSelected,nil,"paging clears the offscreen selection")
+equal(planner.orderDown:IsEnabled(),false,"offscreen order cannot move")
+equal(planner.orderRows[1].position:GetText(),"11","recycled order row has the correct position")
+equal(planner.orderRows[2]:IsShown(),false,"partial order page hides unused rows")
 planner:OpenOrder();planner.orderSelected=1;planner:MoveOrder(1)
 equal(planner.orderDraft[1].node,101,"independent step can be moved earlier")
+equal(planner.orderRows[2].selected,true,"selection follows a moved talent")
 planner:MoveOrder(1)
 equal(planner.orderDraft[2].rank,1,"later rank cannot precede the same talent's earlier rank")
 planner.orderCancel.OnClick()
@@ -684,7 +706,8 @@ equal(planner.guideMarks[nextPlanned.node].caption.textColor[1],0.4,"no availabl
 Live(101,5);Live(102,2,202);Live(103,2);unspent,spent=0,9;planner:Refresh();step,message=planner:GuideStep()
 equal(step,nil,"completed build has no extra proposed point")
 equal(message:find("All 9",1,true)~=nil,true,"guide reports matching live completion")
-equal(planner.guideMarks[101].caption:GetText(),"OK","completed talent gets a matching badge")
+equal(planner.guideMarks[101].caption:GetText(),"|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t","completed talent gets a compact green check")
+equal(planner.legendMatches:GetText():find(planner.matchIcon,1,true)~=nil,true,"legend uses the same check as the talent")
 Live(101,4);orderedBuild.ranks[101].rank=3;planner:Refresh()
 equal(planner.guideMarks[101].caption:GetText(),"X","extra live ranks are marked as conflicts")
 orderedBuild.ranks[101].rank=5;Live(101,5);planner:Refresh()
@@ -752,7 +775,7 @@ do
     equal(planner.guideDB.fullBuildBySpec[2].buildID,secondaryBuild.id,"selecting a build remembers it on the visible tab")
     ShowSpec(primary,4,0)
     equal(planner:FullBuild(),primaryBuild,"returning to primary recalls its independent build")
-    equal(planner.guideMarks[101].caption:GetText(),"OK","primary marks compare against the correct build")
+    equal(planner.guideMarks[101].caption:GetText(),planner.matchIcon,"primary marks compare against the correct build")
     equal(planner.preview,false,"restored comparison leaves the actual talent tree editable")
     ShowSpec(primary,0,2)
     equal(planner:FullBuild(),nil,"a clearly repurposed slot does not retain mismatched comparison marks")
@@ -760,7 +783,7 @@ do
     local savedSpecs = Suite.Copy(planner.guideDB)
     planner:InitializeGuide(savedSpecs); planner.model=nil; planner:Refresh()
     equal(planner:FullBuild(),secondaryBuild,"secondary choice survives character-state reload")
-    equal(planner.guideMarks[103].caption:GetText(),"OK","secondary marks compare against the correct build")
+    equal(planner.guideMarks[103].caption:GetText(),planner.matchIcon,"secondary marks compare against the correct build")
     planner.expanded=false; planner:Refresh()
     equal(planner.panel:IsShown(),false,"a passive reference does not open Builds automatically")
     equal(planner.guideMarks[103]:IsShown(),true,"the always-show setting keeps the scoped marks with Builds closed")
@@ -826,7 +849,21 @@ for token, data in pairs(planner.starters) do
     equal(#planner:Library(),amountBefore,token.." browsing does not create a saved draft")
     planner:ChooseStarterLevel(25)
     equal(#planner:Current().sequence,16,token.." level changes show the correct prefix")
-    equal(planner.starterSchedule:GetText():find("Level 25:",1,true)~=nil,true,token.." schedule names the selected level")
+    equal(planner.steps[1].position:GetText(),"25",token.." schedule names the selected level")
+    if token == "PRIEST" then
+        local input = planner.starterLevelInput
+        local getText = input.GetText
+        input.GetText = function() end
+        input:OnEnterPressed()
+        equal(planner.starterLevel,25,"missing level input preserves the Priest preview")
+        input.GetText = getText
+    end
+    equal(planner.steps[1].highlight:IsShown(),true,token.." schedule highlights the selected level")
+    local stepRow = planner.steps[2]
+    stepRow:GetScript("OnMouseWheel")(stepRow,-1)
+    equal(planner.starterLevel,26,token.." wheel over a leveling row previews the next level")
+    stepRow:GetScript("OnMouseWheel")(stepRow,1)
+    equal(planner.starterLevel,25,token.." reverse wheel returns to the selected level")
     equal(planner.footer:IsShown(),false,token.." automatic helper leaves native Apply controls visible")
     equal(planner.resetButton:IsShown(),false,token.." source starter never exposes a draft-reset button")
     local starterBeforeReset=planner:Current()
@@ -883,7 +920,7 @@ for token, data in pairs(planner.starters) do
     local reference=planner:ResolveStarter()
     equal(reference.verified,false,token.." unavailable prerequisites retain only a reference comparison")
     planner:OpenStarterPanel()
-    equal(planner.starterSchedule:GetText():find("Level ",1,true)~=nil,true,token.." unavailable requirements no longer erase the level schedule")
+    equal(planner.steps[1]:IsShown(),true,token.." unavailable requirements no longer erase the level schedule")
     equal(planner.starterLearn.enabled,false,token.." unverified reference cannot start real learning")
     local referenceLevel=planner.starterLevel
     planner:StartGuide()
@@ -913,7 +950,7 @@ for token, data in pairs(planner.starters) do
     planner.panel:Hide();planner:InitializeGuide({fullBuild={class=token,starter=true}})
     planner:Render()
     equal(planner.guideMarks[full.sequence[51].node]:IsShown(),true,token.." persistent full plan shows future-rank markers with Builds closed")
-    equal(planner.guideHighlight.label:GetText(),"LEVEL 60",token.." persistent starter always highlights the full plan")
+    equal(planner.guideHighlight:IsShown(),false,token.." passive comparison clears the preview outline")
     equal(planner.guideMarks[full.sequence[1].node].caption.textColor[1],0.4,token.." passive full build colors its first missing talent green without learning")
     local firstReference=full.sequence[1]
     model.native[firstReference.node]={entry=firstReference.entry,rank=full.ranks[firstReference.node].rank}
@@ -935,7 +972,24 @@ for token, data in pairs(planner.starters) do
     equal(planner.footer:IsShown(),false,token.." persistent comparison leaves native Apply controls available")
     local savedReference=Suite.Copy(planner.guideDB)
     planner.starter=false;planner.selected=nil;planner:InitializeGuide(savedReference);planner:Render()
+    equal(planner.comparisonTitle:GetText(),"Current comparison • Level 60",token.." sidebar identifies full leveling comparison")
     equal(planner:FullBuild(),planner:StarterBuild(60),token.." full reference survives character-state reload without selecting a build")
+    if token == "PRIEST" then
+        local oldLevel, oldNotice, getText = level, planner.notice, planner.status.GetText
+        level, planner.notice = 34, nil
+        -- WoW can return nil for a FontString that was cleared with SetText("").
+        planner.status.GetText = function(label)
+            local value = getText(label)
+            if value ~= "" then return value end
+        end
+        model.staged = true
+        planner:Render()
+        equal(planner.status:GetText(),"Native tree has uncommitted changes.","passive Priest comparison shows pending points without a blank line")
+        model.staged = false
+        planner:Render()
+        equal(planner.status:GetText(),nil,"applying or undoing clears the passive warning")
+        level, planner.notice, planner.status.GetText = oldLevel, oldNotice, getText
+    end
     host:Hide();planner:Render()
     equal(planner.guideMarks[full.sequence[51].node]:IsShown(),false,token.." native window close cleans up persistent marks")
     host:Show();planner:Render()
@@ -1023,6 +1077,7 @@ do
             launcher:GetScript("OnClick")(launcher)
             local choices = planner:PresetChoices()
             equal(planner.presetPicker:IsShown(),true,token.." category chooser opens without needing a draft")
+            equal(planner.presetPageText:IsShown(),#choices>8,token.." hides single-page preset navigation")
             equal(planner.presetTitle:GetText(),category.." Builds",token.." chooser title names the category")
             equal(planner.presetRows[1].caption:GetText(),choices[1].name,token.." picker shows the first matching spec")
             for _, data in ipairs(choices) do
@@ -1036,6 +1091,10 @@ do
             equal(planner:Current().data,rowData,token.." actual category row previews the matching paged preset")
             equal(planner.presetButton.caption:GetText(),"Leveling Builds",token.." selection preserves generic leveling launcher")
             equal(planner.endgameButton.caption:GetText(),"Endgame Builds",token.." selection preserves generic endgame launcher")
+            planner:OpenPresetPicker(category)
+            planner.presetBack:GetScript("OnClick")(planner.presetBack)
+            equal(planner.starter,false,token.." returning via the picker leaves the built-in preview")
+            equal(planner.emptyLibrary:IsShown(),#planner:Library()==0,token.." empty library explains how to start")
         end
         equal(categorized,#list,token.." categories retain every class preset exactly once")
         local selectedID, frameCount = planner.presetID, made
@@ -1049,11 +1108,29 @@ do
             equal(ids[data.id],nil,"preset IDs are unique"); ids[data.id]=true
             equal(#data.order,51,data.name.." has a full point allocation")
             planner:ChoosePreset(data.id)
+            equal(planner.starterLevel,data.kind=="Leveling" and level or 60,data.name.." opens at the appropriate level")
             local full = planner:StarterBuild(60)
             equal(full.data,data,data.name.." resolves the chosen preset, never the cached previous spec")
             equal(full.name,data.name,data.name.." retains concise name")
             equal(full.verified,true,data.name.." validates against the substitute live requirements")
             equal(planner.starterSource:GetText(),data.source,data.name.." displays its specific source")
+            equal(planner.starterSource.cursor,0,data.name.." source starts at the domain")
+            equal(planner.pointNext:IsShown(),data.kind~="Leveling",data.name.." only full allocations page through points")
+            if data.kind~="Leveling" then
+                equal(planner.pointPage,1,data.name.." opens on first point")
+                equal(planner.guideHighlight:IsShown(),false,data.name.." full allocation has no suggested last rank")
+                planner.steps[1]:GetScript("OnMouseWheel")(planner.steps[1],-1)
+                equal(planner.pointPage,2,data.name.." endgame rows page instead of changing level")
+                for page=3,9 do planner.pointWheel:GetScript("OnMouseWheel")(planner.pointWheel,-1) end
+                equal(planner.steps[3].position:GetText(),"51",data.name.." final point reachable")
+                equal(planner.steps[4]:IsShown(),false,data.name.." final page clears unused rows")
+                equal(planner.pointNext:IsEnabled(),false,data.name.." paging stops at last point")
+                planner.pointFirst:GetScript("OnClick")(planner.pointFirst)
+                equal(planner.pointPage,1,data.name.." First jumps to the beginning")
+                planner.pointLast:GetScript("OnClick")(planner.pointLast)
+                equal(planner.pointPage,9,data.name.." Last jumps to the final three points")
+                equal(#planner:Current().sequence,51,data.name.." paging preserves full comparison")
+            end
             equal(planner.presetPicker:IsShown(),false,data.name.." selection closes the chooser")
             equal(planner.starterLevelInput:IsShown(),data.kind=="Leveling",data.name.." level controls match its purpose")
             equal(#planner:StarterBuild(10).sequence,data.kind=="Leveling" and 1 or 51,data.name.." PvE is always a full allocation")

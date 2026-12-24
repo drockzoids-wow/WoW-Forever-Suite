@@ -10,6 +10,15 @@ function Suite.ToggleWindow(window, ...)
     return window:Open(...)
 end
 
+-- A side window can overlap its launcher when neither side has enough room.
+-- Give Suite dialogs the same stacking behavior as the settings window.
+function Suite.ShowToolWindow(frame)
+    if InCombatLockdown() then return end
+    frame:SetToplevel(true)
+    frame:Show()
+    frame:Raise()
+end
+
 local function Number(value)
     return Suite.IsReadable(value) and type(value) == "number" and value == value and math.abs(value) < math.huge
 end

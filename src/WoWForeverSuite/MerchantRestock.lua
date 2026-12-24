@@ -292,7 +292,7 @@ function Restock:Start(automatic)
         self.message = reason or "Check available gold and select an affordable purchase."
         self:Refresh(); return false
     end
-    self.job = { entries = entries, index = 1, budget = total, spent = 0, bought = 0,
+    self.job = { entries = entries, index = 1, budget = total, spent = 0, bought = 0, visit = Suite.Vendor.visit,
         requests = 0, merchant = self.merchant, automatic = automatic }
     self.message = "Buying selected items · waiting for observed bag and money changes."
     self:Advance(); self:Refresh(); return true
@@ -324,6 +324,7 @@ function Restock:Advance()
         if self.deadline then self.deadline:Cancel(); self.deadline = nil end
         pending.entry.quantity = pending.entry.quantity - pending.quantity
         job.bought = job.bought + pending.quantity
+        Suite.Vendor:Confirmed("restock", pending.cost, job.visit)
         job.pending = nil
     end
     local entry = job.entries[job.index]
@@ -394,16 +395,24 @@ function Restock:Refresh(selection)
     frame.vendorTab:SetEnabled(editing and ready and not vendor)
     for _, control in ipairs(frame.vendorControls) do control:SetShown(vendor) end
     local old = {}; for _, row in ipairs(self.rows or {}) do old[row.id] = row.key end
-    local reason
-    if vendor then self.rows, reason = self:Rows() else self.rows = {} end
+    local reason, waiting, available
+    if vendor then self.rows, reason, waiting = self:Rows() else self.rows = {} end
     if selection then self.selected = {} end
     for _, row in ipairs(self.rows) do
         if selection then
             self.selected[row.id] = not row.reason and row.quantity > 0
                 and (selection == "all" or row.automatic == (selection == "automatic")) or nil
         elseif not self.job and row.key ~= old[row.id] then self.selected[row.id] = nil end
+        if not row.reason and row.quantity > 0 and not self.selected[row.id] then available = true end
     end
     local rows = vendor and self.rows or self:SavedRows()
+    frame.empty:SetShown(#rows == 0)
+    if #rows == 0 then
+        frame.empty:SetText(reason or waiting and "Waiting for merchant offers…"
+            or vendor and next(self:Targets()) and "No matching offers. Check your targets on the Saved list."
+            or ready and "No targets yet. Drag a shop or bag item to the drop area above."
+            or "No targets yet. Drag a bag item to the drop area above to get started.")
+    end
     if self.revealID then
         for index, row in ipairs(rows) do
             if row.id == self.revealID then self.page = math.ceil(index / 8); break end
@@ -428,6 +437,7 @@ function Restock:Refresh(selection)
         button.buy:SetShown(vendor); button.cost:SetShown(vendor); button.note:SetShown(vendor)
         if row then
             button.automatic:SetChecked(row.automatic)
+            button.automatic.label:SetText(row.automatic and "On" or "Off")
             Suite.Items:SetListIcon(button.icon, row.id)
             local mark = vendor and not row.reason and (self.selected[row.id] and "[x] " or "[ ] ") or ""
             button.name:SetText(mark .. row.name)
@@ -455,13 +465,13 @@ function Restock:Refresh(selection)
     self.frame.clearPending:SetEnabled(vendor and self.unconfirmed ~= nil and ready)
     self.frame.clearPending:SetText(self.confirmClear and "Confirm clear" or "Clear pending purchase")
     self.frame.stop:SetEnabled(self.job ~= nil)
-    self.frame.select:SetEnabled(editing and vendor and ready)
+    self.frame.select:SetEnabled(editing and vendor and ready and available == true)
     self.frame.previous:SetEnabled(not self.job and not InCombatLockdown() and self.page > 1)
     self.frame.next:SetEnabled(not self.job and not InCombatLockdown() and self.page * 8 < #rows)
     self.frame.page:SetText(self.page .. " / " .. math.max(1, math.ceil(#rows / 8)))
     if not vendor then
         frame.status:SetText(InCombatLockdown() and "Editing pauses in combat."
-            or removeHint or self.message or (#rows == 0 and "Drop an item above to start your restock list."
+            or removeHint or self.message or (#rows == 0 and (ready and "Open Vendor offers to review this shop." or "Visit a merchant to review available offers.")
                 or "Press Enter to save a quantity. Automatic Purchase applies on future vendor visits."))
         return
     end
@@ -470,7 +480,13 @@ function Restock:Refresh(selection)
         or (self.unconfirmed and "Previous purchase unconfirmed. Wait for bag and gold updates, or check them before clearing.")
         or reason
         or (not self.job and quantity > 0 and Int(money, 0, 1000000000000) and total > money and "Not enough gold for the selected items.")
-        or self.message or (#self.rows == 0 and "Drop an item above to add a restock target." or "Review the selected quantities and cost before buying."))
+        or self.message
+        or (quantity > 0 and "Review the selected quantities and cost before buying.")
+        or (available and "Click an item to select it, or choose Select available.")
+        or (waiting and "Waiting for merchant offers…")
+        or (#self.rows > 0 and "No items are ready to buy. Check the details under each item.")
+        or (next(self:Targets()) and "Your targets stay saved when you switch merchants.")
+        or "Drop an item above to add a restock target.")
 end
 function Restock:Open(owner, selection)
     if not self:Enabled() then
@@ -502,6 +518,8 @@ function Restock:Open(owner, selection)
         end
         frame.listTab = Button("Saved list", 16, -47, 108, function() View("list") end)
         frame.vendorTab = Button("Vendor offers", 132, -47, 128, function() View("vendor") end)
+        frame.empty = Label(frame, "", 30, -152, 680, 13)
+        frame.empty:SetJustifyH("CENTER")
         frame.dropTarget = Button("Drop an item to add it", 426, -47, 298, function() self:ReceiveTarget() end)
         frame.dropTarget:SetScript("OnReceiveDrag", function() self:ReceiveTarget() end)
         frame.vendorControls = {}
@@ -555,7 +573,9 @@ function Restock:Open(owner, selection)
             end)
             button.remove:SetPoint("TOPLEFT", 246, -5)
             local automatic = Suite.Theme:CheckButton(button)
-            automatic:SetPoint("RIGHT", -34, 0)
+            automatic:SetPoint("RIGHT", -49, 0)
+            automatic.label = Label(automatic, "", 29, -6, 30, 11)
+            if automatic.SetHitRectInsets then automatic:SetHitRectInsets(0, -35, 0, 0) end
             automatic:RegisterForClicks("LeftButtonUp")
             automatic:SetScript("OnClick", function(check)
                 local row = button.entry
@@ -581,7 +601,10 @@ function Restock:Open(owner, selection)
         frame.stop = Button("Stop", 168, -455, 80, function() self:Stop("Stopped future purchases. An in-flight purchase may still finish."); self:Refresh() end)
         Suite.Theme:StyleAction(frame.buy, "primary")
         Suite.Theme:StyleAction(frame.stop, "danger")
-        frame.select = Button("Select available", 256, -455, 154, function() self:Refresh("all") end)
+        frame.select = Button("Select available", 256, -455, 154, function()
+            self.message = nil
+            self:Refresh("all")
+        end)
         frame.clearPending = Button("Clear pending purchase", 418, -455, 200, function() self:ClearUnconfirmed() end)
         local skip = Button("Skip", 626, -455, 98, function() frame:Hide() end)
         for _, control in ipairs({ frame.total, frame.buy, frame.stop, frame.select, skip }) do
@@ -606,7 +629,7 @@ function Restock:Open(owner, selection)
         self.frame:SetPoint("CENTER", UIParent, "CENTER")
     end
     self.openedAtVendor = ready
-    self.frame:Show(); self:Refresh(selection)
+    Suite.ShowToolWindow(self.frame); self:Refresh(selection)
     if ready then self:Launcher() end
     return true
 end

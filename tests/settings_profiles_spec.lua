@@ -203,7 +203,7 @@ equal(view.panel:GetWidth(),780,"profile form uses the shared wide details area"
 equal(view.active:GetText(),"Active: Default","active profile is prominent")
 equal(gui.profileSubtitle:GetText(),"Profile: Default  /  Shared","every page identifies the current editing scope")
 equal(view.shared.enabled,false,"active scope is visibly disabled")
-equal(view.shared.label.textColor[4],0.64,"disabled actions have dimmed labels")
+equal(view.shared.label.textColor[4],0.74,"disabled actions have dimmed labels")
 equal(view.personal.label.textColor[1],0.88,"available actions use shared ivory labels")
 equal(view.personal.enabled,true,"character scope is available")
 view.copy.OnClick(view.copy)

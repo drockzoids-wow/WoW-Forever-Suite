@@ -593,6 +593,7 @@ function Meters:Layout(rects)
         -- Native font-string anchors fit the values and give names the remaining space.
         -- Input/frame geometry stays independent of text, including secret-bearing text.
         local iconWidth = settings.icons and settings.metric ~= "EnemyDamageTaken" and settings.rowHeight or 0
+        window.empty:SetWidth(math.max(1, rect.width - 24))
         local barWidth = rect.width - 8 - iconWidth
         local layoutRows = {}
         for _, row in ipairs(window.rows) do layoutRows[#layoutRows + 1] = row end
@@ -663,6 +664,20 @@ function Meters:DragUpdate()
     local rects = Suite.Copy(drag.start)
     for index, rect in ipairs(rects) do
         if drag.grouped and index <= 2 or index == drag.index then rect.x, rect.y = rect.x + x - drag.x, rect.y + y - drag.y end
+    end
+    if self.preview and Suite.GUI.hudLayout and Suite.GUI.worldPreview == Suite.GUI.hudLayout then
+        local width, height = Screen()
+        if width then
+            local rect = rects[drag.index]
+            local cx = rect.x + rect.width / 2
+            local cy = rect.y + rect.height - (Suite.db.meterWindows[drag.index].minimized and HEADER or rect.height) / 2
+            local sx, sy = Suite.GUI:SnapHUD(cx, cy, width, height)
+            for index, target in ipairs(rects) do
+                if drag.grouped and index <= 2 or index == drag.index then
+                    target.x, target.y = target.x + (sx - cx), target.y + (sy - cy)
+                end
+            end
+        end
     end
     self:Clamp(rects, drag.grouped)
     self:Position(rects)
@@ -1078,7 +1093,7 @@ function Meters:CreateWindow(index)
     window.metric = Button("metric", ""); window.metric:SetPoint("LEFT", 2, 0); window.metric.label:Hide()
     window.title = Font(header, 12, palette.gold); window.title:SetPoint("LEFT", window.metric, "RIGHT", 4, 0)
     window.title:SetHeight(18); window.title:SetWordWrap(false); window.metric.label = window.title
-    window.duration = Font(header, 9, palette.muted)
+    window.duration = Font(header, 10, palette.muted)
     window.duration:SetPoint("RIGHT", window.session, "LEFT", -6, 0); window.duration:SetSize(34, 14); window.duration:SetJustifyH("RIGHT")
     local grip = CreateFrame("Frame", nil, header)
     window.grip, grip.dots = grip, {}
@@ -1092,7 +1107,7 @@ function Meters:CreateWindow(index)
         end
     end
     window.testLabel = Font(grip, 9, palette.teal); window.testLabel:SetPoint("CENTER"); window.testLabel:SetText("TEST")
-    window.empty = Font(frame, 11, palette.muted); window.empty:SetPoint("TOPLEFT", 12, -HEADER - 15); window.empty:SetSize(210, 48); window.empty:SetJustifyV("TOP"); window.empty:SetWordWrap(true)
+    window.empty = Font(frame, 12, palette.muted); window.empty:SetPoint("TOPLEFT", 12, -HEADER - 10); window.empty:SetHeight(48); window.empty:SetJustifyV("TOP"); window.empty:SetWordWrap(true)
     local more = CreateFrame("Frame", nil, frame)
     more:SetSize(8, 8); more:SetPoint("BOTTOMRIGHT", -16, 1); more:SetFrameLevel(frame:GetFrameLevel() + 3); more:EnableMouse(false)
     window.more = Font(more, 9, palette.muted); window.more:SetPoint("CENTER"); window.more:SetText("v")

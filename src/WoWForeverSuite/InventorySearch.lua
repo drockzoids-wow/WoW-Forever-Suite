@@ -189,6 +189,7 @@ function Search:Query(query, options)
     query = query:match("^%s*(.-)%s*$"):lower()
     if query == "" and not browsing then return {}, 0, false end
     if not Suite.IsReadable(options) or options ~= nil and not Table(options) then return {}, 0, false end
+    local exact = browsing and Suite.IsReadable(options.exactID) and options.exactID == true
     local filters = self:NormalizeFilters(options and options.filters)
     if not filters then return {}, 0, false end
     local now = Call(GetServerTime)
@@ -216,7 +217,7 @@ function Search:Query(query, options)
             local bags, bank, account = Counts(saved)
             if bags or bank or account then eligible = true; break end
         end
-        if eligible then
+        if eligible and (not exact or tostring(id) == query) then
             local item = self:Item(id)
             local filtered = self:MatchesFilters(item, filters)
             if not item or filtered == nil then

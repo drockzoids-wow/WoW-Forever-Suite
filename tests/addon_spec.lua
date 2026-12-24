@@ -135,6 +135,7 @@ local function Frame(name)
     end
     frame.CreateTexture = function()
         local texture = Frame()
+        texture.SetTexCoord = function(self, ...) self.texCoords = { ... } end
         texture.SetRotation = function(self, radians) self.rotation = radians end
         return texture
     end
@@ -1390,6 +1391,17 @@ equal(map.panel.text.text:find("17:39", 1, true), nil, "native clock is not dupl
 equal(map.panel.text.text:find("\n", 1, true), nil, "stats are a single line")
 equal(map.panel.text.wordWrap, false, "stats cannot wrap into the coordinate band")
 equal(map.panel.width, 240, "stats align to map width")
+do
+    local label = map.panel.text
+    local oldWidth, oldMeasured = label.GetWidth, label.GetUnboundedStringWidth
+    label.GetWidth = function() return 135 end
+    label.GetUnboundedStringWidth = function() return 195 end
+    map:UpdateStats()
+    equal(label.text:find("H|r42", 1, true) ~= nil, true, "narrow stats keep home latency")
+    equal(label.text:find("W|r19ms", 1, true) ~= nil, true, "narrow stats keep world latency and units")
+    label.GetWidth, label.GetUnboundedStringWidth = oldWidth, oldMeasured
+    map:UpdateStats()
+end
 equal(MinimapCluster.BorderTop:IsShown(), false, "native header art is hidden")
 equal(MinimapCluster.ZoneTextButton:GetParent(), MinimapCluster, "zone button retains native ownership")
 MinimapCluster.ZoneTextButton.OnClick()

@@ -170,6 +170,10 @@ function Dashboard:ReadWellRestedRank()
     if Table(node) and Integer(node.maxRanks, WELL_RESTED_MAX_RANK, WELL_RESTED_MAX_RANK)
         and Integer(node.activeRank, 0, WELL_RESTED_MAX_RANK) then return node.activeRank end
 end
+local function RealmLabel(realm, ruleset)
+    if realm == ruleset or realm:sub(-#ruleset - 1) == " " .. ruleset then return realm end
+    return realm .. "  ·  " .. ruleset
+end
 local function ClassName(token)
     if not Text(token, 32) then return "Unknown class" end
     local names = LOCALIZED_CLASS_NAMES_MALE
@@ -380,7 +384,7 @@ function Dashboard:Tooltip(button)
     local row = button.entry
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT"); self.hovered = button
     GameTooltip:AddLine(row.name .. (row.current and " (You)" or ""), unpack(teal))
-    GameTooltip:AddLine(row.ruleset .. "  ·  " .. row.realm, unpack(muted))
+    GameTooltip:AddLine(RealmLabel(row.realm, row.ruleset), unpack(muted))
     GameTooltip:AddLine("Level: " .. (row.level or "Not recorded") .. "  ·  " .. ClassName(row.class))
     GameTooltip:AddLine("Level recorded: " .. self:Stamp(row.levelAt), unpack(muted))
     GameTooltip:AddLine("Money: " .. self:Money(row.money)); GameTooltip:AddLine("Money recorded: " .. self:Stamp(row.moneyAt), unpack(muted))
@@ -451,6 +455,7 @@ function Dashboard:Build(parent)
         if not Suite.IsReadable(text) or type(text) ~= "string" or #text > 100 or text:find("[%c|]") then text = "" end
         self.query, self.page = text, 1; self:RefreshView()
     end)
+    Suite.Theme:SearchHint(search, self.placeholder)
     search:SetScript("OnEscapePressed", function(box) box:SetText(""); box:ClearFocus() end)
     search:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
     local function Button(x, y, width, text, callback)
@@ -487,7 +492,7 @@ function Dashboard:Build(parent)
         row.name = Label(row, 14, teal, 12, -8, 414)
         row.level = Label(row, 14, white, 442, -18, 48); row.level:SetJustifyH("CENTER")
         row.restedXP = Label(row, 12, white, 510, -8, 128); row.restedXP:SetJustifyH("RIGHT")
-        row.restedAt = Label(row, 10, muted, 510, -30, 128); row.restedAt:SetJustifyH("RIGHT")
+        row.restedAt = Label(row, 11, muted, 510, -30, 128); row.restedAt:SetJustifyH("RIGHT")
         row.money = Label(row, 12, white, 645, -19, 123); row.money:SetJustifyH("RIGHT")
         row.context = Label(row, 11, muted, 12, -30, 414)
         row.transmute = Label(row, 11, muted, 12, -49, 201)
@@ -539,6 +544,7 @@ function Dashboard:SetView(view)
         return
     end
     self.view = view
+    if Suite.GUI.page == "characters" then Suite.GUI:UpdatePageShortcut() end
     self:RefreshView()
 end
 function Dashboard:Render()
@@ -569,7 +575,6 @@ function Dashboard:Render()
     local pages = math.max(1, math.ceil(#rows / PAGE_SIZE)); self.page = math.max(1, math.min(pages, self.page))
     local count = math.min(PAGE_SIZE, #rows - (self.page - 1) * PAGE_SIZE)
     local bottom = 108 + math.max(count, 1) * (ROW_HEIGHT + ROW_GAP)
-    self.placeholder:SetShown(self.query == "")
     self.sortButton.label:SetText("Sort: " .. (sortLabels[self.sort] or sortLabels.name))
     self.summary:SetText("Recorded gold: " .. self:Money(known > 0 and gold or nil))
     self.coverage:SetText(#rows .. "/" .. total .. " characters  ·  Gold recorded for " .. known .. "/" .. total
@@ -584,6 +589,8 @@ function Dashboard:Render()
     for index, button in ipairs(self.buttons) do
         local row = rows[(self.page - 1) * PAGE_SIZE + index]; button.entry = row
         if row then
+            local inset = Suite.Theme:ClassMark(button, row.class, 12, -8, 18)
+            button.name:ClearAllPoints(); button.name:SetPoint("TOPLEFT", 12 + inset, -8); button.name:SetWidth(414 - inset)
             button.name:SetText(row.name .. (row.current and " (You)" or "")); button.money:SetText(self:Money(row.money))
             button.level:SetText(row.level or "—")
             button.restedXP:SetText((RestedLabel(row.restedXP)))
@@ -614,7 +621,7 @@ function Dashboard:Render()
     self.details:SetHeight(detailHeight)
     if selected then
         self.detailTitle:SetText(selected.name .. " · Professions")
-        self.detailContext:SetText(selected.realm .. "  ·  " .. selected.ruleset)
+        self.detailContext:SetText(RealmLabel(selected.realm, selected.ruleset))
         self.mailStatus:SetText(Suite.MailExpiry:Summary(selected.mailExpiry, Call(GetServerTime))
             .. (selected.mailExpiry and " · Checked " .. self:Stamp(selected.mailExpiry.at) or ""))
         self.freshness:SetText("Bags: " .. Suite.CharacterBrowser:Age(selected.bagsAt, selected.bagsAt ~= nil)
