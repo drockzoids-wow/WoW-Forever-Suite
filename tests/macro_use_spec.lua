@@ -141,7 +141,12 @@ local record = fixture.native()[bandageIndex]
 record.body = "/say Keep my edit"; fixture.bags({ 107 }); FinishUse(bandage)
 equal(record.body, "/say Keep my edit", "after-use maintenance preserves external edits")
 
-macros:Save(bandage); fixture.unavailable(107)
+local function RestoreEdited(entry)
+    local body = macros:Generate(entry, items:Scan())
+    local _, _, review = macros:PreviewStatus(entry, body)
+    equal(macros:Save(entry, false, nil, review), true, "reviewed text restores the supply macro")
+end
+RestoreEdited(bandage); fixture.unavailable(107)
 RunMacro(bandageIndex); Event("BAG_UPDATE_DELAYED"); Tick()
 equal(macros.used ~= nil, true, "incomplete relevant metadata is retained for event completion")
 scanStart = scans
@@ -232,7 +237,7 @@ equal(Body(food), breadBody, "editor close resumes the pending bag-open check")
 fixture.native()[foodIndex].body = "/say My custom food"
 fixture.bags({ 4593 }); Open(ContainerFrameCombinedBags); Tick()
 equal(Body(food), "/say My custom food", "bag opening preserves external macro edits")
-macros:Save(food)
+RestoreEdited(food)
 fixture.loading(true); fixture.bags({ 4544 }); Open(ContainerFrame1); Tick()
 equal(Body(food):find("item:4593", 1, true) ~= nil, true, "incomplete bags preserve food on bag opening")
 fixture.loading(false); Event("BAG_UPDATE_DELAYED"); Tick()
@@ -282,7 +287,7 @@ equal(Body(food), breadBody, "closing editor applies the inventory refresh")
 fixture.native()[foodIndex].body = "/say Keep this food edit"
 fixture.bags({ 4603 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), "/say Keep this food edit", "inventory refresh preserves external food edits")
-macros:Save(food)
+RestoreEdited(food)
 fixture.loading(true); fixture.bags({ 4544 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), yellowtailBody, "incomplete inventory preserves existing food")
 fixture.loading(false); SupplyEvent("BAG_UPDATE_DELAYED"); Event("BAG_UPDATE_DELAYED"); Tick()

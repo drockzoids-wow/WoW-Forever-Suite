@@ -3,7 +3,7 @@ local macros, gui = Suite.Macros, Suite.GUI
 local saved = { db = Suite.macroDB, ownership = Suite.db.macroOwnership, updates = Suite.db.macroUpdates,
     api = C_Spell, selected = gui.macroSelected, collapsed = gui.macroCollapsed, snapshot = macros.snapshot }
 local originalSpells = {};for id, value in pairs(spells) do originalSpells[id] = value end
-local counts = { WARRIOR=15, DRUID=15, MAGE=13, PALADIN=15, PRIEST=15 }
+local counts = { WARRIOR=21, DRUID=21, MAGE=19, PALADIN=21, PRIEST=21 }
 local cases = {
     { "DRUID", "rankBuff1126", 1126, "Mark of the Wild", nil, "rank" },
     { "DRUID", "rankBuff467", 467, "Thorns", nil, "rank" },
@@ -83,25 +83,64 @@ local cases = {
 for _, entry in ipairs(cases) do if entry[3] then spells[entry[3]] = entry[4] end end
 SetCombat(false);Suite.db.macroUpdates = false;gui.macroCollapsed = {}
 equal(Suite.SettingsCatalog:Search("counterspell")[1].page, "macros", "class spells are discoverable through settings search")
-for _, word in ipairs({ "leveling", "pvp", "hibernate", "repentance", "spell lock", "gouge" }) do
+for _, word in ipairs({ "leveling", "pvp", "hibernate", "repentance", "spell lock", "gouge", "feign death", "vanguard rush" }) do
     local found = false
     for _, result in ipairs(Suite.SettingsCatalog:Search(word)) do
         if result.page == "macros" then found = true end
     end
     equal(found, true, "leveling and PvP utilities are discoverable: " .. word)
 end
-equal(macros:VisibleCapacity(), 25, "visible row capacity includes ten Warrior recipes and ten item choices")
+equal(macros:VisibleCapacity(), 31, "visible row capacity includes sixteen Warrior recipes and ten item choices")
 local classes, names = {}, {}
+do
+    local seen, perClass = {}, {}
+    for _, recipe in ipairs(macros.recipes) do
+        equal(seen[recipe.name], nil, "General macro names are unique across all classes: " .. recipe.name)
+        equal(macros.byRecipe[recipe.key], recipe, "each macro key resolves to its own recipe")
+        seen[recipe.name] = true
+        if recipe.english then
+            SetClass(recipe.class)
+            perClass[recipe.class] = (perClass[recipe.class] or 0) + 1
+            local entry = { recipe=recipe.key, name=recipe.name }
+            local body, _, pending, ready = macros:Generate(entry, { incomplete=true })
+            equal(#entry.name <= 16 and entry.name:match("^FS %a%a%a+") ~= nil, true, "descriptive name fits the native limit")
+            equal(ready and not pending and body == recipe.body and #body <= 255, true, "class combination fits: " .. entry.name)
+            equal(body:find("/run",1,true) or body:find("/click",1,true) or body:find("/equip",1,true), nil, "class packs need no scripts, addons or named sets")
+        end
+    end
+    for _, class in ipairs({"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}) do
+        equal(perClass[class], 6, "six new recipes for " .. class)
+    end
+    SetClass("HUNTER")
+    for index in pairs(native) do native[index] = nil end
+    Suite.db.macroOwnership = {}
+    macros:Initialize(nil)
+    local feign
+    for _, entry in ipairs(macros:Entries()) do if entry.recipe == "hunterFeignDeath" then feign = entry end end
+    equal(next(native), nil, "class pack discovery consumes no slots")
+    equal(macros:Save(feign), true, "hunter can create a named combination")
+    local slot = macros:Find("FS Feign Death")
+    equal(native[slot].body, "#showtooltip\n/stopattack\n/stopcasting\n/petpassive\n/petfollow\n/cast Feign Death", "recall precedes Feign Death")
+    local locale = GetLocale
+    GetLocale = function() return "deDE" end
+    equal(macros:Save(feign), false, "English-only recipe cannot overwrite a localized macro")
+    GetLocale = locale
+    native[slot].body = "/say manual"
+    Suite.db.macroUpdates = true
+    macros:Refresh(false)
+    equal(native[slot].body, "/say manual", "automatic class pack refresh keeps manual edits")
+    Suite.db.macroUpdates = false
+end
 for _, case in ipairs(cases) do
     SetClass(case[1])
     if not classes[case[1]] then
         SetClass(case[1]);Suite.db.macroOwnership = {}
         for index in pairs(native) do native[index] = nil end
         macros:Initialize(nil)
-        equal(#macros:Entries(), counts[case[1]] or 12, "each supported class receives its recipes plus five shared recipes")
+        equal(#macros:Entries(), counts[case[1]] or 18, "each supported class receives its recipes plus five shared recipes")
         equal(next(native), nil, "listing class recipes never creates a game macro")
         macros:EnsureClassRecipes();macros:EnsureClassRecipes()
-        equal(#Suite.macroDB.entries, counts[case[1]] or 12, "repeated discovery never duplicates class recipes")
+        equal(#Suite.macroDB.entries, counts[case[1]] or 18, "repeated discovery never duplicates class recipes")
         for _, entry in ipairs(macros:Entries()) do
             local recipe = macros.byRecipe[entry.recipe]
             equal(not recipe.class or recipe.class == case[1], true, "class list excludes foreign recipes")
@@ -142,7 +181,7 @@ for _, case in ipairs(cases) do
     equal(native[index].body, body, "client substitute confirms the exact written body")
     equal(Suite.db.macroOwnership[entry.name], body, "only confirmed text establishes macro ownership")
     local retained = macros:Initialize(Suite.macroDB)
-    equal(#macros:Entries(), counts[case[1]] or 12, "reload exposes current-class recipes while retaining inactive records")
+    equal(#macros:Entries(), counts[case[1]] or 18, "reload exposes current-class recipes while retaining inactive records")
     for _, candidate in ipairs(retained.entries) do if candidate.recipe == case[2] then entry = candidate end end
     gui:Select("macros");gui.macroSelected = entry;gui:RefreshMacros()
     equal(gui.macroChoose:IsShown(), false, "spell/static class recipes hide unrelated item picker")
@@ -169,7 +208,9 @@ for _, case in ipairs(cases) do
     native[index].body = "/say manually edited"
     equal(macros:Save(entry, true), false, "non-replacing saves retain manual macro edit protection")
     equal(native[index].body, "/say manually edited", "non-replacing saves preserve manual body")
-    equal(macros:Save(entry), true, "explicit Update can restore the class recipe preview")
+    equal(macros:Save(entry), false, "class recipe needs separate approval to replace edited text")
+    local _, _, approval = macros:PreviewStatus(entry, body)
+    equal(macros:Save(entry, false, nil, approval), true, "confirmed Update can restore the class recipe preview")
     equal(native[index].body, body, "explicit Update restores the generated class body")
     native[index].body = body
     SetCombat(true)
@@ -224,7 +265,7 @@ C_Spell.GetSpellInfo = function() error("unavailable") end
 equal(macros:Generate({ recipe = "mageCounterspell" }, {}), nil, "failed spell API cannot produce partial macro text")
 C_Spell.GetSpellInfo = getter
 SetClass("HUNTER");macros:Initialize(nil)
-equal(#macros:Entries(), 12, "Hunter retains seven class recipes")
+equal(#macros:Entries(), 18, "Hunter retains thirteen class recipes")
 SetClass({ secret = true })
 equal(#macros:Entries(), 5, "restricted class exposes only shared recipes")
 SetClass("UNKNOWN")
@@ -235,10 +276,10 @@ for index = 1, 10 do
     lastItem = macros:AddItem()
     equal(lastItem ~= nil, true, "largest class retains every custom-item slot")
 end
-equal(#macros:Entries(), 25, "largest class plus ten custom items fills the bounded row pool")
+equal(#macros:Entries(), 31, "largest class plus ten custom items fills the bounded row pool")
 gui.macroCollapsed = {};gui:Select("macros");gui.macroSelected = lastItem;gui:RefreshMacros()
-equal(gui.macroRows[25].entry, lastItem, "last custom item has a real row in the largest class list")
-equal(gui.macroRows[25]:IsShown(), true, "last row remains available in the expanded list")
+equal(gui.macroRows[31].entry, lastItem, "last custom item has a real row in the largest class list")
+equal(gui.macroRows[31]:IsShown(), true, "last row remains available in the expanded list")
 equal(macros:AddItem(), nil, "larger class library retains the ten-item limit")
 for id in pairs(spells) do spells[id] = nil end
 for id, value in pairs(originalSpells) do spells[id] = value end

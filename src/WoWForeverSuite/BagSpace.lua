@@ -223,7 +223,7 @@ function BagSpace:Snapshot(request)
     local free, bags = 0, {}
     for bag = 0, last do
         local slots = api.GetContainerNumSlots(bag)
-        if not Integer(slots, 200) then return nil end
+        if not Integer(slots, 200) or slots == 0 and not Suite.Inventory:IsEmptyBagSlot(bag) then return nil end
         if slots > 0 then
             local available, family = api.GetContainerNumFreeSlots(bag)
             if not Integer(available, slots) or not Integer(family, 2147483647) then return nil end

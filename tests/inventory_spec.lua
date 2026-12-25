@@ -59,7 +59,11 @@ Enum = { BankType = { Character = 0, Account = 2 }, TooltipDataType = old.Enum.T
 RAID_CLASS_COLORS = { MAGE = { r = 0.4, g = 0.8, b = 1 } }
 CLASS_ICON_TCOORDS = { MAGE = { 0.25, 0.49609375, 0, 0.25 } }
 BankFrame = Frame(); BankFrame:Hide()
+local equipped = {}
+local function EquippedBag(_, slot) return equipped[slot - 20] end
+GetInventoryItemID = EquippedBag
 C_Container = {
+    ContainerIDToInventoryID = function(bag) return 20 + bag end,
     GetContainerNumSlots = function(bag) calls = calls + 1; return bags[bag] and bags[bag].slots or 0 end,
     GetContainerItemInfo = function(bag, slot) return bags[bag] and bags[bag][slot] end,
     GetContainerItemID = function(bag, slot) return bags[bag] and bags[bag].pending and bags[bag].pending[slot] end,
@@ -235,7 +239,7 @@ equippedBankBag = { secret = true }
 equal(inventory:ScanBank(0), nil, "aggregate rejects restricted bank bag equipment")
 bags[7].slots = 1
 C_Bank.ShouldUsePlayerBagsInBank, C_Bank.BankBagTypeAndIDToInvSlot = nil, nil
-GetInventoryItemID = old.GetInventoryItemID
+GetInventoryItemID = EquippedBag
 Suite.db.inventory.accountBanks[110] = nil
 equal(inventory:Summary(100).incomplete, true, "unrecorded shared bank keeps the inventory total incomplete")
 equal(HasLine(Hover({ id = 100 }), "Inventory")[2], "|cff80bfffKnown total:|r 45", "unknown shared bank is disclosed beside the known inventory count")
@@ -347,6 +351,27 @@ identity.guid = "Player-2-2"
 bags[0][1].hyperlink, bags[0][1].iconFileID = "item:100:321", 1100
 inventory:Refresh()
 local lastOwner = Suite.db.inventory.characters[identity.guid]
+do
+    equipped[1] = 999
+    bags[1] = { slots = 1, { itemID = 101, stackCount = 20, hyperlink = "item:101", iconFileID = 101 } }
+    Fire("BAG_UPDATE_DELAYED"); Flush()
+    local counts, view = lastOwner.bags, lastOwner.bagView
+    equal(counts.items[101], 20, "equipped bag supplies are recorded")
+    equal(view.tabs[2].slots[1].count, 20, "equipped bag slots are recorded")
+    bags[1].slots = 0
+    Fire("BAG_UPDATE_DELAYED"); Flush()
+    equal(lastOwner.bags, counts, "loading bag cannot replace saved counts")
+    equal(lastOwner.bagView, view, "loading bag cannot replace saved slots")
+    equipped[1] = { secret = true }
+    equal(inventory:ScanContainers({0, 1}), nil, "restricted equipment cannot prove an empty bag slot")
+    GetInventoryItemID = nil
+    equal(inventory:ScanBagView({0, 1}), nil, "missing equipment API preserves saved slots")
+    GetInventoryItemID = EquippedBag
+    equipped[1], bags[1] = nil, nil
+    Fire("BAG_UPDATE_DELAYED"); Flush()
+    equal(lastOwner.bags.items[101], nil, "removing the bag updates counts")
+    equal(#lastOwner.bagView.tabs, 1, "removing the bag updates slots")
+end
 local lastBags, lastSlots = lastOwner.bags, lastOwner.bagView
 Fire("BAG_UPDATE_DELAYED")
 local lastItem = bags[0][1]
@@ -394,7 +419,7 @@ equal(TimerCount(), 0, "missing container capabilities do not start a retry loop
 Suite.db.itemInventory = false; inventory:Apply()
 for key, value in pairs(old) do _G[key] = value end
 -- Restore globals that were nil before the test as well.
-for _, key in ipairs({ "C_Bank", "UnitName", "GetNormalizedRealmName", "GetRealmName", "GetCurrentRegion",
+for _, key in ipairs({ "C_Bank", "GetInventoryItemID", "UnitName", "GetNormalizedRealmName", "GetRealmName", "GetCurrentRegion",
     "GetServerTime", "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "NUM_BAG_SLOTS", "BankFrame", "RAID_CLASS_COLORS", "CLASS_ICON_TCOORDS" }) do _G[key] = old[key] end
 Suite.db, Suite.pending = oldDB, oldPending
 inventory.active, inventory.events, inventory.timer, inventory.guid, inventory.bankOpen, inventory.loggingOut = nil, nil, nil, nil, nil, nil

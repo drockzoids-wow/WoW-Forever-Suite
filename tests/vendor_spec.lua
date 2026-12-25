@@ -138,6 +138,19 @@ Suite.db.autoRepair = true; vendor:Apply()
 equal(vendor.events.registered.MERCHANT_SHOW, true, "enabled module observes merchant visits")
 local stopped = Suite.Leveling.stoppedAt60
 Suite.Leveling.stoppedAt60 = true
+do
+    local original = GetRepairAllCost
+    GetRepairAllCost = function() Fire("MERCHANT_UPDATE"); error("repair unavailable") end
+    Open()
+    local ok, problem = pcall(Advance, 0.11)
+    equal(not ok and problem:find("repair unavailable", 1, true) ~= nil, true, "vendor errors reach the Lua handler")
+    equal(vendor.working, nil, "a failed repair releases the worker")
+    equal(vendor.eventPending, nil, "a failed repair discards events raised during the call")
+    GetRepairAllCost = original
+    Fire("MERCHANT_UPDATE"); Advance(0.11)
+    equal(#repairs, 0, "a failed visit never retries an uncertain operation")
+    Close()
+end
 Open(); Advance(0.11)
 equal(#repairs, 1, "personal gold repairs once on visit")
 equal(repairs[1], false, "personal repair passes no guild funding")

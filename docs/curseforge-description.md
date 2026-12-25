@@ -1,28 +1,40 @@
-# Forever Suite
+![Forever Suite — Optional tools for WoW Forever](../artwork/curseforge-showcase/Banner-840.png)
 
-Find gear on an alt, plan your next trainer visit or organize your combat displays in **WoW Forever**. Open **/wfs** or click the minimap button to choose features.
+**Forever Suite** is a collection of optional tools for **WoW Forever**. Find materials across alts, plan your next talent point and see what to buy before you leave town. No other addons are required.
 
-Pin favorite pages to Home and search for individual settings. In Appearance, adjust row spacing and arrange Suite previews together. In the profession shopping list, hide stocked items and right-click a material to see who has it. Recorded inventory reflects your last visits.
+**Start with /wfs setup** to review suggested settings and possible overlap with your other addons before applying changes. Prefer to pick tools yourself? Open **/wfs** or click the minimap button, search for a feature and add it to your favorites.
 
-## Supplies, bags and mail
+## Check your bags before you buy
 
-- <strong><span style="color: #f59e42;">Restocking</span></strong> — Drag items from vendors or bags, set carried targets, and approve purchases or enable automatic buying per item.
-- <strong><span style="color: #f59e42;">Inventory and bank</span></strong> — Browse and search saved bags and banks across characters, save filters, and check recorded gold and profession levels. Sort bags, auto-open containers, and apply keep rules and carried reserves to junk sales, low-space suggestions and reagent deposits.
-- <strong><span style="color: #f59e42;">Mail and vendors</span></strong> — Manage contacts, remember recipients, and review recorded mail counts and deadlines with optional login reminders. Auto-open shops, mark known recipes and collected pets, repair gear and sell junk.
+Need **115 Mageweave Cloth** for Tailoring? If an alt has 16 in the bank, your shopping list shows you need **at most 99 more**. Right-click the cloth to see who has it. At the Auction House, Shift-click the row to fill the search box.
 
-## Planning and leveling
+Use **/wfs inventory** to search across characters and **/wfs shopping** to hide materials you already have.
 
-- <strong><span style="color: #f59e42;">Professions</span></strong> — Follow leveling guides, find recipe sources and trainers, and build shopping lists from recorded stock and material needs. Set Supply Checklist targets, use modifier-click Disenchant, or automatically confirm enchant replacements.
-- <strong><span style="color: #f59e42;">Talents and training</span></strong> — Browse leveling and endgame presets, compare builds in the talent window, and save or share point order and notes. Preview class, pet and weapon training, pin skills and estimate wishlist costs.
-- <strong><span style="color: #f59e42;">Questing</span></strong> — Track XP rates, net gold, session history and zone reputation. Style the quest tracker and enable nearby quest items, automatic quest pickup and turn-in, gossip shortcuts, quick loot or the camping bar.
+## Plan your next level
 
-## Combat and interface
+- **Talent Builds** marks the next suggested rank on your talent tree. Compare leveling and endgame builds, save notes and preview changes without spending points.
+- **Training Planner** lets you pin upcoming spells and see how much gold to save. Open it with **/wfs training**.
+- **Level Tracker** estimates time to level from your XP per hour. Hide it at level 60 while keeping it on for leveling alts.
 
-- <strong><span style="color: #f59e42;">Combat and gear</span></strong> — Customize damage and healing meters, castbars, action bars and unit frames. Add buff and tracking reminders, proc popups, and combat, range and threat indicators. Display item levels, add inventory counts and profession uses to tooltips, and choose which slots equipment sets include.
-- <strong><span style="color: #f59e42;">Layout and shortcuts</span></strong> — Move and resize supported windows. Style progress bars, keybind labels and chat, with chat history and copying. Use a square minimap with stats and an addon drawer, reveal unexplored terrain, and share coordinates. Follow the default Windows audio device, bind a random mount, use slash shortcuts, or build item and class macros.
+## Make one trip to town count
 
-Save settings profiles, customize Suite borders, review possible addon overlap and opt into update notices. Saved records reflect their last update. Automatic food and drink detection requires English tooltips.
+- **Restock** checks your supplies against your targets and skips bundles that would put you over. Review costs first or opt into automatic buying per item.
+- **Bank and mail** tools let you keep a reserve of reagents in your bags and find alts or guildmates beside Send Mail.
 
-Use **`/wfs support`** to copy a diagnostic report. Include your addon version, client build and steps to reproduce.
+## More tools included
 
-[Report an issue](https://github.com/drockzoids-wow/WoW-Forever-Suite/issues) · [Source and documentation](https://github.com/drockzoids-wow/WoW-Forever-Suite) · [Changelog](https://github.com/drockzoids-wow/WoW-Forever-Suite/blob/main/CHANGELOG.md)
+- **Interface** — Move and resize supported windows, group minimap buttons and keep coordinates in view.
+- **Combat** — Click a damage or healing bar for a spell breakdown. Preview class macros before creating them.
+- **Questing** — Check quest difficulty, objective progress and XP or reputation totals at a glance.
+
+## Quick answers
+
+**Can I keep my current addons?** Yes. Leave overlapping tools off. Open **Home → Review enabled features** to see what’s active and which settings are shared.
+
+**Why does my inventory show 16+?** The Suite has recorded at least 16. Log into each alt and open their bank to refresh the counts. Offline totals reflect the last visit.
+
+**Will Restock spend my gold?** You can review quantities and costs first. Automatic purchases require opting in for each item.
+
+**Need help?** Use **/wfs support** to copy a diagnostic report. Include your addon version, client build and steps to reproduce the issue.
+
+[Report an issue](https://github.com/drockzoids-wow/WoW-Forever-Suite/issues) · [Source and documentation](https://github.com/drockzoids-wow/WoW-Forever-Suite) · [Latest release notes](https://github.com/drockzoids-wow/WoW-Forever-Suite/releases/latest)

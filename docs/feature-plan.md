@@ -1,5 +1,35 @@
 # Forever Suite feature plan
 
+## 1.0.43 release candidate
+
+What's New links to macro creation and edit review, supply targets, Restock, bags, buff reminders and meters. For a purchase with limited space, show the remaining shortage across every selected target, including items that could not fit at all.
+
+## Merchant recovery and profession stock
+
+Let slow junk sales and repairs finish before checking automatic purchases. Recheck bag space, stock and funds afterwards. Leave purchases for manual review if the worker fails or stays busy for 30 seconds. Resume normal automation on the next visit. When a live bag scan cannot be matched to a character, show unknown profession stock and retry briefly while the list is visible. Keep saved inventory and purchase preferences intact.
+
+## Manual macro edits, low bag space and automatic purchases
+
+Show saved and proposed General macro text before replacing a manually edited Suite macro, including on a new alt. Keep unowned names protected. Hide low-space suggestions until carried bag capacities are known. Show a per-item Auto-buy checkbox on manual Supply Checklist rows. Keep Restock and the checklist in sync and require confirmation before raising an automatic target in either window.
+
+## Class macros and interrupted updates
+
+Offer six additional class recipes per class from DrockMacroManager on English clients. Use descriptive FS names in General macros. Keep current alternatives, personal choices and manual edits. Create only the recipe the player picks. Leave action bars and bindings alone.
+
+Preserve working supply macros while bag capacity is unknown. Continue independent module and post-combat work after a Lua error, and report the last failed operation in status. Remember a confirmed inbox update through combat only for the same mailbox visit.
+
+## Inventory, Restock and profile safeguards
+
+Keep the last complete carried counts and bag view while an equipped bag loads. Pause purchasing when stock is unknown. Divide free slots among selected offers in displayed order, using existing partial stacks first. Show the quantities and cost that fit, and recalculate when the player changes the selection. Keep deleted profile IDs retired so an alt's personal settings stay separate from newly created profiles.
+
+## Suite header and shield
+
+Use the CurseForge shield for the launcher and AddOns list. Keep the matching mountain banner inside the existing settings header with the live profile scope below the title.
+
+## Keep meter placement through login
+
+Preserve the player's saved meter anchors and docking through temporary display changes. Fit the windows on screen while space is limited, then restore the pair when space returns. Moving the independent third meter leaves the pair's saved location alone.
+
 ## Target and focus crafting casts
 
 Castbars offers independent target and focus crafting toggles. Both default to off and work with native or custom sizes. Targeting or focusing someone mid-craft should show the ongoing cast, including outside combat. Each native bar supplies its own text, icon and progress. The player bar is unchanged.
@@ -230,7 +260,9 @@ Let a shaman right-click their missing imbue outside combat to choose among lear
 
 ## Shared Missing Buffs position
 
-Align the title and icon positions across normal and combat reminders. Center visible weapon reminders directly below the title in main-hand then off-hand order, with spell rows beneath them when needed. Center the spells visible before combat in both modes. Give covered families individual centered rows so their icons stay aligned when they expire mid-fight. Prepare personal upkeep before group buffs in those rows. Preserve the saved anchor and keep the combat display passive to clicks.
+Outside combat, center the spell reminders in the order they first appeared. Add new reminders on the right and close gaps after rebuffing. A warning keeps its place when the buff expires. Entering combat can change spell order because the passive bar uses prepared slots.
+
+Use the same title and row origin across normal and combat reminders. Center visible weapon reminders directly below the title in main-hand then off-hand order, with spell rows beneath them when needed. Center the spells visible before combat in both modes. Reserve adjacent spaces for buffs that expire during combat, wrapping after eight spells. When all spells start covered, center the first personal reminder, such as Inner Fire. Fixed slots can leave gaps until combat ends. Preserve the saved anchor and keep the combat display passive to clicks.
 
 Display a compact shortcut on a missing buff icon when the spell is directly bound on a visible action bar. The shortcut continues to use the normal action bar.
 

@@ -256,6 +256,32 @@ equal(calls, 0, "defer combat changes")
 combat = false
 frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
 equal(calls, 1, "coalesce stale combat changes")
+do
+    local modules, handler, previous = Suite.modules, geterrorhandler, Suite.lastFailedOperation
+    local reported, applied, attempted = {}, 0, 0
+    geterrorhandler = function() return function(message) reported[#reported+1] = message end end
+    Suite.FailingTestModule = { Apply = function() error("test apply error") end }
+    Suite.modules = { Suite.FailingTestModule, { Apply = function() applied = applied + 1 end } }
+    Suite.Apply()
+    equal(applied, 1, "module failure does not block later modules")
+    equal(Suite.lastFailedOperation, "FailingTestModule", "diagnostics identify failed module")
+    equal(reported[1]:find("test apply error", 1, true) ~= nil, true, "original Lua error reaches the client")
+    combat = true
+    for i = 1, 3 do
+        local key = i == 3 and {} or "test" .. i
+        Suite.AfterCombat(key, function()
+            attempted = attempted + 1
+            if attempted == 1 or type(key) == "table" then error("test deferred error") end
+        end)
+    end
+    combat = false
+    frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
+    equal(attempted, 3, "all queued callbacks run once even if the first fails")
+    equal(#reported >= 2, true, "deferred error reaches the client")
+    equal(next(Suite.pending), nil, "failed callbacks are not silently retried")
+    Suite.modules, geterrorhandler, Suite.lastFailedOperation = modules, handler, previous
+    Suite.FailingTestModule = nil
+end
 
 equal(Suite.Items:GetInfo({ secret = true }), nil, "secret item identifiers not passed to APIs")
 equipment[1] = "old"
@@ -1822,4 +1848,5 @@ assert(loadfile("tests/list_icons_spec.lua"))(Suite, equal, Frame, function(valu
 assert(loadfile("tests/item_link_click_spec.lua"))(Suite, equal, function(value) combat = value end)
 assert(loadfile("tests/merchant_restock_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/profession_routes_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
+equal(Suite.lastFailedOperation, nil, "no unexpected isolated runtime errors during addon checks")
 print("Behavior checks passed: " .. checks)

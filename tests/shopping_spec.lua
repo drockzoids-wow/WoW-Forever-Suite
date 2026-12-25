@@ -102,6 +102,19 @@ equal(rows[1].need, 20, "all character and bank materials subtract once")
 equal(rows[1].incomplete, false, "all recorded locations make a complete observed count")
 equal(rows[1].oldestAt, 1000, "fresh current bags do not hide older bank and alt dates")
 equal(Suite.db.inventory.characters.current.bags.items[100], 99, "preview count override never mutates saved inventory")
+do
+    local original = UnitGUID
+    UnitGUID = function() return nil end
+    shopping:Refresh()
+    equal(shopping.frame.rows[1].buy.text, "Check stock", "unidentified live bags cannot certify stale saved stock")
+    equal(shopping:Rows()[1].count, nil, "unidentified bags never use the cached character ID")
+    UnitGUID = function() return {secret=true} end
+    equal(shopping:Rows()[1].need, nil, "restricted identity leaves the shortage unknown")
+    UnitGUID = original
+    Flush()
+    equal(shopping.frame.rows[1].stock.text, "80", "visible shopping recovers automatically when identity returns")
+    equal(Suite.db.inventory.characters.current.bags.items[100], 99, "identity recovery leaves saved counts intact")
+end
 shopping:Review("Shopping test A", 0)
 equal(shopping.frame.context.text:find("Replaces your saved", 1, true) ~= nil, true, "replacement identifies the saved plan")
 shopping:SavePlan()

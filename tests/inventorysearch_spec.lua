@@ -5,7 +5,7 @@ local search, inventory = Suite.InventorySearch, Suite.Inventory
 local keys = { "CreateFrame", "C_Timer", "C_Item", "C_Container", "C_Bank", "C_EventUtils", "UIParent",
     "UnitGUID", "UnitName", "UnitClass", "GetNormalizedRealmName", "GetCurrentRegion", "GetServerTime", "Enum",
     "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "BagItemSearchBox", "BankItemSearchBox", "BankFrame", "GameTooltip",
-    "IsModifiedClick", "HandleModifiedItemClick", "date" }
+    "IsModifiedClick", "HandleModifiedItemClick", "date", "GetInventoryItemID" }
 local old, oldSearch, oldInventory = {}, {}, {}
 for _, key in ipairs(keys) do old[key] = _G[key] end
 for key, value in pairs(search) do oldSearch[key] = value end
@@ -83,7 +83,9 @@ Enum = { BankType = { Character = 0, Account = 2 } }
 C_EventUtils = { IsEventValid = function() return true end }
 local bags = { [0] = { { itemID = 100, stackCount = 8 }, { itemID = 200, stackCount = 3 } },
     [6] = { { itemID = 100, stackCount = 5 } } }
+GetInventoryItemID = function() return nil end
 C_Container = { GetContainerNumSlots = function(id) return bags[id] and #bags[id] or 0 end,
+    ContainerIDToInventoryID = function(id) return 20 + id end,
     GetContainerItemInfo = function(id, slot) return bags[id] and bags[id][slot] end,
     GetContainerItemID = function(id, slot) return bags[id] and bags[id][slot] and bags[id][slot].itemID end,
     SetItemSearch = function() nativeCalls = nativeCalls + 1 end,

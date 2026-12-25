@@ -1,5 +1,43 @@
 # WoW Forever addon development reference
 
+## 1.0.43 release review
+
+Restock previously dropped selected rows with a zero allocation from the purchase job. That made the completion summary report success when an earlier selection took the last slot. Retain these rows for final counts. Advance skips zero quantities, and Start requires a positive total item count even for free offers. The shared-slot regression checks the request count and completion text.
+
+## Merchant timing and live inventory identity
+
+The original eight quarter-second merchant checks could expire during twelve slow sales spaced 0.2 seconds apart. Give the vendor worker a separate bounded wait before evaluating bags, including when no slots are free yet. A worker exception clears the busy flag and stops that visit before propagating the error. Retrying a partially sent request could duplicate a transaction.
+
+Inventory summaries with a live scan require a readable player GUID to replace the correct saved bags. A missing identity leaves stock unknown. Visible profession and checklist views retry for up to two seconds, then rely on normal refreshes. Saved-only summaries remain available.
+
+## Shared macro and supply safeguards
+
+The per-character created flag cannot establish whether a General macro exists. Check the native listing and account ownership before offering creation. Only the comparison action may replace an edited owned body. Recheck the entry, name, slot, saved text and generated proposal at write time. Keep comparisons session-only. Automatic maintenance and food pickers never approve replacements.
+
+Bag Space uses Inventory's empty equipment slot check during display and click revalidation. Supply Checklist and Restock use the existing character target and automatic flag. Increasing an automatic target requires a second press for the same editor, entry and quantities. No purchase is sent by either editor. Keep calculated profession rows outside the purchase controls.
+
+## DrockMacroManager review and update handling
+
+Reviewed the nine class packs and four shared actions from the user's DrockMacroManager 0.2.0. The local and installed Data.lua matched. ClassMacroPacks.lua registers 54 curated alternatives after Macros.lua. English spell and conditional names require enUS or enGB. Recipes use the existing preview, explicit creation, class filtering and ownership checks. No manager dependency or action placement. Keep standalone heals, interrupts, rank-aware buffs and bag-driven consumables available. Equipment-set assumptions, duplicate trinket actions and key labels stay out of the new recipes.
+
+Macro scans require proof of an unequipped slot before trusting zero capacity. A failed module Apply or deferred callback reports to the game error handler and leaves other operations running. Only the last operation label is retained for status. Mail Deadlines tracks an inbox update separately from its cancellable delay so combat cannot discard confirmation of an empty inbox. Close, reopen, disable and world entry invalidate the old visit.
+
+## Carried bag readiness, Restock allocation and profile IDs
+
+For zero-capacity carried bags, Inventory and Restock require a positive slot from `C_Container.ContainerIDToInventoryID` and a successful, readable nil result from `GetInventoryItemID`. The backpack always needs capacity. Bank scans retain their separate equipment mapping.
+
+Restock keeps the individual offer key independent of selection. Allocate general slots across selected rows in display order, rounding purchases down to whole bundles and occupied slots up to whole stacks. Repeat allocation before dispatch and compare reviewed quantities. Each subsequent request still checks live capacity and price.
+
+Preserve the account's next profile ID through reloads and raise it past existing IDs when loading older stores. Another character can still hold overrides for a deleted ID. Previously reused IDs cannot be distinguished reliably, so existing assignments and overrides stay intact.
+
+## Settings header artwork
+
+Run `python scripts/build-icon.py` with Pillow to rebuild both existing TGA paths from `artwork/curseforge-showcase/Crest.png` and `Banner.png`. The 2048 × 128 logo texture includes the title and is drawn at 1116 × 72 inside the drag header. The profile, search and buttons remain native controls.
+
+## Meter placement on relog
+
+The reported pair moved from about 69% to 35% of screen width with unchanged dimensions and docking. A simulated 940-unit viewport reproduced the drift. Layout used to persist the clamped rectangles before world entry could read the original anchor. Keep viewport fitting transient, including when a pair cannot fit. Recompute from the profile on world entry and display or scale changes. Commit only affected windows on deliberate placement changes. A prior overwritten position still needs one manual move. The exact in-game event sequence remains unconfirmed.
+
 ## Profession guide and shopping previews
 
 Shopping targets omit unresolved material IDs and return a separate missing flag. Check it before showing full coverage. Reused row buttons must forward the current item ID after filtering.
@@ -416,6 +454,10 @@ The shaman imbue menu stores the selected root spell in the existing buff-choice
 The imbue menu has a stable anchor that follows the current weapon reminder when another buff clears and the icon moves to a different button. Menu choices check the current reminder before saving. The menu closes when the reminder is no longer applicable.
 
 ## Shared Missing Buffs position
+
+The player confirmed the horizontal combat fix. All four priest spell secrecy checks returned true in combat even after removal. These checks report access restrictions. Blizzard shows or clips the prepared artwork without reporting the visible set or arrival order to Suite. The normal bar now remembers only the previous visible order in memory, keyed by family and spell or by item kind and hand. Changes to recipients keep their position. Ties, including reminders first observed together after combat, use scan order. Combat preparation continues to use the original collection.
+
+The priest report of four icons stacked vertically traced to the December 4 change that centered each covered family on a separate row. Combat:Place now reserves slots alternately to the right and left of the last partially filled row. When all buffs are covered, the first personal reminder takes the center slot. With an even number of icons this can put one extra icon on the right. Full rows wrap using the ordinary eight-column layout. Blizzard controls visibility throughout combat. No native geometry reads, combat anchor changes or saved position changes are needed.
 
 Interpret the existing saved center as the center of a one-row bar. Place each reminder host from that reference row's top edge, and account for preview height when saving a drag. Normal and combat bars can have different heights while keeping one origin. Combat reminder visuals continue to use the native aura renderer.
 

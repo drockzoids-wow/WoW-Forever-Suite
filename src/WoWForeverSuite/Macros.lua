@@ -444,6 +444,12 @@ function Macros:Generate(entry, snapshot, currentItem)
     local recipe = self.byRecipe[entry.recipe]
     if not self:Applicable(entry) then return nil, "This recipe is for another class.", true end
     if recipe.body then
+        if recipe.english then
+            local locale = GetLocale and GetLocale()
+            if not Text(locale) or (locale ~= "enUS" and locale ~= "enGB") then
+                return nil, "This recipe uses English spell names. Existing text is kept.", true
+            end
+        end
         if not ValidBody(recipe.body) then return nil, "This recipe exceeds the game's macro text limit.", true end
         return recipe.body, recipe.help, false, true
     end
@@ -643,14 +649,20 @@ local function EditorOpen()
     end
     return false
 end
-function Macros:Owned(entry, replaceEdited)
+function Macros:Owned(entry, review, proposed)
     local index, problem, old = self:Find(entry.name)
     if problem then return nil, problem end
+    -- Confirmation is valid only for the two texts and General slot just reviewed.
+    if review and (review.entry ~= entry or review.name ~= entry.name or review.index ~= index
+        or review.saved ~= old or review.proposed ~= proposed) then
+        return nil, "The macro changed. Review it again before replacing."
+    end
     if index then
         local owned = Suite.db.macroOwnership[entry.name]
         if not owned then return nil, "That General macro name is already in use. Rename it in Blizzard's Macros window." end
-        if not SameBody(old, owned) and replaceEdited ~= true then
-            return nil, "Edited outside Suite. Automatic updates paused. Click Update macro to replace it with the preview."
+        if not SameBody(old, owned) and not review then
+            return nil, "Edited outside Suite. Automatic updates paused. Review changes before replacing.",
+                nil, {entry = entry, name = entry.name, index = index, saved = old, proposed = proposed}
         end
     end
     return index, nil, old
@@ -658,10 +670,11 @@ end
 function Macros:PreviewStatus(entry, body, detail, pending)
     if pending then return detail, true end
     local status, failed = self.statuses[entry], self.statusErrors[entry]
-    if entry.created and body then
+    if body then
         if EditorOpen() then return "Close Blizzard's Macros window before updating.", true end
-        local index, problem, saved = self:Owned(entry)
-        if problem then return problem, true end
+        local index, problem, saved, conflict = self:Owned(entry, nil, body)
+        if problem then return problem, true, conflict, not conflict end
+        if not index and not entry.created then return status or detail, failed end
         if not index then return "Macro missing. Click Update macro to make it again.", true end
         if not SameBody(saved, body) then
             if failed then return status or detail, true end
@@ -671,7 +684,7 @@ function Macros:PreviewStatus(entry, body, detail, pending)
     end
     return status or detail, failed
 end
-function Macros:Write(entry, body, explicit, replaceEdited)
+function Macros:Write(entry, body, explicit, review)
     if InCombatLockdown() then return false, "Create or update after combat." end
     if not self:Applicable(entry) then return false, "This recipe is for another class." end
     if EditorOpen() then return false, "Close Blizzard's Macros window before updating." end
@@ -679,7 +692,7 @@ function Macros:Write(entry, body, explicit, replaceEdited)
     if type(CreateMacro) ~= "function" or type(EditMacro) ~= "function" or type(GetNumMacros) ~= "function" then
         return false, "Macro creation is unavailable in this client."
     end
-    local index, problem, old = self:Owned(entry, replaceEdited)
+    local index, problem, old = self:Owned(entry, review, body)
     if problem then return false, problem end
     if not index and not explicit then return false, "Macro missing. Click Create to make it again." end
     if index and SameBody(old, body) then
@@ -848,7 +861,7 @@ function Macros:Status()
     end
     if count == 0 then Suite.Print("No created macros are tracked on this character.") end
 end
-function Macros:Save(entry, existingOnly, quickFood)
+function Macros:Save(entry, existingOnly, quickFood, review)
     if InCombatLockdown() then self.statusErrors[entry] = true; self.statuses[entry] = "Click Create / update after combat."; self:Notify(); return false end
     self.snapshot = Items:Scan()
     if quickFood and not self.snapshot.carriedByID[quickFood] then
@@ -864,9 +877,7 @@ function Macros:Save(entry, existingOnly, quickFood)
     local detail = note
     local ok = false
     if self:CanSave(entry, body, pending, ready) then
-        -- Only Create/Update explicitly approves replacing previously owned text.
-        -- Food-picker saves and background work retain external-edit protection.
-        ok, note = self:Write(entry, body, existingOnly ~= true, existingOnly ~= true)
+        ok, note = self:Write(entry, body, existingOnly ~= true, not existingOnly and review or nil)
         if ok and self.byRecipe[entry.recipe].foodChoice then note = note .. " " .. detail end
         if ok and not ready then
             if self.byRecipe[entry.recipe].slot then

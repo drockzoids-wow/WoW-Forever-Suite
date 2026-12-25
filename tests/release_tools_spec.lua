@@ -138,6 +138,20 @@ days[1] = secret; mail:OnEvent("MAIL_INBOX_UPDATE"); Flush()
 equal(character.mailExpiry, previous, "restricted expiry preserves prior observation")
 count, total = 0, 0; mail:OnEvent("MAIL_SHOW"); Flush()
 equal(character.mailExpiry, previous, "initial empty mailbox does not clear saved data")
+mail:OnEvent("MAIL_INBOX_UPDATE")
+Combat(true); mail:OnEvent("PLAYER_REGEN_DISABLED"); Flush()
+equal(character.mailExpiry, previous, "combat defers confirmed empty inbox")
+Combat(false); mail:OnEvent("PLAYER_REGEN_ENABLED"); Flush()
+equal(character.mailExpiry.count, 0, "confirmed empty inbox survives interrupted timer")
+character.mailExpiry = previous
+Combat(true); mail:OnEvent("PLAYER_REGEN_DISABLED"); mail:OnEvent("MAIL_INBOX_UPDATE")
+mail:OnEvent("MAIL_CLOSED"); mail:OnEvent("MAIL_SHOW")
+Combat(false); mail:OnEvent("PLAYER_REGEN_ENABLED"); Flush()
+equal(character.mailExpiry, previous, "old confirmation cannot clear a newly opened inbox")
+Combat(true); mail:OnEvent("PLAYER_REGEN_DISABLED"); mail:OnEvent("MAIL_INBOX_UPDATE")
+Combat(false); mail:OnEvent("PLAYER_REGEN_ENABLED"); Flush()
+equal(character.mailExpiry.count, 0, "inbox update during combat is consumed on exit")
+character.mailExpiry = previous
 mail:OnEvent("MAIL_INBOX_UPDATE"); Flush()
 equal(character.mailExpiry.count, 0, "confirmed empty inbox replaces old record")
 count, total, days = 1, 1, { 1 }; mail:OnEvent("MAIL_INBOX_UPDATE"); mail:OnEvent("MAIL_CLOSED"); Flush()
@@ -315,7 +329,7 @@ training.db, training.wishlistOnly, training.view = oldTrainingDB, oldWishlist, 
 Suite.TrainingCatalog.Snapshot, training.ClassIcon = oldSnapshot, oldIcon
 local page = Suite.GUI.page
 Suite.GUI:OpenPage("whatsnew"); equal(Suite.GUI.page, "whatsnew", "What's New has a normal navigation route")
-for action, page in pairs({ newsLayout = "appearance", newsLeveling = "leveling", newsTalents = "talents", newsContacts = "mail", newsInventory = "tooltips", newsCrafting = "castbars", newsTraining = "training" }) do
+for action, page in pairs({ newsMacros = "macros", newsReview = "macros", newsRestock = "supplies", newsBags = "bags", newsBuffs = "buffs", newsMeters = "meters" }) do
     Suite.GUI:Action(action)
     equal(Suite.GUI.page, page, "What's New opens " .. page)
     Suite.GUI:OpenPage("whatsnew")

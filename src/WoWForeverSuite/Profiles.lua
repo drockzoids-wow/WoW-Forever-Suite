@@ -69,6 +69,10 @@ end
 function Profiles:Initialize(db, saved)
     local old = Table(db.settingsProfiles) and db.settingsProfiles or {}
     local store = {schema=1, entries={}, characters={}, nextID=1}
+    -- Other characters can retain personal overrides long after a profile is deleted.
+    local nextID = old.nextID
+    if Suite.IsReadable(nextID) and type(nextID) == "number" and nextID >= 1
+        and nextID <= 2147483647 and nextID % 1 == 0 then store.nextID = nextID end
     local ids, names = {}, {}
     for _,entry in ipairs(Table(old.entries) and old.entries or {}) do
         if #store.entries >= self.limit then break end
@@ -79,7 +83,7 @@ function Profiles:Initialize(db, saved)
             store.entries[#store.entries+1] = {id=entry.id,name=name,values=self:Settings(entry.values)}
             ids[entry.id],names[name:lower()] = true,true
             local serial = tonumber(entry.id:match("^p(%d+)$"))
-            if serial and serial < 1000000 then store.nextID = math.max(store.nextID,serial+1) end
+            if serial and serial < 2147483647 then store.nextID = math.max(store.nextID,serial+1) end
         end
     end
     if not ids.default then
@@ -170,6 +174,7 @@ function Profiles:Create(name, sourceGUID)
         if not Text(sourceGUID) or not self.store.characters[sourceGUID] then return nil,"That character has no recorded setup." end
         source = self.store.characters[sourceGUID].values
     end
+    if self.store.nextID >= 2147483647 then return nil,"No more profile IDs are available." end
     local id = "p" .. self.store.nextID
     self.store.nextID = self.store.nextID+1
     self.store.entries[#self.store.entries+1] = {id=id,name=valid,values=self:Settings(source)}

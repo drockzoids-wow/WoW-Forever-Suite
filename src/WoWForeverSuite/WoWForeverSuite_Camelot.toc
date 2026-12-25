@@ -3,7 +3,7 @@
 ## Notes: A personal collection of optional tools for WoW Forever.
 ## Author: Drockzoids
 ## IconTexture: Interface\AddOns\WoWForeverSuite\Media\ForeverSuiteIcon.tga
-## Version: 1.0.42
+## Version: 1.0.43
 ## Bindings: Bindings.xml
 ## SavedVariables: WoWForeverSuiteDB
 ## SavedVariablesPerCharacter: WoWForeverSuiteCharDB
@@ -91,6 +91,7 @@ Tooltips.lua
 MacroFoodData.lua
 MacroItems.lua
 Macros.lua
+ClassMacroPacks.lua
 CampingItems.lua
 Camping.lua
 Journey.lua

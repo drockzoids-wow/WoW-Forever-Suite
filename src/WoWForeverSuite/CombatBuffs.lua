@@ -474,7 +474,7 @@ function Combat:LayoutOrder(visible)
         order[#order + 1] = key
     end
     for _, key in ipairs(groupReserve) do reserve[#reserve + 1] = key end
-    return current, reserve
+    return current, reserve, #reserve > #groupReserve
 end
 
 function Combat:Place()
@@ -486,28 +486,43 @@ function Combat:Place()
     for _, entry in ipairs(buffs.entries or {}) do
         if entry.kind ~= "incoming" and entry.family then visible[entry.family.key] = true end
     end
-    local current, reserve = self:LayoutOrder(visible)
-    local currentRows = math.ceil(#current / 8)
-    local rows = math.max(1, currentRows + #reserve)
-    local width, _, size, _, rowStride = buffs:BarLayout(#current)
+    local current, reserve, hasPersonal = self:LayoutOrder(visible)
+    local width, height, size, stride, rowStride = buffs:BarLayout(#current + #reserve)
     local first = current[1] or reserve[1]
     if first and self.records[first].size ~= size then self:Prepare(); return end
     self.rowStride = rowStride
     local scale = buffs:DisplayOptions()
     self.frame:SetScale(scale)
-    self.frame:SetSize(width, 28 + rows * rowStride)
-    local function Position(key, index, count, leading)
+    local function Position(key, index, count, leading, shift)
         local cell = self.records[key].cell
         local x, y = buffs:IconOffset(index, count, size, leading)
         cell:ClearAllPoints()
-        cell:SetPoint("TOPLEFT", self.frame, "TOP", x, y)
+        cell:SetPoint("TOPLEFT", self.frame, "TOP", x + (shift or 0), y)
     end
     for index, key in ipairs(current) do Position(key, index, #current, 0) end
-    -- A covered spell can become the sole reminder in combat. Center each
-    -- reserved slot without querying native aura visibility or moving anchors then.
-    for index, key in ipairs(reserve) do
-        Position(key, 1, 1, currentRows + index - 1)
+    -- Keep the last visible row fixed. With no visible spells, give the
+    -- first personal reminder (e.g. Inner Fire) the center instead.
+    local leading, occupied = math.floor(#current / 8), #current % 8
+    local used = 0
+    if #current == 0 and hasPersonal then
+        Position(reserve[1], 1, 1, 0)
+        occupied, used = 1, 1
     end
+    if occupied > 0 then
+        local extra = math.min(8 - occupied, #reserve - used)
+        for i = 1, extra do
+            local right = i % 2 == 1
+            local distance = math.ceil(i / 2) * stride
+            Position(reserve[used + i], right and occupied or 1, occupied, leading, right and distance or -distance)
+        end
+        -- An unpaired slot extends half a stride beyond a centered row.
+        if extra % 2 == 1 then width = math.max(width, (occupied + extra + 1) * stride + 5) end
+        used, leading = used + extra, leading + 1
+    end
+    for i = used + 1, #reserve do
+        Position(reserve[i], i - used, #reserve - used, leading)
+    end
+    self.frame:SetSize(width, height)
     buffs:Place(self.origin)
     self.origin:SetHeight(1 + (self.leadingRows or 0) * rowStride)
 end

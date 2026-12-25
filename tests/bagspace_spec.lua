@@ -2,7 +2,7 @@ local Suite, equal, Frame, SetCombat = ...
 local alert = Suite.BagSpace
 local names = { "CreateFrame", "C_Timer", "C_Container", "C_Item", "C_Cursor", "ItemLocation", "GetCursorInfo", "ClearCursor",
     "DeleteCursorItem", "StaticPopup_Show", "StaticPopup_IsAnyDialogShown", "StaticPopup_Hide", "GameTooltip", "UIParent",
-    "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "NUM_BAG_SLOTS" }
+    "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "NUM_BAG_SLOTS", "GetInventoryItemID" }
 local old, oldModule = {}, {}
 for _, name in ipairs(names) do old[name] = _G[name] end
 for key, value in pairs(alert) do oldModule[key] = value end
@@ -92,7 +92,10 @@ StaticPopup_Show = function(which, link, _, data)
     popup.cancel = function() popup:Hide(); ClearCursor() end
     return popup
 end
+local equipped = {}
+GetInventoryItemID = function(_, slot) return equipped[slot] end
 C_Container = {
+    ContainerIDToInventoryID = function(bag) return 20 + bag end,
     GetContainerNumSlots = function(bag)
         assert(bag >= 0 and bag <= 5, "only equipped carried bags are scanned")
         return bags[bag] and bags[bag].slots or 0
@@ -192,6 +195,24 @@ equal(alert.button.OnUpdate, nil, "alert has no idle per-frame scanner")
 equal(pickups, 0, "appearance performs no pickup")
 equal(confirmations, 0, "appearance requests no confirmation")
 equal(deletions, 0, "appearance never deletes")
+equipped[22] = 999
+alert:Click("LeftButton")
+equal(pickups, 0, "a bag loading between display and click prevents pickup")
+Drain()
+equal(alert.button:IsShown(), false, "no low-space warning while equipped capacity is unknown")
+equal(alert.candidate, nil, "loading bag clears any stale suggestion")
+equipped[22] = Secret()
+equal(alert:Snapshot(false), nil, "restricted equipment does not establish empty capacity")
+equipped[22] = nil
+bags[0].slots = 0
+equal(alert:Snapshot(false), nil, "a loading backpack also suppresses suggestions")
+bags[0].slots = 4
+bags[2] = { slots = 8, free = 8, family = 0 }
+Fire("BAG_UPDATE_DELAYED"); Drain()
+equal(alert.button:IsShown(), false, "newly readable free space prevents an unnecessary warning")
+bags[2] = nil
+Fire("BAG_UPDATE_DELAYED"); Drain()
+equal(alert.candidate.id, 11, "a genuinely unequipped bag slot permits the normal warning")
 for _, free in ipairs({ 0, 1, 2, 3 }) do
     bags[0].free = free; Fire("BAG_UPDATE_DELAYED"); Drain()
     equal(alert.button:IsShown(), free <= 2, "alert follows the exact two-slot threshold")

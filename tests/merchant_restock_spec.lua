@@ -136,6 +136,42 @@ equal(supplies.db.entries[2].wanted,12,"standalone edits update the carried targ
 savedRow.automatic:SetChecked(true);savedRow.automatic.OnClick(savedRow.automatic)
 equal(savedRow.automatic.label:GetText(),"On","automatic purchase mode has a text label")
 equal(supplies.db.entries[2].automatic,true,"standalone list can change per-item purchase mode")
+do
+    supplies.page=1
+    supplies:Open()
+    local checklist=supplies.frame
+    local check=checklist.rows[2].automatic
+    equal(check.label:GetText(),"Auto-buy on","checklist shows existing automatic permission even with tracking off")
+    equal(checklist.rows[1].automatic.label:GetText(),"Auto-buy off","manual targets are explicit")
+    check:SetChecked(false); check.OnClick(check)
+    equal(savedRow.automatic:GetChecked(),false,"checklist opt-out reaches open Restock immediately")
+    savedRow.automatic:SetChecked(true);savedRow.automatic.OnClick(savedRow.automatic)
+    equal(check:GetChecked(),true,"Restock opt-in reaches the checklist immediately")
+    supplies:Select(2)
+    checklist.quantity:SetText("50");checklist.save.OnClick()
+    equal(supplies.db.entries[2].wanted,12,"first save cannot raise an automatic purchase")
+    equal(checklist.status:GetText():find("12 to 50",1,true)~=nil,true,"warning names old and new quantities")
+    equal(checklist.save.label:GetText(),"Confirm","automatic increase needs a second press")
+    checklist.quantity:SetText("51")
+    equal(supplies.increase,nil,"editing cancels the old approval")
+    checklist.save.OnClick()
+    Combat(true);checklist.OnEvent(checklist,"PLAYER_REGEN_DISABLED")
+    equal(supplies.increase,nil,"combat cancels pending increases")
+    equal(check:IsEnabled(),false,"checklist automatic toggle is disabled in combat")
+    Combat(false);checklist.OnEvent(checklist,"PLAYER_REGEN_ENABLED")
+    checklist.save.OnClick();checklist.save.OnClick()
+    equal(savedRow.entry.target,51,"confirmed checklist increase refreshes the saved restock list")
+    savedRow.target:SetText("60");savedRow.target.OnEnterPressed(savedRow.target)
+    equal(supplies.db.entries[2].wanted,51,"Restock also warns before increasing automatic spending")
+    savedRow.target.OnEditFocusLost(savedRow.target)
+    equal(restock.increase,nil,"leaving the field cancels Restock confirmation")
+    savedRow.target:SetText("60");savedRow.target.OnEnterPressed(savedRow.target);savedRow.target.OnEnterPressed(savedRow.target)
+    equal(supplies.rows[2].wanted,60,"confirmed Restock increase refreshes checklist")
+    savedRow.target:SetText("12");savedRow.target.OnEnterPressed(savedRow.target)
+    equal(supplies.rows[2].wanted,12,"decreasing an automatic target needs no second press")
+    equal(#requests,1,"editing either list never sends a purchase")
+    checklist:Hide()
+end
 savedRow.remove.OnClick()
 equal(#supplies.db.entries,2,"removing a target requires confirmation")
 savedRow.remove.OnClick()
@@ -282,6 +318,83 @@ local function Visit()
     restock:OnEvent("MERCHANT_CLOSED")
     restock:OnEvent("MERCHANT_SHOW")
     Flush()
+end
+do
+    local oldTimer=Suite.Vendor.timer
+    Review(20,0);supplies.db.entries[1].automatic=true
+    Suite.Vendor.timer={};bagSize=0
+    Visit()
+    for _=1,10 do Flush() end
+    equal(restock.launchTimer~=nil,true,"a long junk sale outlasts the normal merchant data retries")
+    equal(#requests,0,"restocking waits while the vendor is busy")
+    Suite.Vendor.timer=nil;bagSize=4;counts[100]=15;Flush()
+    equal(#requests,1,"automatic buying resumes after selling frees bag space")
+    equal(requests[1].quantity,5,"the resumed purchase uses fresh stock")
+    Confirm()
+    counts[100]=0;Suite.Vendor.timer={};Visit()
+    for _=1,130 do Flush() end
+    equal(restock.launchTimer,nil,"a stalled vendor has a bounded wait")
+    equal(restock.frame:IsShown(),true,"a stalled vendor falls back to manual review")
+    Suite.Vendor.timer=nil;Flush()
+    equal(#requests,1,"a timed-out visit never purchases later")
+    Suite.Vendor.timer={};Visit();restock:OnEvent("MERCHANT_CLOSED")
+    Suite.Vendor.timer=oldTimer;Flush()
+    equal(#requests,1,"closing during a sale cancels the delayed purchase")
+end
+do
+    Review(20,0)
+    supplies.db.entries[1].automatic=true
+    local originalSize, originalItem = C_Container.GetContainerNumSlots, GetInventoryItemID
+    NUM_TOTAL_EQUIPPED_BAG_SLOTS=1
+    C_Container.GetContainerNumSlots=function(bag) return bag==0 and bagSize or 0 end
+    C_Container.ContainerIDToInventoryID=function(bag) return bag+20 end
+    GetInventoryItemID=function() return 999 end
+    Visit()
+    for i=1,8 do Flush() end
+    equal(#requests,0,"loading equipped bag blocks automatic orders through all retries")
+    equal(restock.rows[1].carried,nil,"unknown carried stock stays unknown")
+    GetInventoryItemID=function() return nil end
+    Visit()
+    equal(#requests,1,"verified unequipped bag permits normal automatic restock")
+    NUM_TOTAL_EQUIPPED_BAG_SLOTS=0
+    C_Container.GetContainerNumSlots,C_Container.ContainerIDToInventoryID,GetInventoryItemID=originalSize,nil,originalItem
+end
+do
+    Review(20,0)
+    bagSize=1
+    offers={Offer(100,1,10,-1,20),Offer(101,5,25,-1,20)}
+    supplies:Save(101,20)
+    restock:Refresh("all")
+    equal(restock.frame.buy:GetText(),"Buy 20 items","one free slot is shared across selected offers")
+    equal(restock.rows[2].quantity,0,"second offer cannot reuse the first slot")
+    equal(restock.rows[2].cost,0,"blocked quantity adds no cost")
+    equal(restock.rows[2].limit,"Bag space","shortage explains the shared limit")
+    restock.frame.rows[1].OnClick()
+    equal(restock.rows[2].quantity,20,"deselecting first offer releases the slot")
+    equal(restock.rows[2].cost,100,"released slot is priced by bundle")
+    restock.frame.rows[1].OnClick()
+    bagSize=2
+    equal(restock:Start(),false,"changed shared allocation requires a new review")
+    equal(#requests,0,"changed allocation cannot start a partial order")
+    counts={[101]=13}
+    restock:Refresh("all")
+    equal(restock.rows[2].quantity,5,"partial stack still fits one complete bundle")
+    equal(restock.frame.buy:GetText(),"Buy 25 items","total includes only fitting bundles")
+    equal(restock:Start(),true,"reviewed shared allocation can be purchased")
+    equal(restock.job.budget,225,"job budget matches feasible quantities")
+    Confirm();Confirm()
+    equal(#requests,2,"only the two reviewed batches were sent")
+    equal(requests[2].quantity,5,"second batch uses only the partial stack")
+    equal(restock.job,nil,"shared order finishes without another purchase")
+    Review(20,0)
+    bagSize=1
+    offers={Offer(100,1,10,-1,20),Offer(101,5,25,-1,20)}
+    supplies:Save(101,20)
+    restock:Refresh("all")
+    equal(restock:Start(),true,"one selected target fits")
+    Confirm()
+    equal(#requests,1,"no request for the target with no room")
+    equal(restock.frame.status:GetText(),"Bought 20 items. Still need 20 across 1 target.","completion includes selected targets with no room")
 end
 Review(20);counts={};offers={Offer(100,5,3600,-1,20)};offers[1].name="Homemade Cherry Pie"
 Visit()

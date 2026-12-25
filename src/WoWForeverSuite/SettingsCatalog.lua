@@ -220,6 +220,13 @@ function Catalog:Configure(pages)
         entry.context = group.label .. "  /  " .. self.labels[entry.page]
         entry.words = (entry.label .. " " .. entry.context .. " " .. (entry.help or "") .. " " .. (entry.words or "")
             .. " " .. (synonyms[entry.key] or "")):lower()
+        if entry.key == "macroCreate" then
+            local titles = {}
+            for _, recipe in ipairs(Suite.Macros.recipes) do
+                titles[#titles + 1] = recipe.name .. " " .. recipe.title
+            end
+            entry.words = entry.words .. " " .. table.concat(titles, " "):lower()
+        end
         self.entries[#self.entries + 1] = entry
     end
     for _, page in ipairs(order) do

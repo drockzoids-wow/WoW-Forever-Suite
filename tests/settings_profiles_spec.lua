@@ -196,6 +196,25 @@ Suite.db=orphaned
 p:Initialize(orphaned,{id="p12",personal=false,overrides={}})
 equal(#p.store.entries,12,"repair reserves one of the bounded slots for Default")
 equal(p.activeID,"default","repair cannot select a profile dropped to make room for Default")
+do
+    local account, main = Load(nil,nil)
+    local retired = p:Create("Retired")
+    local _, alt = Load(account,{suiteProfile={id=retired,personal=true}},"Profile-B","Bob")
+    account.autoSellJunk=true
+    p:SaveActive()
+    equal(p:Activate(p:Review("default",false)),true,"alt switches away before deletion")
+    Load(account,alt,"Profile-B","Bob")
+    Load(account,main)
+    equal(p:Delete(retired),true,"unused profile can be removed")
+    Load(account,main)
+    local replacement = p:Create("Replacement")
+    equal(replacement=="p2",true,"deleted highest ID stays retired after reload")
+    Load(account,alt,"Profile-B","Bob")
+    equal(p:Effective(replacement,true).autoSellJunk,false,"offline alt cannot inherit retired auto-selling")
+    account.settingsProfiles.nextID=nil
+    Load(account,main)
+    equal(p:Create("Legacy"),"p3","legacy store recovers counter from existing IDs")
+end
 -- Actual UI handlers: navigation, naming, copy source, review, cancellation and combat state.
 db,char=Load(Suite.InitializeDB(nil),nil)
 gui.frame:Show();gui:Select("profiles")

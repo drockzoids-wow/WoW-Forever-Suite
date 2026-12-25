@@ -37,14 +37,13 @@ local pages = {
         { action = "addonOverlap", label = "Review possible addon overlap", help = "Check known addons that may offer the same tools as your enabled Suite features.\nPresence is only a hint; matching options may be off. No settings change automatically." },
     }, note = "Reports are snapshots. Refresh to capture current reasons. Ready means capabilities are present;\nit does not verify gameplay, visuals or taint safety. Nothing is uploaded automatically." },
     whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. Suite.version .. " · Choose a feature to find its controls.", rows = {
-        { action = "newsLayout", label = "Make the Suite easier to read", help = "Adjust window size and row spacing. Pin favorite pages to Home\nand arrange HUD previews together." },
-        { action = "newsLeveling", label = "Stop tracking at level 60", help = "Save your session and hide the tracker at 60 while keeping it active\non characters who are still leveling." },
-        { action = "newsTalents", label = "Compare talent builds", help = "Check the next suggested rank, review your leveling order and see\npending changes before applying them in the talent tree." },
-        { action = "newsSupplies", label = "Shop for profession materials", help = "Hide stocked materials or right-click a row to find stock across characters.\nShift-click to fill the auction search, then click Search." },
-        { action = "newsContacts", label = "Find alts and guild members", help = "Contacts uses your character’s server type. If WoW can’t identify it,\nchoose the correct type for this character." },
-        { action = "newsInventory", label = "Choose inventory tooltip detail", help = "See all owners, show totals only or hold Shift when hovering for details." },
-        { action = "newsCrafting", label = "Show crafting casts", help = "Turn on crafting progress separately for your target and focus." },
-        { action = "newsTraining", label = "Review training costs", help = "Check requirements and compare base costs with recorded trainer prices." },
+        { action = "newsMacros", label = "Browse 54 new class macros", help = "English clients have six new options per class. Search by spell name,\npreview the text and create only the macros you want." },
+        { action = "newsReview", label = "Keep your macro edits", help = "Compare your edited General macro with the proposed update.\nChoose whether to keep your text or replace it." },
+        { action = "newsSupplies", label = "Choose what to buy automatically", help = "Set Auto-buy for individual supplies. Raising an automatic target\nrequires confirmation. Merchant restocking must be enabled." },
+        { action = "newsRestock", label = "Review what fits in your bags", help = "Restock shares free slots across selected items. Automatic purchases\nwait for junk sales and repairs to finish." },
+        { action = "newsBags", label = "Get more reliable bag alerts", help = "Low-space suggestions wait for equipped bags to load." },
+        { action = "newsBuffs", label = "Keep buff reminders in order", help = "New reminders appear to the right of existing ones on the normal bar." },
+        { action = "newsMeters", label = "Keep docked meters together", help = "If your screen is temporarily too small at login, the meters return\nto their saved dock when there is room." },
     }, note = "Open What's New from the sidebar or type /wfs whatsnew. Opening a settings page keeps your choices." },
     supplies = { title = "Supply Checklist", singleColumn = true, description = "Plan the items you want to carry for your next trip.", rows = {
         { action = "suppliesOpen", label = "Open Supply Checklist", help = "Drop an item into the editor, or paste an ID/link, then Save target.\nHover rows for item details; click to edit. Targets save per character." },
@@ -263,7 +262,8 @@ function GUI:Choose(anchor, options, current, apply)
 end
 
 function GUI:Action(action, anchor)
-    local news = { newsLayout = "appearance", newsLeveling = "leveling", newsTalents = "talents", newsSupplies = "shopping", newsContacts = "mail", newsInventory = "tooltips", newsCrafting = "castbars", newsTraining = "training" }
+    local news = { newsMacros = "macros", newsReview = "macros", newsSupplies = "supplies", newsRestock = "restock",
+        newsBags = "bags", newsBuffs = "buffs", newsMeters = "meters" }
     if news[action] then self:OpenPage(news[action])
     elseif action == "navigationPreview" then self:ToggleNavigationPreview()
     elseif action == "settingsScale" then
@@ -2674,19 +2674,18 @@ function GUI:Initialize()
     local header = CreateFrame("Frame", nil, frame)
     header:SetPoint("TOPLEFT")
     header:SetPoint("TOPRIGHT")
-    header:SetHeight(76)
+    local headerHeight = 76
+    header:SetHeight(headerHeight)
     Suite.BindWindowDrag(frame, header, function()
         Suite.db.guiPosition = Suite.Windows:CapturePosition(frame) or {}
     end)
-    self.branding = header:CreateTexture(nil, "ARTWORK")
-    self.branding:SetSize(56, 56)
-    self.branding:SetPoint("TOPLEFT", header, "TOPLEFT", 24, -10)
+    -- The banner includes the crest and wordmark. Leave the frame border and divider clear.
+    self.branding = header:CreateTexture(nil, "BACKGROUND")
+    self.branding:SetSize(WINDOW_WIDTH - 4, headerHeight - 4)
+    self.branding:SetPoint("TOPLEFT", header, "TOPLEFT", 2, -2)
     self.branding:SetTexture(LOGO_TEXTURE)
-    local title = Text(header, 21, palette.text)
-    title:SetPoint("TOPLEFT", 94, -19)
-    title:SetText("FOREVER  |cff68d5bfSUITE|r")
     local subtitle = Text(header, 10, palette.muted)
-    subtitle:SetPoint("TOPLEFT", 95, -47)
+    subtitle:SetPoint("TOPLEFT", 95, -44)
     subtitle:SetText("A setup that feels like yours.")
     subtitle:SetSize(420, 18); subtitle:SetWordWrap(false); self.profileSubtitle = subtitle
     Suite.ProfileSettings:RefreshCaption()
@@ -3516,11 +3515,49 @@ function GUI:BuildMacros()
         if user then box:SetText(self.macroPreviewBody or "") end
     end)
     preview:SetScript("OnEscapePressed", function(box) box:ClearFocus(); self.frame:Hide() end)
-    self.macroSave = MacroButton(panel, 288, -357, 492, "Create macro", function() Suite.Macros:Save(self.macroSelected) end)
+    local savedScroll = self:CreateSuiteScrollFrame(panel)
+    self.macroSavedScroll = savedScroll
+    savedScroll:SetPoint("TOPLEFT", 288, -69)
+    savedScroll:SetSize(464, 113)
+    local saved = CreateFrame("EditBox", nil, savedScroll)
+    self.macroSavedText = saved
+    saved:SetSize(460, 240); saved:SetMultiLine(true); saved:SetAutoFocus(false)
+    Suite.Theme:Font(saved, 11)
+    savedScroll:SetScrollChild(saved)
+    saved:SetScript("OnTextChanged", function(box, user)
+        if user then box:SetText(self.macroReview and self.macroReview.saved or "") end
+    end)
+    local function CancelReview()
+        self.macroReview = nil
+        self:RefreshMacros()
+    end
+    saved:SetScript("OnEscapePressed", CancelReview)
+    panel:HookScript("OnHide", function()
+        self.macroReview, self.macroConflict = nil, nil
+        saved:ClearFocus(); saved:SetText("")
+    end)
+    self.macroSave = MacroButton(panel, 288, -357, 492, "Create macro", function()
+        if InCombatLockdown() then return end
+        if self.macroConflict then
+            self.macroReview = self.macroConflict
+            self:RefreshMacros()
+            savedScroll:SetVerticalScroll(0); scroll:SetVerticalScroll(0)
+        else Suite.Macros:Save(self.macroSelected) end
+    end)
+    self.macroCancel = MacroButton(panel, 288, -357, 238, "Keep saved macro", CancelReview)
+    self.macroReplace = MacroButton(panel, 534, -357, 246, "Replace saved macro", function()
+        local review = self.macroReview
+        self.macroReview = nil
+        if review and review.entry == self.macroSelected then Suite.Macros:Save(review.entry, false, nil, review) end
+        self:RefreshMacros()
+    end)
+    Suite.Theme:StyleAction(self.macroReplace, "danger")
     -- Multiline edit boxes can receive input beyond their scroll viewport.
     -- Keep the save action above the copyable preview's entire input frame.
     Suite.Theme:StyleAction(self.macroSave, "primary")
     self.macroSave:SetFrameLevel(preview:GetFrameLevel() + 1)
+    self.macroCancel:SetFrameLevel(preview:GetFrameLevel() + 1)
+    self.macroReplace:SetFrameLevel(preview:GetFrameLevel() + 1)
     self:RefreshMacros()
 end
 
@@ -3632,12 +3669,32 @@ function GUI:RefreshMacros()
         and "Preview · placeholder only. This macro has no action."
         or "Preview · select and copy the generated text")
     self.macroPreview:SetText(self.macroPreviewBody)
-    local status, statusError = macros:PreviewStatus(entry, body, detail, pending)
+    local status, statusError, conflict, blocked = macros:PreviewStatus(entry, body, detail, pending)
+    self.macroConflict = conflict
+    local review = self.macroReview
+    if review and (paused or not conflict or review.entry ~= entry or review.index ~= conflict.index
+        or review.saved ~= conflict.saved or review.proposed ~= body) then
+        self.macroReview, review = nil, nil
+    end
+    self.macroSavedScroll:SetShown(review ~= nil)
+    self.macroCancel:SetShown(review ~= nil)
+    self.macroReplace:SetShown(review ~= nil)
+    self.macroSave:SetShown(not review)
+    if review then
+        self.macroHelp:SetText("Saved General macro")
+        self.macroChoose:Hide(); self.macroCombat:Hide(); self.macroRemove:Hide()
+        self.macroSavedText:SetText(review.saved)
+        self.macroPreviewCaption:SetText("Proposed replacement")
+        status, statusError = "Replacing this General macro changes it for all characters. Your manual edits will be lost.", true
+    else
+        self.macroSavedText:ClearFocus(); self.macroSavedText:SetText("")
+    end
     if not statusError and status == recipe.help then status = nil end
     self.macroStatus:SetText(paused and "Changes are paused until combat ends." or status or "")
     local statusColor = (paused or statusError) and palette.error
         or (statusError == false and palette.accent) or palette.muted
     self.macroStatus:SetTextColor(unpack(statusColor))
-    self.macroSave.label:SetText(entry.created and "Update macro" or (not pending and not ready and recipe.slot and "Create placeholder" or "Create macro"))
-    self.macroSave:SetEnabled(macros:CanSave(entry, body, pending, ready))
+    self.macroSave.label:SetText(conflict and "Review changes" or blocked and "Macro unavailable"
+        or entry.created and "Update macro" or (not pending and not ready and recipe.slot and "Create placeholder" or "Create macro"))
+    self.macroSave:SetEnabled(not blocked and macros:CanSave(entry, body, pending, ready))
 end

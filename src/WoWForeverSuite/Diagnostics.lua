@@ -255,6 +255,7 @@ function Support:Snapshot()
 end
 
 function Support:PrintStatus()
+    if Suite.lastFailedOperation then Suite.Print("Last failed operation this session: " .. Suite.lastFailedOperation) end
     local body, rows, counts, combat = self:Snapshot()
     if combat == true then self.captured = body end
     for line in body:gmatch("[^\n]+") do if line == "Features:" then break end; Suite.Print(line) end

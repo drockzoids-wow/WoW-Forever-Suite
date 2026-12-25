@@ -84,21 +84,58 @@ function Supplies:InitializeCharacter(saved)
     self.db = result; return result
 end
 function Supplies:Enabled() return Suite.db and Suite.IsReadable(Suite.db.supplyChecklist) and Suite.db.supplyChecklist == true end
-function Supplies:Save(id, wanted)
+-- An automatic target is also authorization to spend gold on a later visit.
+-- Bind the second press to one editor, record and pair of quantities.
+function Supplies:Save(id, wanted, editor)
+    local review = editor and editor.increase
+    if editor then editor.increase = nil end
     if InCombatLockdown() then return false, "Try again outside combat." end
     if not Integer(id, 1, 2147483647) or not Integer(wanted, 1, 100000) then return false, "Enter an item ID or item link, and a quantity from 1 to 100000." end
     if not self.db then self:InitializeCharacter(nil) end
     for _, entry in ipairs(self.db.entries) do
-        if entry.id == id then entry.wanted = wanted; return true end
+        if entry.id == id then
+            if entry.automatic and wanted > entry.wanted and (not review or review.entry ~= entry
+                or review.before ~= entry.wanted or review.wanted ~= wanted) then
+                local prompt = "Automatic Purchase can spend gold to raise this target from " .. entry.wanted .. " to " .. wanted .. ". "
+                    .. (editor == self and "Click Confirm to save." or "Press Enter again to confirm.")
+                if editor then editor.increase = {entry = entry, before = entry.wanted, wanted = wanted, prompt = prompt} end
+                return false, prompt
+            end
+            entry.wanted = wanted
+            return true
+        end
     end
     if #self.db.entries >= 32 then return false, "The checklist holds up to 32 items." end
     self.db.entries[#self.db.entries + 1] = { id = id, wanted = wanted }; return true
+end
+function Supplies:TargetChanged(id, editor)
+    local restock = Suite.MerchantRestock
+    self.increase, restock.increase = nil, nil
+    if editor == self then
+        restock.selected[id] = nil
+        restock.message = nil
+        if restock.frame and restock.frame:IsShown() then restock:Refresh() end
+    elseif self.frame and self.frame:IsShown() then
+        self:Refresh()
+    end
+end
+function Supplies:SetAutomatic(id, enabled, editor)
+    if InCombatLockdown() or not Integer(id, 1, 2147483647) or not Read(enabled, "boolean") then return false end
+    for _, entry in ipairs(self.db and self.db.entries or {}) do
+        if entry.id == id then
+            entry.automatic = enabled or nil
+            self:TargetChanged(id, editor)
+            return true
+        end
+    end
+    return false
 end
 function Supplies:Remove(id)
     if InCombatLockdown() or not Integer(id, 1, 2147483647) or not self.db then return false end
     for index, entry in ipairs(self.db.entries) do
         if entry.id == id then
             table.remove(self.db.entries, index)
+            self.increase, Suite.MerchantRestock.increase = nil, nil
             if self.confirmRemove == id then self.confirmRemove = nil end
             return true
         end
@@ -118,7 +155,7 @@ function Supplies:Rows(counts)
     for _, entry in ipairs(self.db and self.db.entries or {}) do
         local name = Call(C_Item and C_Item.GetItemNameByID, entry.id)
         local count = counts and counts[entry.id] or counts and 0
-        rows[#rows + 1] = { id = entry.id, wanted = entry.wanted, count = count,
+        rows[#rows + 1] = { id = entry.id, wanted = entry.wanted, count = count, automatic = entry.automatic == true,
             title = (Text(name, 240) and name or "Item " .. entry.id) .. " · target " .. entry.wanted,
             detail = count and ("Carried: " .. count .. " · " .. (count < entry.wanted and "Need " .. entry.wanted - count or "Stocked"))
                 or "Carried quantity unavailable; no shortage assumed." }
@@ -184,19 +221,28 @@ function Supplies:Refresh()
     if not self.frame or not self.frame:IsShown() then return end
     self.rows = self:Rows(self:Counts()); Paging(self, self.rows)
     local combat = InCombatLockdown()
-    if combat then self.confirmRemove = nil end
+    if combat then self.confirmRemove, self.increase = nil, nil end
     for index, widget in ipairs(self.frame.rows) do
         local row = self.rows[index + (self.page - 1) * 8]
         widget.supplyID = row and row.id or nil
         widget.manualTargetID = row and not row.profession and row.id or nil
+        local manual = widget.manualTargetID ~= nil
+        widget.automatic:SetShown(manual)
+        widget.automatic:SetEnabled(manual and not combat)
+        widget.automatic:SetChecked(manual and row.automatic)
+        widget.automatic.label:SetText(manual and row.automatic and "Auto-buy on" or "Auto-buy off")
+        local width = self.frame:GetWidth() - (manual and 230 or 108)
+        widget.label:SetWidth(width); widget.detail:SetWidth(width)
         widget.remove:SetShown(widget.manualTargetID ~= nil)
         widget.remove:SetEnabled(not combat and widget.manualTargetID ~= nil)
         widget.remove:SetPending(widget.manualTargetID ~= nil and self.confirmRemove == widget.manualTargetID)
         if row then Suite.Items:SetListIcon(widget.icon, row.id) end
     end
     if not InCombatLockdown() and hovered and Call(MouseIsOver, hovered) == true then self:ItemTooltip(hovered) end
-    self.frame.context:SetText("Manual targets count carried bags. Profession plans count all recorded characters and banks.\nClick a profession row to open its shopping list. Targets belong to this character.")
+    self.frame.context:SetText("Manual targets count carried bags. Profession plans count all recorded characters and banks.\nAuto-buy spends gold on future vendor visits when Merchant restocking is enabled.")
+    self.frame.save.label:SetText(self.increase and "Confirm" or "Save target")
     self.frame.status:SetText(combat and "Paused in combat. Retry after combat."
+        or self.increase and self.increase.prompt
         or self.confirmRemove and "Click the remove control again to confirm."
         or not self:Enabled() and "Tracking is off. Enable it in Supply Checklist settings to count carried items."
         or #self.rows == 0 and "Your checklist is empty. Add an item below." or "Select an item to change its target. Use the trash icon to remove a manual target.")
@@ -207,6 +253,7 @@ end
 function Supplies:ConfirmRemoveTarget(id)
     local frame = self.frame
     if InCombatLockdown() or not frame or not frame:IsShown() then return end
+    self.increase = nil
     local found
     for _, entry in ipairs(self.db.entries) do if entry.id == id then found = true; break end end
     if not found then frame.status:SetText("Select a saved item first."); return end
@@ -293,6 +340,11 @@ function Supplies:Open(owner)
             box:SetTextInsets(6, 6, 0, 0); box:SetMaxLetters(maximum)
             box:SetScript("OnEscapePressed", function() box:ClearFocus(); frame:Hide() end)
             box:SetScript("OnTextChanged", function()
+                if self.increase then
+                    self.increase = nil
+                    frame.save.label:SetText("Save target")
+                    frame.status:SetText("Automatic purchase change canceled.")
+                end
                 if not self.confirmRemove then return end
                 self.confirmRemove = nil
                 for _, row in ipairs(frame.rows) do row.remove:SetPending(false) end
@@ -309,7 +361,17 @@ function Supplies:Open(owner)
         frame.item:HookScript("OnMouseDown", function(_, button) if button == "LeftButton" then self:ReceiveItem() end end)
         for _, row in ipairs(frame.rows) do
             row.icon = Suite.Items:CreateListIcon(row, 30, 5, -5)
+            row.automatic = Suite.Theme:CheckButton(row)
+            row.automatic:SetPoint("RIGHT", -128, 0)
+            row.automatic.label = Label(row.automatic, 28, -5, 88, 11)
+            if row.automatic.SetHitRectInsets then row.automatic:SetHitRectInsets(0, -92, 0, 0) end
+            row.automatic:SetScript("OnClick", function(check)
+                if not row.manualTargetID or not row:IsShown() or not frame:IsShown() then return end
+                self:SetAutomatic(row.manualTargetID, Call(check.GetChecked, check), self)
+                self:Refresh()
+            end)
             row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT", 44, -4); row.label:SetWidth(rowWidth - 80)
+            row.label:SetWordWrap(false); row.label:SetHeight(17)
             row.detail:ClearAllPoints(); row.detail:SetPoint("TOPLEFT", 44, -23); row.detail:SetWidth(rowWidth - 80)
             row.remove = Suite.Theme:RemoveButton(row, "Remove supply target", function()
                 if row:IsShown() and row.manualTargetID then self:ConfirmRemoveTarget(row.manualTargetID) end
@@ -325,7 +387,8 @@ function Supplies:Open(owner)
         frame.save = Button(frame, "Save target", 374, -502, 108, function()
             local quantity = frame.quantity:GetText()
             local id, wanted = ItemInput(frame.item:GetText()), Read(quantity, "string") and tonumber(quantity) or nil
-            local ok, message = self:Save(id, wanted)
+            local ok, message = self:Save(id, wanted, self)
+            if ok then self:TargetChanged(id, self) end
             self.confirmRemove = nil; frame.remove.label:SetText("Remove item")
             self:Refresh(); if not ok then frame.status:SetText(message) end
         end)
@@ -341,6 +404,7 @@ function Supplies:Open(owner)
     self.requested = {}; Suite.ShowToolWindow(self.frame); self:Apply()
 end
 function Supplies:OnHide()
+    self.increase = nil
     self:CancelRefresh()
     self:HideTooltip()
     self.requested = nil
@@ -575,16 +639,25 @@ function Expiry:Cancel()
 end
 function Expiry:Queue(allowEmpty)
     self:Cancel()
+    if allowEmpty and self.mailOpen then self.inboxUpdated = true end
     if not self:Enabled() or not self.mailOpen or InCombatLockdown() then return end
-    if not C_Timer or type(C_Timer.NewTimer) ~= "function" then self:Capture(allowEmpty); return end
+    local function CaptureUpdate()
+        local confirmed = self.inboxUpdated
+        self.inboxUpdated = nil
+        self:Capture(confirmed)
+    end
+    if not C_Timer or type(C_Timer.NewTimer) ~= "function" then CaptureUpdate(); return end
     local token = {}; self.token = token
     self.timer = C_Timer.NewTimer(0.2, function()
         if self.token ~= token then return end
-        self.timer, self.token = nil, nil; self:Capture(allowEmpty)
+        self.timer, self.token = nil, nil; CaptureUpdate()
     end)
 end
 function Expiry:OnEvent(event)
     if not self:Enabled() then return end
+    if event == "MAIL_SHOW" or event == "MAIL_CLOSED" or event == "PLAYER_ENTERING_WORLD" then
+        self.inboxUpdated = nil
+    end
     if event == "PLAYER_ENTERING_WORLD" then self.mailOpen = nil; self:Cancel() end
     if event == "MAIL_SHOW" then self.mailOpen = true; self:Queue(false)
     elseif event == "MAIL_CLOSED" then self.mailOpen = nil; self:Cancel()
@@ -608,7 +681,7 @@ function Expiry:Apply()
     Suite.pending.mailExpiryApply = nil
     self:Cancel()
     if self.events then self.events:UnregisterAllEvents() end
-    if not self:Enabled() then self.mailOpen = nil; self:Refresh(); return end
+    if not self:Enabled() then self.mailOpen, self.inboxUpdated = nil, nil; self:Refresh(); return end
     if not self.events then
         if InCombatLockdown() then Suite.AfterCombat("mailExpiryApply", function() self:Apply() end); return end
         self.events = CreateFrame("Frame"); self.events:SetScript("OnEvent", function(_, event) self:OnEvent(event) end)

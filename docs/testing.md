@@ -1,5 +1,52 @@
 # Forever Suite in game testing
 
+## 1.0.43 release review — December 24, 2026
+
+The release guard passed with development diagnostics set aside. Both TOCs matched. Lua 5.1 syntax passed for 101 files, with 62,674 behavior checks and 2,718 profession skill states passing. All 114 ZIP files matched the release source byte for byte. The install folder, Interface and both SavedVariables names match 1.0.42. ClassMacroPacks.lua is the only new file.
+
+Pending in game on fresh and existing settings, record build, Interface and scale. Check What's New in both layouts, then follow the cases below. With one empty slot and two selected full stacks, confirm only the first is bought and the second remains in the shortage total. Check reminder order as buffs expire and return, including combat transitions. Review Lua errors and taint after combat and reload.
+
+## Merchant recovery and shopping stock — pending in game
+
+Record build, Interface and results with new and existing settings.
+
+1. Enable slow junk sales and automatic purchase of one cheap supply. Visit with twelve sellable stacks and nearly full bags. Verify one purchase for the remaining shortage after sales finish. Repeat while closing the merchant or opening manual review during sales and check that no delayed purchase occurs.
+2. Check repair and junk selling across consecutive visits. If a vendor error occurs, record it and verify the failed action does not repeat on merchant updates. Reopen without a reload and check normal automation. Automated tests inject the repair error.
+3. With a saved profession plan, use materials and reload. Check Shopping and Supply Checklist against current bags and saved banks. If identity is delayed, check that unknown materials stay visible under Hide stocked and counts recover once ready. The simulated tests cover missing and restricted identifiers.
+
+## Manual edits, low-space alerts and automatic targets — pending in game
+
+Record client build, Interface and UI scale. Check both a fresh character and existing saved settings.
+
+1. Create a General supply macro and edit it in Blizzard's macro window. On a fresh alt open the same recipe. Check Review changes, scroll both texts at small scale and choose Keep saved macro. Reopen and change the native text before confirming. Check that the newer edit survives. Finally confirm an intentional replacement and verify the same slot after reload.
+2. With the low-space alert enabled and two or fewer general slots free, verify the suggested stack and cancel the native deletion dialog. Reload with an equipped bag containing eight free slots and check for false prompts. Repeat with an unequipped bag slot and check that a real shortage still alerts.
+3. Open Supply Checklist and Restock together. Toggle Auto-buy for a cheap manual target in each window and check the other window immediately. Profession rows have no toggle. Increase 5 to 50, cancel by editing or closing, and check that 5 remains. Confirm with a second click in the checklist or a second Enter in Restock. Check reductions, combat cancellation, long names and saved choices after reload. Return to a small target before visiting the merchant.
+
+## Class macros, supply updates and mail — pending in game
+
+1. Record build, Interface and locale. Check an existing character and a fresh setup. Open the Macros page, search for Feign Death and browse class entries at reduced scale. Verify the final item choice remains reachable, long previews scroll and no slot appears until Create. Check that manual edits survive automatic refresh, reload and class changes.
+2. On English clients check learned-spell branches, friendly and hostile mouseovers, Alt wand or Auto Shot, Shift cures, pet recall, Vanguard stances and the actual druid form order. Check modifiers reach the button. A learned spell on cooldown should not select an alternative. Verify combat prevents edits. On another locale, English-only recipes must leave existing text alone.
+3. With an owned supply macro, reload with supplies in an equipped bag, then remove the last supply and restock. Verify the old action survives loading and a complete scan updates it. Confirm normal module updates after combat and check /wfs status for unexpected errors.
+4. Empty the mailbox and enter combat before the delayed capture, then leave combat with the mailbox open. Check Mail Deadlines records zero. Repeat with the mailbox closed during combat and confirm the previous snapshot remains until the next verified update.
+
+## Carried bags, Restock and profiles — pending in game
+
+Record build and Interface. Check new and existing characters.
+
+1. Put a full target stack in an equipped bag, reload and visit a vendor selling that item. Check the saved bag view and counts, and verify no duplicate order. Repeat with a genuinely empty bag equipment slot.
+2. Leave one general slot free and select two different full stacks with no partial stacks. Expect only the first to fit. Deselect it and verify the second quantity and price update. Repeat with room for one bundle in a partial stack and check the actual bag and gold changes. Repeat with automatic purchase on inexpensive targets.
+3. Create a test profile, give an alt a personal Quick Loot override and switch the alt back to Default. On the first character delete that test profile, reload and create a replacement with Quick Loot off. On the alt review the replacement in personal mode and confirm Quick Loot stays off. Verify an unrelated profile keeps its settings.
+
+## Header and shield — pending in game
+
+Check the AddOns list and circular minimap launcher after restarting the client. Open `/wfs` at normal and reduced scale in both layouts. Confirm one readable title, visible profile and scope, clear borders, working drag, search, clear, preview exit and close controls.
+
+## Meter placement regression — pending in game
+
+1. Record the client build, Interface, scale and resolution. With a shared profile, place the docked Damage and Healing windows beside the bottom action bars, lock them and capture their edges.
+2. Reload, log out and back in, then switch characters on that profile. Check both headers, gap, sizes and lock against the capture. Repeat on a fresh profile with default placement.
+3. Temporarily narrow the game window, then restore it. Check that the pair rejoins at the original location even if it could not fit. Repeat after moving only the third meter. Verify combat deferral, minimize and restore, corner sizing and an intentional detach and snap.
+
 ## 1.0.42 release review — December 24, 2026
 
 Release guard passed with temporary diagnostics removed. Lua 5.1 syntax passed for 100 files, both TOCs matched, 61,397 behavior checks passed and 2,718 profession skill states passed the materials audit. The local package matched all 113 addon files byte for byte. The release notes initially outranked the crafting controls in search. Settings now take priority in both layouts. Recheck the updated What's New links and search in game alongside the [deferred live checks](post-maintenance-checklist.md).
@@ -322,7 +369,7 @@ The user confirmed the revised tooltip in game. The Ctrl+R Inner Fire action ret
 
 The user confirmed `CR` first appeared after leaving combat and stayed visible on subsequent pulls. The lone Inner Fire icon was horizontally offset. The player confirmed the separate centering fix in game. The exact running build and combat transitions in the centering retest were unreported. For broader coverage, let another buff expire during the fight and check that it appears in the prepared layout. After combat, the ordinary scan should center the new set of reminders. Lua 5.1, TOC and 57,387 behavior checks passed.
 
-The player reproduced the offset when Inner Fire expired during combat and confirmed after the fix that Inner Fire stayed centered when it expired in combat. The running build was unreported. To check multiple reserve rows, start with two buffs active and let them expire in the same fight. Confirm that both icons remain centered on separate rows and that hovering and the missing icon's shortcut still work. Lua 5.1, TOC and 57,392 behavior checks passed, including an expiry warning shown on a centered reserve row.
+The player reproduced the offset when Inner Fire expired during combat and confirmed after the fix that Inner Fire stayed centered when it expired in combat. The running build was unreported. The [shared position test](#shared-missing-buffs-position) supersedes the separate-row expectation for simultaneous expirations. Lua 5.1, TOC and 57,392 behavior checks passed, including an expiry warning shown on a centered reserve row.
 
 ## Objective tracker collapse taint — December 4, 2026
 
@@ -467,6 +514,10 @@ The player confirmed in-game that right-clicking the missing weapon imbue opened
 November 27, 2026. The player confirmed that after casting Lightning Shield, right-clicking the weapon reminder kept the menu open and let them select Rockbiter. Still to check in game is whether applying an imbue or equipping a fishing pole closes the picker when the reminder clears.
 
 ## Shared Missing Buffs position
+
+Normal bar, pending in game. With combat reminders enabled and then disabled, let Inner Fire warn first, then Fortitude, then Divine Spirit. Verify the row stays centered with the newest on the right. Let a warning expire and verify it stays in place. Cast the middle buff, check that the gap closes and that hovering and clicking the remaining icons use the right spells. Remove the middle buff again and check it returns on the right. Enter combat, confirm the prepared layout, then leave combat and verify recentering.
+
+The player confirmed the horizontal combat layout. For the full priest regression, repeat the following checks. Record the running build and Interface. Start with Inner Fire, Fortitude, Divine Spirit and Shadow Protection active. Let Inner Fire expire first, then let the others expire during the same fight. Check that Inner Fire stays centered and all four share one horizontal row. Rebuff one, check the remaining icons stay fixed, then leave combat and check that the normal bar closes gaps and accepts clicks. Repeat with one buff missing at entry, a moved bar and a different scale. Check expiry numbers, hover names, shortcuts, click-through and Lua or taint errors.
 
 Move Missing Buffs from its appearance preview, then enter and leave combat with different numbers of visible reminders. The title and first row should start at the same height in both modes, with extra rows growing downward. Repeat at a different scale and with an existing saved position.
 

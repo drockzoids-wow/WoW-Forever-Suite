@@ -559,24 +559,30 @@ function Meters:Position(rects)
     self.rects = rects
 end
 
-function Meters:SavePositions(rects)
+function Meters:SavePositions(rects, moved)
     local width, height = Screen()
     if not width or not Read(rects, "table") then return end
-    for index, rect in ipairs(rects) do Suite.db.meterWindows[index].position = { x = rect.x / width, y = rect.y / height } end
+    for index, rect in ipairs(rects) do
+        if index == moved or (not moved and index <= 2) then
+            Suite.db.meterWindows[index].position = { x = rect.x / width, y = rect.y / height }
+        end
+    end
 end
 
 function Meters:Layout(rects)
     self.layoutPending = true
     if InCombatLockdown() or #self.windows < 2 then return end
     local dock = self:DockVisible()
-    local fits = true
-    if not rects then rects, fits = self:Rects(dock) end
-    if not rects then return end
-    if not fits then
-        Suite.db.meterDock = {}; dock = nil
-        rects = self:Rects(nil)
+    -- UIParent can report a smaller, nonzero size during login. Clamp only
+    -- the displayed rectangles and retry the saved dock on the next layout.
+    if not rects then
+        local fits
+        rects, fits = self:Rects(dock)
+        if not rects then return end
+        self.dockSuspended = not fits
+        if not fits then rects = self:Rects(nil) end
     end
-    self:Clamp(rects, dock ~= nil)
+    self:Clamp(rects, dock ~= nil and not self.dockSuspended)
     for index, window in ipairs(self.windows) do
         local settings, rect = Suite.db.meterWindows[index], rects[index]
         window.frame:SetSize(rect.width, settings.minimized and HEADER or rect.height)
@@ -617,7 +623,6 @@ function Meters:Layout(rects)
     self.layoutPending = false
     self:UpdateVisibility()
     self:PositionDetails(self.details and self.details.selection and self.details.selection.windowIndex or 1)
-    if not self.resizing then self:SavePositions(rects) end
 end
 
 function Meters:SnapCandidate(index, rects)
@@ -647,7 +652,7 @@ function Meters:StartDrag(index)
     self:CancelResize()
     local x, y = Cursor()
     if not x then return end
-    local detached = IsAltKeyDown and IsAltKeyDown()
+    local detached = self.dockSuspended or (IsAltKeyDown and IsAltKeyDown())
     local header = self.windows[index].header
     if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(header) then GameTooltip:Hide() end
     self.drag = { index = index, x = x, y = y, start = Suite.Copy(self.rects), detached = detached,
@@ -699,8 +704,9 @@ function Meters:EndDrag()
         if Horizontal(drag.candidate.side) then moving.height = target.height else moving.width = target.width end
         Suite.db.meterDock = drag.candidate
     end
-    self:SavePositions(self.rects)
+    self:SavePositions(self.rects, not drag.grouped and drag.index or nil)
     self:Layout()
+    if drag.candidate then self:SavePositions(self.rects) end
     self:Refresh()
     self:RefreshSettings()
 end
@@ -742,7 +748,7 @@ function Meters:StartResize(index, corner)
     local handle = self.windows[index].corners[corner]
     if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(handle) then GameTooltip:Hide() end
     self.resizing = { index = index, corner = corner, handle = handle, x = x, y = y,
-        start = Suite.Copy(self.rects), dock = Suite.Copy(index <= 2 and self:DockVisible() or {}) }
+        start = Suite.Copy(self.rects), dock = Suite.Copy(index <= 2 and not self.dockSuspended and self:DockVisible() or {}) }
     handle:SetScript("OnUpdate", function() self:ResizeUpdate() end)
 end
 
@@ -813,7 +819,7 @@ function Meters:EndResize()
         local partner = Suite.db.meterWindows[3 - gesture.index]
         if Horizontal(gesture.dock.side) then partner.height = rect.height else partner.width = rect.width end
     end
-    self:SavePositions(self.rects)
+    self:SavePositions(self.rects, not gesture.dock.anchor and gesture.index or nil)
     self:Layout(); self:Refresh(); self:RefreshSettings()
 end
 
@@ -865,6 +871,12 @@ function Meters:SetOption(index, key, value)
         content = "string", icons = "boolean", pinSelf = "boolean", minimized = "boolean",
         clickThrough = "boolean", visibility = "string" }
     if not allowed[key] or not Read(value, allowed[key]) then return end
+    -- Keep the docked member in place when switching to independent layout.
+    if index <= 2 and (key == "shown" and not value or key == "minimized" and value)
+        and self:DockVisible() and not self.dockSuspended and not self.drag and not self.resizing
+        and not InCombatLockdown() then
+        self:SavePositions(self.rects)
+    end
     if key == "width" or key == "height" then
         local dock = index <= 2 and self:DockVisible()
         if dock and ((Horizontal(dock.side) and key == "height") or (not Horizontal(dock.side) and key == "width")) then

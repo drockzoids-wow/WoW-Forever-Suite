@@ -135,6 +135,8 @@ local function CheckHomeLabel(label, maximum, name)
 end
 CheckHomeLabel(gui.heading, 34, "Home title")
 CheckHomeLabel(gui.profileSubtitle, 28, "profile subtitle")
+equal(gui.branding:GetWidth(), gui.frame:GetWidth() - 4, "banner clears the side borders")
+equal(gui.branding:GetHeight(), gui.closeButton:GetParent():GetHeight() - 4, "banner stays inside the drag header")
 for i = 1, 6 do CheckHomeLabel(gui.homeCards[i].label, 27, "Home card " .. i) end
 for i = 1, 4 do CheckHomeLabel(gui.homeToolButtons[i].label, 34, "Home shortcut " .. i) end
 equal(changes, 0, "browsing every settings page applies no feature change")

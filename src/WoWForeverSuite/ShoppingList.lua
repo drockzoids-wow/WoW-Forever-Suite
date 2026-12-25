@@ -97,6 +97,19 @@ function Shopping:Carried()
     -- An incomplete fresh scan replaces, rather than adds to, old current bags.
     return Call(Suite.Inventory.ScanContainers, Suite.Inventory, bags, false) or {}
 end
+function Shopping:RetryIdentity()
+    local supplies = Suite.SupplyChecklist
+    if self.identityTimer or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
+    if not (self.frame and self.frame:IsShown() or supplies.frame and supplies.frame:IsShown()) then return end
+    self.identityAttempts = (self.identityAttempts or 0) + 1
+    if self.identityAttempts > 8 then return end
+    self.identityTimer = C_Timer.NewTimer(0.25, function()
+        self.identityTimer = nil
+        if InCombatLockdown() then return end
+        if self.frame and self.frame:IsShown() then self:Refresh() end
+        if supplies.frame and supplies.frame:IsShown() then supplies:Refresh() end
+    end)
+end
 function Shopping:Rows(preview)
     local plans = self:Plans()
     if preview and self.pending then
@@ -104,9 +117,10 @@ function Shopping:Rows(preview)
     end
     local rows, missing = self:Targets(plans)
     if #rows == 0 then return rows, missing end
-    local carried = self:Carried()
+    local carried, awaitingIdentity = self:Carried()
     for _, row in ipairs(rows) do
-        local summary = Suite.Inventory:Summary(row.id, true, carried)
+        local summary, reason = Suite.Inventory:Summary(row.id, true, carried)
+        if reason == "identity" then awaitingIdentity = true end
         row.observed = Read(summary, "table") and summary.observed == true
         row.count = row.observed and summary.total or nil
         row.incomplete = not row.observed or summary.incomplete == true
@@ -122,6 +136,7 @@ function Shopping:Rows(preview)
             .. " · Buy " .. (row.incomplete and "up to " or "") .. row.need)
             or "Stock unknown · Check characters and banks before buying."
     end
+    if awaitingIdentity then self:RetryIdentity() else self.identityAttempts = nil end
     return rows, missing
 end
 function Shopping:QuantityCells(row)

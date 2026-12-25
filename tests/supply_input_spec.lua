@@ -168,6 +168,7 @@ supplies.page = 2; supplies:Refresh()
 for _, widget in ipairs(frame.rows) do
     if widget.supplyID == 987 then
         equal(widget.remove:IsShown(), false, "calculated profession rows do not delete manual targets")
+        equal(widget.automatic:IsShown(), false, "profession requirements cannot authorize automatic purchases")
     end
 end
 Suite.ShoppingList.Rows = shoppingRows

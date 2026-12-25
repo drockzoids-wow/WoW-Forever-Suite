@@ -1,6 +1,38 @@
 local Suite, equal, Frame, SetCombat = ...
 local savedMenus = Suite.Menus
 local buffs, oldDB, oldPending = Suite.MissingBuffs, Suite.db, Suite.pending
+do
+    local original, combat = buffs.normalOrder, Suite.db.missingBuffCombat
+    local function Reminder(key, id, kind, remaining)
+        return { family = { key = "PRIEST:" .. key, catalog = {} }, spell = { id = id },
+            kind = kind or "self", remaining = remaining }
+    end
+    for _, enabled in ipairs({false, true}) do
+        Suite.db.missingBuffCombat, buffs.normalOrder = enabled, nil
+        local inner = Reminder("inner", 588, "self", 10)
+        local fort = Reminder("fortitude", 1243)
+        local spirit = Reminder("spirit", 14752)
+        local offsets = buffs:LayoutEntries({inner}, 34)
+        equal(offsets[inner].x, -17, "first normal warning is centered")
+        inner = Reminder("inner", 588)
+        offsets = buffs:LayoutEntries({fort, inner}, 34)
+        equal(offsets[inner].x, -38.5, "expired warning stays oldest across scans")
+        equal(offsets[fort].x, 4.5, "new reminder joins on the right despite earlier catalog order")
+        fort = Reminder("fortitude", 1243, "group")
+        offsets = buffs:LayoutEntries({fort, spirit, inner}, 34)
+        equal(offsets[fort].x, -17, "recipient changes retain the middle position")
+        equal(offsets[spirit].x, 26, "third reminder appears on the right")
+        offsets = buffs:LayoutEntries({spirit, inner}, 34)
+        equal(offsets[inner].x, -38.5, "clearing the middle closes the gap")
+        equal(offsets[spirit].x, 4.5, "survivors recenter together")
+        offsets = buffs:LayoutEntries({fort, spirit, inner}, 34)
+        equal(offsets[fort].x, 26, "a returning reminder is newest")
+        buffs:LayoutEntries({}, 34)
+        offsets = buffs:LayoutEntries({fort, spirit, inner}, 34)
+        equal(offsets[fort].x, -60, "simultaneous arrivals use scan order after an empty bar")
+    end
+    buffs.normalOrder, Suite.db.missingBuffCombat = original, combat
+end
 local names = { "CreateFrame", "RegisterStateDriver", "C_Timer", "C_Spell", "C_SpellBook", "C_UnitAuras", "C_Secrets", "C_Item", "C_EventUtils", "C_ChatInfo", "C_Minimap", "Enum",
     "UnitExists", "UnitIsConnected", "UnitIsVisible", "UnitIsDeadOrGhost", "UnitCanAssist", "UnitGUID", "UnitName", "UnitClass", "UnitLevel",
     "UnitInParty", "UnitInRange", "IsInRaid", "IsInGroup", "LE_PARTY_CATEGORY_HOME", "LE_PARTY_CATEGORY_INSTANCE", "GetTime",

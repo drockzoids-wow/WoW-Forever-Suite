@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.42"
+Suite.version = "1.0.43"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -165,9 +165,32 @@ function Suite.AfterCombat(key, callback)
     return true
 end
 
+-- A failed optional module must not discard unrelated work. Keep only the
+-- operation in diagnostics and forward the error to the client's Lua handler.
+local function RunOperation(label, callback, ...)
+    local ok, problem = pcall(callback, ...)
+    if ok then return end
+    if type(label) == "table" then
+        local module = label
+        label = "deferred update"
+        for key, value in pairs(Suite) do
+            if type(key) == "string" and Suite.IsReadable(value) and rawequal(value, module) then label = key; break end
+        end
+    end
+    if type(label) ~= "string" then label = "deferred update" end
+    Suite.lastFailedOperation = label
+    local message = "Forever Suite (" .. label .. "): " ..
+        (Suite.IsReadable(problem) and type(problem) == "string" and problem or "Lua error")
+    if type(geterrorhandler) == "function" then
+        local found, handler = pcall(geterrorhandler)
+        if found and type(handler) == "function" and pcall(handler, message) then return end
+    end
+    pcall(Suite.Print, message)
+end
+
 function Suite.Apply()
     if not Suite.db then return end
-    for _, module in ipairs(Suite.modules) do module:Apply() end
+    for _, module in ipairs(Suite.modules) do RunOperation(module, module.Apply, module) end
 end
 
 function Suite.Set(key, value)
@@ -238,7 +261,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
     elseif event == "PLAYER_REGEN_ENABLED" then
         local pending = Suite.pending
         Suite.pending = {}
-        for _, callback in pairs(pending) do callback() end
+        for key, callback in pairs(pending) do RunOperation(key, callback) end
         if Suite.GUI.page == "setup" then Suite.GUI:RefreshSetup() end
     elseif event == "PLAYER_REGEN_DISABLED" then
         if Suite.GUI.page == "setup" then Suite.GUI:RefreshSetup() end

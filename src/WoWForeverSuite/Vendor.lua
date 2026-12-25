@@ -409,7 +409,7 @@ end
 
 function Vendor:Queue(delay)
     -- MERCHANT_SHOW can precede the native window's show handler. Validate visibility at execution time.
-    if not Enabled() or not self.visit or InCombatLockdown() then return end
+    if not Enabled() or not self.visit or self.visit.failed or InCombatLockdown() then return end
     if self.working then self.eventPending = true; return end
     if self.timer or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
     local visit = self.visit
@@ -417,8 +417,15 @@ function Vendor:Queue(delay)
         self.timer = nil
         if self.visit ~= visit then return end
         self.working = true
-        local again = self:Work()
+        local ok, again = pcall(self.Work, self)
         self.working = nil
+        if not ok then
+            -- A native request may already have gone through. Stop this visit
+            -- before passing the error back to the client's timer handler.
+            visit.failed = true
+            self.eventPending = nil
+            error(Suite.IsReadable(again) and type(again) == "string" and again or "Vendor operation failed", 0)
+        end
         if not again and self.eventPending then again = 0.05 end
         self.eventPending = nil
         if again then self:Queue(again) end

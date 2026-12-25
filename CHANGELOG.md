@@ -1,5 +1,15 @@
 # Forever Suite
 
+## 1.0.43 — December 24, 2026
+
+- **Macro Builder** adds 54 searchable recipes on English clients, six per class. Compare manual edits with the proposed update before replacing a shared General macro, even on another character.
+- **Supply Checklist** and **Restock** share an Auto-buy switch for each manual target. Increasing an automatic target now asks for confirmation. Automatic purchases wait for junk sales and repairs.
+- **Restock** divides free bag space among selected items, accounts for partial stacks and bundles, and reports remaining shortages when an item cannot fit.
+- **Inventory** preserves recorded counts while equipped bags load. Low-space alerts and supply macros wait for reliable bag data. Profession shopping shows unknown stock while character information is unavailable.
+- **Damage Meters** remember their dock through login and temporary window-size changes. Buff reminders keep their order as new reminders appear.
+- Fixed personal settings carrying over to newly created profiles and missed empty inbox updates during combat. An error in one module no longer interrupts other pending updates.
+- Refreshed the Suite header and minimap icon.
+
 ## 1.0.42 — December 24, 2026
 
 - Personalize Home with favorites and summaries, adjust settings size and spacing, and arrange HUD previews together. Review enabled features inside the Suite. **What's New** highlights each update until you open it.

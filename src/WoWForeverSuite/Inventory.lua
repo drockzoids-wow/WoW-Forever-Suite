@@ -98,6 +98,16 @@ function Inventory:IsEmptyBankBag(bankType, index)
     return Suite.IsReadable(id) and id == nil
 end
 
+-- Zero slots are also reported while an equipped bag is loading.
+function Inventory:IsEmptyBagSlot(bag)
+    local map = C_Container and C_Container.ContainerIDToInventoryID
+    if bag == 0 or type(map) ~= "function" or type(GetInventoryItemID) ~= "function" then return false end
+    local ok, slot = pcall(map, bag)
+    if not ok or not Integer(slot, 1, 1000) then return false end
+    local read, id = pcall(GetInventoryItemID, "player", slot)
+    return read and Suite.IsReadable(id) and id == nil
+end
+
 function Inventory:ScanContainers(ids, bank, bankType)
     if not C_Container or not C_Container.GetContainerNumSlots or not C_Container.GetContainerItemInfo
         or not C_Container.GetContainerItemID then return end
@@ -106,11 +116,12 @@ function Inventory:ScanContainers(ids, bank, bankType)
         if not Integer(bag, 0, 1000) or seen[bag] then return end
         seen[bag] = true
         local slots = C_Container.GetContainerNumSlots(bag)
-        -- The backpack always has capacity; zero means its data is not ready.
-        -- Zero bank capacity requires proof that a purchased bag is unequipped.
         if not Integer(slots, 0, 1000) then return end
-        if slots == 0 and (bank or bag == 0)
-            and not (bank and self:IsEmptyBankBag(bankType, index)) then return end
+        if slots == 0 then
+            if bank then
+                if not self:IsEmptyBankBag(bankType, index) then return end
+            elseif not self:IsEmptyBagSlot(bag) then return end
+        end
         for slot = 1, slots do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if not Suite.IsReadable(info) then return end
@@ -156,7 +167,7 @@ function Inventory:ScanBagView(ids)
     for _, bag in ipairs(ids) do
         local size = C_Container.GetContainerNumSlots(bag)
         if not Integer(size, 0, 1000) or view.totalSlots + size > 2816 then return end
-        if bag == 0 and size == 0 then return end
+        if size == 0 and not self:IsEmptyBagSlot(bag) then return end
         if size > 0 then
             local tab = { bag = bag, size = size, slots = {} }
             for slot = 1, size do
@@ -281,6 +292,8 @@ function Inventory:Summary(id, includeEmpty, carriedSnapshot)
         local ok, guid = pcall(UnitGUID, "player")
         if ok and Text(guid) then current = guid end
     end
+    -- Without identity we cannot tell which saved bags the live scan replaces.
+    if carriedSnapshot ~= nil and not current then return nil, "identity" end
     local function Age(snapshot, count)
         if count == nil then return end
         local at = Suite.IsReadable(snapshot) and type(snapshot) == "table" and snapshot.at

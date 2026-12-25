@@ -72,7 +72,8 @@ C_Item = {
     end,
 }
 C_Container = {
-    GetContainerNumSlots = function(bag) return bag == 0 and #bags or 0 end,
+    ContainerIDToInventoryID = function(bag) return 20 + bag end,
+    GetContainerNumSlots = function(bag) return bag == 0 and math.max(1, #bags) or 0 end,
     GetContainerItemInfo = function(bag, slot)
         if loadingBag then return nil end
         if restrictedBag then return { itemID = { secret = true }, stackCount = 1 } end
@@ -484,6 +485,23 @@ equal(native[1].body, current, "missing occupancy API cannot turn loading slots 
 C_Container.GetContainerItemID, loadingBag = getContainerID, nil
 macros:Refresh()
 equal(native[1].body:find("item:101", 1, true) ~= nil, true, "ready slot information resumes automatic macro updates")
+do
+    local previous, carried, size = native[1].body, bags, C_Container.GetContainerNumSlots
+    bags, weapon[21] = {}, 999
+    macros:Refresh()
+    equal(native[1].body, previous, "equipped zero-slot bag cannot clear an owned supply macro")
+    equal(macros.snapshot.incomplete, true, "loading bag marks macro scan incomplete")
+    weapon[21] = nil
+    C_Container.GetContainerNumSlots = function() return 0 end
+    macros:Refresh()
+    equal(native[1].body, previous, "loading backpack cannot clear an owned macro")
+    C_Container.GetContainerNumSlots = size
+    macros:Refresh()
+    equal(native[1].body, "#showtooltip", "verified empty inventory permits normal updates")
+    bags = carried
+    macros:Refresh()
+    equal(native[1].body, previous, "ready bags restore the supply action")
+end
 loadingBag = true
 C_Container.GetContainerItemID = function() return nil end
 macros:Refresh()
@@ -499,7 +517,12 @@ native[1].body = "/say My edited macro"
 current = native[1].body
 macros:Refresh()
 equal(native[1].body, current, "manual text edits pause updates")
-equal(macros:Save(food), true, "deliberate Update replaces edited text in a previously owned macro")
+equal(macros:Save(food), false, "explicit save alone does not approve overwriting manual edits")
+do
+    local body = macros:Generate(food, supplies:Scan())
+    local _, _, review = macros:PreviewStatus(food, body)
+    equal(macros:Save(food, false, nil, review), true, "confirmed preview replaces edited text in an owned macro")
+end
 equal(native[1].body, macros:Generate(food, supplies:Scan()), "explicit Update writes the generated preview")
 equal(Suite.db.macroOwnership[food.name], native[1].body, "confirmed Update refreshes ownership for subsequent automatic changes")
 native[1] = nil
@@ -877,6 +900,25 @@ alt = macros:Initialize(nil)
 equal(alt.entries[1].created, false, "a fresh alt does not adopt an externally edited shared macro")
 macros:Refresh()
 equal(native[1].body, "/say My edited shared macro", "automatic alt refresh preserves an external text edit")
+do
+    gui:Select("macros"); gui.macroSelected = alt.entries[1]; gui:RefreshMacros()
+    equal(gui.macroSave.label.text, "Review changes", "fresh alt cannot silently create over a manual edit")
+    gui.macroSave.OnClick()
+    equal(gui.macroSavedText:GetText(), native[1].body, "review shows the existing General text")
+    equal(gui.macroPreview:GetText(), gui.macroReview.proposed, "review shows proposed text separately")
+    gui.macroCancel.OnClick()
+    equal(native[1].body, "/say My edited shared macro", "cancel retains the original text")
+    gui.macroSave.OnClick()
+    native[1].body = "/say newer edit"
+    gui.macroReplace.OnClick()
+    equal(native[1].body, "/say newer edit", "confirmation is invalidated by a later manual edit")
+    gui.macroSave.OnClick()
+    local oldReview = gui.macroReview
+    equal(macros:Write(alt.entries[1], "/say different proposal", true, oldReview), false, "approval cannot transfer to another proposal")
+    gui.macroRows[2].OnClick()
+    equal(gui.macroReview, nil, "changing recipes cancels replacement")
+    gui:Select("overview")
+end
 ResetShared()
 Suite.db.macroOwnership["FS Food"] = nil
 alt = macros:Initialize(nil)
@@ -998,7 +1040,7 @@ C_Spell = { GetSpellInfo = function(id) return spells[id] and { name = spells[id
 native, Suite.db.macroOwnership = {}, {}
 Suite.db.macroUpdates = false
 alt = macros:Initialize(nil)
-equal(#macros:Entries(), 12, "hunter sees seven class recipes alongside shared recipes")
+equal(#macros:Entries(), 18, "hunter sees thirteen class recipes alongside shared recipes")
 local redirect, pet = alt.entries[6], alt.entries[7]
 local previousPetFrame, previousHappiness = PetFrame, PetFrameHappiness
 PetFrame, PetFrameHappiness = Frame("PetFrame"), Frame("PetFrameHappiness")
@@ -1031,7 +1073,7 @@ equal(gui.scrollOffset, outerOffset, "list thumb scrolling leaves the surroundin
 gui.macroRows[7].OnClick()
 equal(gui.macroSelected, pet, "a scrolled hunter row selects its matching detail view")
 gui.macroRows[7].OnMouseWheel(gui.macroRows[7], 1)
-equal(gui.macroListScroll.suiteOffset, gui.macroListScroll.suiteMaximum - 40, "wheel over a recipe scrolls its own list")
+equal(gui.macroListScroll.suiteOffset, gui.macroRows[7].listTop - 40, "wheel scrolls from the revealed hunter recipe")
 equal(gui.scrollOffset, outerOffset, "row wheel input does not scroll the outer page")
 equal(gui.macroChoose:IsShown(), true, "hunter pet care exposes a food picker")
 menuChoices = {}; gui:ChooseMacroItem()
@@ -1150,10 +1192,12 @@ gui:Select("macros"); gui.macroSelected = pet; gui:RefreshMacros()
 equal(macros:Save(pet, true), false, "existing-only picker cannot approve replacement")
 Suite.db.macroUpdates = true; macros:Refresh()
 equal(petNative.body, "/say Keep my custom pet macro", "automatic updates continue preserving edited pet text")
-equal(macros.statuses[pet]:find("Click Update macro", 1, true) ~= nil, true, "paused status explains the explicit replacement action")
+equal(macros.statuses[pet]:find("Review changes", 1, true) ~= nil, true, "paused status explains the explicit replacement action")
 equal(gui.macroStatus.textColor[1], 1, "blocked automatic update status is red")
 equal(gui.macroStatus.textColor[2], 0.3, "blocked status uses a readable red tone")
 gui.macroSave.OnClick()
+equal(petNative.body, "/say Keep my custom pet macro", "opening comparison never edits the pet macro")
+gui.macroReplace.OnClick()
 equal(gui.macroStatus.textColor[1], 0.41, "confirmed save clears red and uses Suite teal")
 equal(petNative.body, petBody, "GUI Update replaces the old pet text with the food-name preview")
 equal(Suite.db.macroOwnership[pet.name], petBody, "GUI replacement records only confirmed saved text")
@@ -1254,7 +1298,7 @@ equal(macros:Save(redirect), false, "missing spell metadata does not replace a s
 equal(native[redirectIndex].body, savedRedirect, "missing spell lookup preserves old misdirection text")
 spells[34477] = "Misdirection"
 playerClass = "MAGE"; macros:Refresh(); gui:RefreshMacros()
-equal(#macros:Entries(), 13, "Mage shows its eight recipes while hiding retained Hunter recipes")
+equal(#macros:Entries(), 19, "Mage shows its fourteen recipes while hiding retained Hunter recipes")
 equal(gui.macroListScroll.suiteScrollBar:IsShown(), true, "Mage class recipes extend its list beyond the viewport")
 equal(gui.macroListScroll.suiteOffset <= gui.macroListScroll.suiteMaximum, true, "class changes clamp the position to the new visible list")
 equal(gui.macroListHeadings[2].label.text, "− Mage Macros", "class-filtered heading follows the current class")
@@ -1267,7 +1311,7 @@ equal(#macros:Entries(), 5, "unreadable class never exposes class-only entries")
 local deferredClass = macros:Initialize(nil)
 equal(#deferredClass.entries, 5, "unknown startup class creates only ordinary recipes")
 playerClass = "HUNTER"; macros:SyncGeneral(); macros:SyncGeneral()
-equal(#deferredClass.entries, 12, "late class availability adds each class recipe exactly once")
+equal(#deferredClass.entries, 18, "late class availability adds each class recipe exactly once")
 SetCombat(true)
 equal(macros:Save(pet), false, "combat still blocks explicit class macro changes")
 equal(native[petIndex].body, petBody, "combat cannot rewrite pet-care text")
@@ -1277,7 +1321,7 @@ for i = 1, 9 do equal(macros:AddItem() ~= nil, true, "hunter retains each of the
 gui.macroCollapsed["Item Macros"] = true; gui:RefreshMacros()
 gui.macroAdd.OnClick()
 equal(gui.macroCollapsed["Item Macros"], nil, "adding an item expands its collapsed category before revealing it")
-equal(gui.macroSelected, limited.entries[22], "adding a custom item selects the new scroll-list entry")
+equal(gui.macroSelected, limited.entries[28], "adding a custom item selects the new scroll-list entry")
 equal(gui.macroListScroll.suiteOffset, gui.macroListScroll.suiteMaximum, "newly added items are revealed at the list bottom")
 equal(gui.macroListHeadings[3].label.text, "− Item Macros", "custom item choices are grouped separately")
 local selectedAtBottom = gui.macroSelected
@@ -1290,7 +1334,7 @@ equal(gui.macroListContent.height, listHeight, "combat does not relayout list ge
 equal(type(Suite.pending.macroListLayout), "function", "combat defers list layout through the existing queue")
 SetCombat(false); Suite.pending.macroListLayout()
 equal(Suite.pending.macroListLayout, nil, "deferred layout settles after combat")
-equal(#limited.entries, 22, "class recipes do not reduce arbitrary item capacity")
+equal(#limited.entries, 28, "class recipes do not reduce arbitrary item capacity")
 equal(macros:AddItem(), nil, "hunter still enforces the ten-item cap")
 gui.macroRows[6].OnClick()
 equal(gui.macroListScroll.suiteOffset <= gui.macroRows[6].listTop, true, "click reveals the selected recipe above the old scroll position")
@@ -1304,10 +1348,10 @@ equal(gui.macroRows[6]:IsShown(), true, "collapsing General keeps Hunter recipes
 equal(gui.macroListContent.height, fullListHeight - 260, "collapsed General removes its row space from the scroll range")
 gui.macroListHeadings[2].OnClick()
 equal(gui.macroRows[6]:IsShown(), false, "Hunter recipes collapse independently")
-equal(gui.macroRows[13]:IsShown(), true, "custom items remain visible when other categories collapse")
+equal(gui.macroRows[19]:IsShown(), true, "custom items remain visible when other categories collapse")
 equal(gui.macroSelected, keptSelection, "collapsing the selected category preserves the detail selection")
 equal(gui.macroPreviewBody, keptPreview, "collapse does not change the generated macro preview")
-equal(#limited.entries, 22, "collapse does not remove or change saved recipes")
+equal(#limited.entries, 28, "collapse does not remove or change saved recipes")
 gui.macroListHeadings[3].OnClick()
 equal(gui.macroListScroll.suiteMaximum, 0, "collapsing all categories eliminates list overflow")
 equal(gui.macroListScroll.suiteOffset, 0, "collapsing categories clamps obsolete scroll positions")

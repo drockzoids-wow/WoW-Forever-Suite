@@ -239,7 +239,11 @@ function Items:Scan()
     if not Number(maximum) then maximum = 4 end
     for bag = 0, math.min(5, maximum) do
         local slots = Read(api.GetContainerNumSlots, bag)
-        if not Number(slots) then snapshot.incomplete = true; slots = 0 end
+        if not Number(slots) or slots > 200 or slots % 1 ~= 0
+            or slots == 0 and not Suite.Inventory:IsEmptyBagSlot(bag) then
+            snapshot.incomplete, snapshot.carriedIncomplete = true, true
+            return snapshot
+        end
         for slot = 1, math.min(200, slots) do
             local ok, info = false, nil
             if type(api.GetContainerItemInfo) == "function" then ok, info = pcall(api.GetContainerItemInfo, bag, slot) end

@@ -1129,41 +1129,36 @@ function Buffs:LayoutEntries(entries, size)
         columns = math.max(columns, math.min(count, 8))
     end
 
-    local other = entries
+    -- Only the normal bar tracks arrival order. Keep the collected entries
+    -- and combat preparation independent of this visual ordering.
+    local ordered, weapons = entries, 0
     if Suite.db.missingBuffCombat then
-        local ordinary, nativeEntries = {}, {}
-        local native, fallback = Suite.CombatBuffs, Suite.BuffReminders.combatFallback
-        other = {}
-        for _, entry in ipairs(entries) do
-            local key = entry.kind ~= "incoming" and entry.family and entry.family.key
-            if WeaponHand(entry) or key and fallback and fallback[key] then
-                ordinary[#ordinary + 1] = entry
-            elseif key and native and native.coverage[key] and not nativeEntries[key] then
-                nativeEntries[key] = entry
-            else
-                other[#other + 1] = entry
-            end
-        end
-        local ordered, weapons = self:CombatRowOrder(ordinary)
-        local count = math.min(#ordered, 8)
-        weapons = math.min(weapons, count)
-        for index, entry in ipairs(ordered) do
-            if index <= weapons then
-                Position(entry, index, weapons, 0)
-            elseif index <= count then
-                Position(entry, index - weapons, count - weapons, weapons > 0 and 1 or 0)
-            else
-                other[#other + 1] = entry
-            end
-        end
-        local leading = rows
-        local current = native and native:LayoutOrder(nativeEntries) or {}
-        for index, key in ipairs(current) do
-            Position(nativeEntries[key], index, #current, leading)
-        end
+        ordered, weapons = self:CombatRowOrder(entries)
+        for i = 1, weapons do Position(ordered[i], i, weapons, 0) end
     end
+
+    -- A change of recipient or a warning becoming missing keeps its place.
+    -- Forget cleared reminders so they join on the right next time.
+    local previous, keys, scan, pending = self.normalOrder or {}, {}, {}, {}
+    for i = weapons + 1, #ordered do
+        local entry = ordered[i]
+        local key = entry.family and entry.family.key .. ":" .. (entry.spell and entry.spell.id or 0)
+            or entry.kind .. ":" .. entry.slot
+        keys[entry] = key
+        scan[entry] = i
+        pending[#pending + 1] = entry
+    end
+    table.sort(pending, function(a, b)
+        local left, right = previous[keys[a]] or math.huge, previous[keys[b]] or math.huge
+        if left == right then return scan[a] < scan[b] end
+        return left < right
+    end)
     local leading = rows
-    for index, entry in ipairs(other) do Position(entry, index, #other, leading) end
+    self.normalOrder = {}
+    for i, entry in ipairs(pending) do
+        self.normalOrder[keys[entry]] = i
+        Position(entry, i, #pending, leading)
+    end
     return offsets, rows, columns
 end
 
@@ -1206,7 +1201,7 @@ function Buffs:Refresh()
     if not Enabled() or not self:Context() then
         self:SyncImbueAnchor()
         if self.bar then self:StopMoving(self.bar); self.bar:Hide() end
-        self.entries = {}
+        self.entries, self.normalOrder = {}, nil
         if Enabled() and Suite.CombatBuffs then Suite.CombatBuffs:Place() end
         if not Enabled() then self.notices = {} end
         return
@@ -1215,6 +1210,7 @@ function Buffs:Refresh()
     local entries, notices = self:Route(collected)
     self:Notify(notices)
     if #entries == 0 then
+        self.normalOrder = nil
         self:SyncImbueAnchor()
         for _, button in ipairs(self.buttons) do
             button:Hide(); button.entry = nil

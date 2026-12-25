@@ -43,13 +43,14 @@ end
 function Restock:SaveTarget(id, wanted)
     if not self:CanEdit() then return false end
     if not Int(wanted, 1, 100000) then
+        self.increase = nil
         self.frame.status:SetText("Enter a target quantity from 1 to 100000.")
         return false
     end
     local supplies = Suite.SupplyChecklist
-    local saved, message = supplies:Save(id, wanted)
+    local saved, message = supplies:Save(id, wanted, self)
     if not saved then self.frame.status:SetText(message); return false end
-    if supplies.frame and supplies.frame:IsShown() then supplies:Refresh() end
+    supplies:TargetChanged(id, self)
     self.confirmRemove = nil
     self.message = "Restock target saved."
     return true
@@ -142,7 +143,7 @@ function Restock:Bags(stacks)
     local counts, partial, empty = {}, {}, 0
     for bag = 0, maximum do
         local size = Call(api.GetContainerNumSlots, bag)
-        if not Int(size, bag == 0 and 1 or 0, 200) then return end
+        if not Int(size, 0, 200) or size == 0 and not Suite.Inventory:IsEmptyBagSlot(bag) then return end
         local free, family = 0, 0
         if size > 0 then
             local ok
@@ -218,7 +219,26 @@ function Restock:Rows()
         row.key = Key(row)
     end
     table.sort(offers, function(a, b) return a.id < b.id end)
-    return offers, not bags and "Carried bags unavailable / busy. No purchases allowed." or nil, waiting or not bags
+    return offers, not bags and "Carried bags unavailable / busy. No purchases allowed." or nil, waiting or not bags, bags
+end
+
+-- Reserve general slots in display order. Partial stacks belong only to their item.
+-- Keep the original offer key so changing a selection can release space for other rows.
+local function AllocateSlots(rows, selected, bags)
+    if not bags then return end
+    local empty = bags.empty
+    for _, row in ipairs(rows) do
+        if selected[row.id] and not row.reason then
+            local partial = bags.partial[row.id] or 0
+            local capacity = partial + empty * row.stack
+            if row.quantity > capacity then
+                row.quantity = math.floor(capacity / row.bundle) * row.bundle
+                row.cost = row.quantity / row.bundle * row.price
+                row.limit = "Bag space"
+            end
+            empty = empty - math.ceil(math.max(0, row.quantity - partial) / row.stack)
+        end
+    end
 end
 function Restock:Stop(message)
     local job = self.job
@@ -276,18 +296,21 @@ function Restock:Start(automatic)
     self:ReconcileUnconfirmed()
     if self.unconfirmed then self:Refresh(); return false end
     if self.viewTimer then self.viewTimer:Cancel(); self.viewTimer = nil end
-    local fresh, reason = self:Rows()
+    local fresh, reason, _, bags = self:Rows()
+    AllocateSlots(fresh, self.selected, bags)
     local byID = {}; for _, row in ipairs(fresh) do byID[row.id] = row end
-    local entries, total = {}, 0
+    local entries, total, quantity = {}, 0, 0
     for _, row in ipairs(self.rows or {}) do if self.selected[row.id] then
         local current = byID[row.id]
-        if not current or current.key ~= row.key or row.reason or row.quantity <= 0 or automatic and not current.automatic then
+        if not current or current.key ~= row.key or row.reason or current.quantity ~= row.quantity or automatic and not current.automatic then
             self.message = "Stock, targets or prices changed. Review and select again."; self:Refresh(); return false
         end
-        entries[#entries + 1] = Suite.Copy(row); total = total + row.cost
+        -- Advance skips zero allocations, but the final shortage still includes them.
+        entries[#entries + 1] = Suite.Copy(row)
+        total, quantity = total + row.cost, quantity + row.quantity
     end end
     local money = Call(GetMoney)
-    if reason or #entries == 0 or not Int(money, 0, 1000000000000) or total > money
+    if reason or quantity == 0 or not Int(money, 0, 1000000000000) or total > money
         or not C_Timer or not Read(C_Timer.NewTimer, "function") or not Read(BuyMerchantItem, "function") then
         self.message = reason or "Check available gold and select an affordable purchase."
         self:Refresh(); return false
@@ -387,7 +410,7 @@ function Restock:Refresh(selection)
     self:ReconcileUnconfirmed()
     local frame = self.frame
     local editing, ready, vendor = self:CanEdit(), self:Ready(), self.view == "vendor"
-    if not editing then self.confirmRemove = nil end
+    if not editing then self.confirmRemove, self.increase = nil, nil end
     frame.dropTarget:SetEnabled(editing)
     Suite.Theme:StyleAction(frame.listTab, nil, not vendor)
     Suite.Theme:StyleAction(frame.vendorTab, nil, vendor)
@@ -395,8 +418,8 @@ function Restock:Refresh(selection)
     frame.vendorTab:SetEnabled(editing and ready and not vendor)
     for _, control in ipairs(frame.vendorControls) do control:SetShown(vendor) end
     local old = {}; for _, row in ipairs(self.rows or {}) do old[row.id] = row.key end
-    local reason, waiting, available
-    if vendor then self.rows, reason, waiting = self:Rows() else self.rows = {} end
+    local reason, waiting, available, bags
+    if vendor then self.rows, reason, waiting, bags = self:Rows() else self.rows = {} end
     if selection then self.selected = {} end
     for _, row in ipairs(self.rows) do
         if selection then
@@ -405,6 +428,7 @@ function Restock:Refresh(selection)
         elseif not self.job and row.key ~= old[row.id] then self.selected[row.id] = nil end
         if not row.reason and row.quantity > 0 and not self.selected[row.id] then available = true end
     end
+    AllocateSlots(self.rows, self.selected, bags)
     local rows = vendor and self.rows or self:SavedRows()
     frame.empty:SetShown(#rows == 0)
     if #rows == 0 then
@@ -456,7 +480,8 @@ function Restock:Refresh(selection)
         end
     end
     local money = Call(GetMoney)
-    local removeHint = self.confirmRemove and "Click the trash icon again to remove the restock target."
+    local removeHint = self.increase and self.increase.prompt
+        or self.confirmRemove and "Click the trash icon again to remove the restock target."
     self.frame.total:SetText(self.job and ("Reviewed budget: " .. Money(self.job.budget) .. " · Requested: " .. Money(self.job.spent) .. " · Available: " .. Money(money))
         or "Selected: " .. quantity .. " items · " .. Money(total) .. "    Available: " .. Money(money))
     self.frame.buy:SetText(quantity > 0 and ("Buy " .. quantity .. (quantity == 1 and " item" or " items")) or "Buy selected")
@@ -558,7 +583,15 @@ function Restock:Open(owner, selection)
                 end
             end)
             target:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
+            local function CancelIncrease()
+                if self.increase and button.entry and self.increase.entry.id == button.entry.id then
+                    self.increase = nil
+                    frame.status:SetText("Automatic purchase change canceled.")
+                end
+            end
+            target:SetScript("OnTextChanged", function(_, user) if user then CancelIncrease() end end)
             target:SetScript("OnEditFocusLost", function(box)
+                CancelIncrease()
                 if button.entry then box:SetText(tostring(button.entry.target)) end
             end)
             button.target = target
@@ -582,7 +615,7 @@ function Restock:Open(owner, selection)
                 if not row or not self:CanEdit() then return end
                 local target = self:Targets()[row.id]
                 if not target then return end
-                target.automatic = Call(check.GetChecked, check) == true or nil
+                if not Suite.SupplyChecklist:SetAutomatic(row.id, Call(check.GetChecked, check), self) then return end
                 self.message = target.automatic and "This item will be purchased automatically on future visits."
                     or "This item now requires confirmation."
                 self:Refresh()
@@ -612,14 +645,14 @@ function Restock:Open(owner, selection)
         end
         frame.status = Label(frame, "", 16, -490, 704, 10); frame.status:SetHeight(25)
         frame:SetScript("OnHide", function()
-            self:HideTooltip(); self:Stop(); self.confirmRemove = nil
+            self:HideTooltip(); self:Stop(); self.confirmRemove, self.increase = nil, nil
             for _, row in ipairs(frame.rows) do row.target:ClearFocus() end
             if self.launcher and not InCombatLockdown() then self.launcher:SetText("Show Restock") end
         end)
         frame:Hide()
     end
     self.selected, self.rows, self.page, self.message, self.requested = {}, {}, 1, nil, {}
-    self.confirmRemove = nil
+    self.confirmRemove, self.increase = nil, nil
     local ready = self:Ready()
     self.view = ready and "vendor" or "list"
     local placed = ready and Suite.PlaceWindow(self.frame, MerchantFrame, true)
@@ -648,7 +681,7 @@ function Restock:Launcher()
     self.launcher:Show()
 end
 function Restock:CancelVisit()
-    self.visitAttempts = nil
+    self.visitAttempts, self.vendorWaits = nil, nil
     if self.launchTimer then self.launchTimer:Cancel(); self.launchTimer = nil end
 end
 function Restock:QueueVisit()
@@ -665,15 +698,27 @@ function Restock:ReviewVisit()
     end
     local ready = self:Ready()
     if ready then self:Launcher() end
+    local vendor = Suite.Vendor
+    local busy = vendor.working or vendor.timer
+    local canRetry = C_Timer and Read(C_Timer.NewTimer, "function")
+    -- Selling can free slots and change funds. Allow up to 30 seconds for
+    -- 12 slow sales with confirmation delays, separate from item-data retries.
+    if ready and busy and canRetry and (self.vendorWaits or 0) < 120 then
+        for _, target in pairs(self:Targets()) do
+            if Read(target.automatic, "boolean") and target.automatic then
+                self.vendorWaits = (self.vendorWaits or 0) + 1
+                self:QueueVisit()
+                return
+            end
+        end
+    end
     local rows, _, waiting = self:Rows()
     local automatic, missing
     for _, row in ipairs(rows) do
         if row.carried == nil or row.carried < row.target then missing = true end
         if row.automatic and not row.reason and row.quantity > 0 then automatic = true end
     end
-    local vendorBusy = automatic and (Suite.Vendor.working or Suite.Vendor.timer)
-    if (not ready or waiting or vendorBusy) and self.visitAttempts < 8
-        and C_Timer and Read(C_Timer.NewTimer, "function") then
+    if (not ready or waiting) and self.visitAttempts < 8 and canRetry and (self.vendorWaits or 0) < 120 then
         self.visitAttempts = self.visitAttempts + 1
         self:QueueVisit()
         return
@@ -681,7 +726,7 @@ function Restock:ReviewVisit()
     self:CancelVisit()
     if not ready or not missing then return end
     self:ReconcileUnconfirmed()
-    if automatic and not vendorBusy and not waiting and not self.unconfirmed then
+    if automatic and not busy and not (vendor.visit and vendor.visit.failed) and not waiting and not self.unconfirmed then
         if self:Open(MerchantFrame, "automatic") and not self:Start(true) then self:Refresh("all") end
     else
         self:Open(MerchantFrame, "all")

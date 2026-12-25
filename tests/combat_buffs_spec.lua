@@ -663,7 +663,7 @@ do
     local last = combat.records["layout:9"]
     local _, lastY = Rect(last.cell)
     local _, firstY = Rect(combat.records["layout:1"].cell)
-    equal(firstY - lastY, 8 * (64 + 14), "covered families each have a separate row")
+    equal(firstY - lastY, 64 + 14, "the ninth covered family wraps once")
     equal(last.cell.points.TOPLEFT[3], -32, "a later covered family is centered before its aura expires")
     SetCombat(true); combat:RefreshVisibility()
     Aura(member.unit, true, 120, false, 9005)
@@ -684,10 +684,11 @@ do
     equal(shown.points.TOPLEFT[4], -25, "the currently missing spell stays directly below the title")
     equal(offsets[visible].x, shown.points.TOPLEFT[3], "normal layout and combat preparation center the same spell")
     equal(offsets[visible].y, shown.points.TOPLEFT[4], "the centered spell keeps its height on entering combat")
-    equal(reserve.cell.points.TOPLEFT[4], -25 - (64 + 14), "covered spells are prepared below the centered reminder")
+    equal(reserve.cell.points.TOPLEFT[4], -25, "covered spells share the visible reminder row")
     local secondReserve = combat.records["layout:2"].cell
-    equal(secondReserve.points.TOPLEFT[3], -32, "each reserve slot lines up with the visible icon")
-    equal(secondReserve.points.TOPLEFT[4], reserve.cell.points.TOPLEFT[4] - (64 + 14), "simultaneous reserve reminders have separate rows")
+    equal(reserve.cell.points.TOPLEFT[3], -32 + 73, "first reserve is beside the visible icon")
+    equal(secondReserve.points.TOPLEFT[3], -32 - 73, "next reserve uses the opposite side")
+    equal(secondReserve.points.TOPLEFT[4], -25, "simultaneous reminders share the row")
     SetCombat(true); combat:RefreshVisibility()
     Aura(member.unit, true, 120, false, 9005)
     equal(Icons(), 1, "covered spells do not add visible icons at combat entry")
@@ -700,6 +701,29 @@ do
     combat:Prepare(); combat:Place()
     equal(made, unchanged, "repeated dungeon refreshes reuse immutable native title masks")
     equal(combat.records["layout:1"], first, "unchanged layout preserves its native record")
+    local originalLayouts = layouts
+    layouts = {}
+    for i, key in ipairs({"fortitude", "spirit", "shadow", "inner"}) do
+        layouts[i] = { key = "PRIEST:" .. key, family = { catalog = { group = i < 4 } },
+            spell = descriptor.spell, members = { expiryMember } }
+    end
+    buffs.entries = {}
+    combat:Prepare()
+    SetCombat(true); combat:RefreshVisibility()
+    Aura(member.unit, true, 120, false, 9005)
+    equal(Icons(), 0, "all four priest buffs start covered")
+    Aura(member.unit, true, 15, false, 9005)
+    equal(Icons(), 4, "four expiry warnings appear together")
+    Aura(member.unit, false, 0)
+    equal(Icons(), 4, "all four missing reminders remain visible")
+    for i, layout in ipairs(layouts) do
+        local point = combat.records[layout.key].cell.points.TOPLEFT
+        equal(point[4], -25, "priest reminders stay on the first row")
+        equal(point[3], -32 + ({1, -1, 2, 0})[i] * 73, "distinct priest slots keep Inner Fire centered")
+    end
+    SetCombat(false)
+    buffs.entries = entries
+    layouts = originalLayouts
     layouts = { layouts[9], layouts[1] }
     combat:Prepare()
     equal(combat.count, 2, "removing and reordering families recomposes the public layout")
