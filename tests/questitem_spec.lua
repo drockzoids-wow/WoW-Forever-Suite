@@ -224,6 +224,8 @@ rows[1].link = "item:100"
 
 SetCombat(false); Suite.pending.questItemRefresh(); Suite.pending.questItemRefresh = nil
 equal(module.candidate.id, 100, "post-combat refresh uses fresh public quest data")
+module:OnEvent("PLAYER_REGEN_ENABLED")
+equal(Count(), 0, "a deferred rebuild is not repeated on combat exit")
 
 -- Quest 4512 provides the jars inside a container, without a native shortcut.
 do

@@ -26,6 +26,9 @@ frame.BackFillMessage = function(self, text)
 end
 DEFAULT_CHAT_FRAME = frame
 local secret = { secret = true }
+local hidden = "message |Kdummy|k text"
+local filtered = history:InitializeCharacter({version=1, lines={"before", hidden, "after"}})
+equal(table.concat(filtered.lines, ","), "before,after", "reload removes hidden-name lines without changing adjacent chat")
 local clean = history:InitializeCharacter({ version = 1, lines = { "old", secret, string.rep("x", 4097), "", "new" }, foreign = true })
 equal(#clean.lines, 2, "saved history drops secret, oversized and empty entries")
 equal(clean.lines[1], "old", "history preserves chronological order")
@@ -51,6 +54,9 @@ history:Apply()
 equal(#timers, 1, "repeated apply coalesces replay")
 local link = "|cff00ff00|Hitem:123|h[Some item]|h|r"
 frame:AddMessage(link)
+frame:AddMessage(hidden)
+equal(#clean.lines, 3, "hidden-name placeholders never enter saved history")
+table.insert(history.previous, 2, hidden)
 frame:AddMessage(secret)
 frame:AddMessage(string.rep("x", 4097))
 equal(#clean.lines, 3, "capture saves only bounded readable rendered messages")
@@ -58,6 +64,7 @@ equal(clean.lines[3], link, "capture preserves original item link")
 frame.lines = { "current login" }
 Flush()
 equal(#frame.lines, 5, "history adds saved lines and two markers")
+equal(table.concat(frame.lines):find("|K", 1, true), nil, "replay independently filters hidden-name placeholders")
 equal(frame.lines[1], "--- Saved chat ---", "saved marker precedes history")
 equal(frame.lines[2], "old", "oldest saved line appears first")
 equal(frame.lines[3], "new", "newest previous line follows")

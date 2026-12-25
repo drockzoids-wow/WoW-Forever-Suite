@@ -1,5 +1,93 @@
 # WoW Forever addon development reference
 
+## December 25 project link
+
+Support uses a reusable Suite dialog with a selected CurseForge URL. It closes on navigation, settings hide or combat entry. No saved preference or browser launch is involved. The public CurseForge description keeps its linked 240 × 80 Support Drockzoids image after the release notes. Keep that web artwork outside the addon.
+
+## December 25 Shadow Protection combat shortcut
+
+The reported eight-second icon uses the near-expiry display. The November 29 fix removed its dynamic shortcut after a forbidden text write. The fully missing icon already had a separate live key. CombatBuffs now prepares the learned spell's effective key out of combat and uses the existing native present and duration masks to reveal a separate label in the same upper-right position. Lua never reads aura state from the masks or writes countdown-dependent text in combat. An independent parent hides a stale key when the action page changes. Returning to the prepared binding restores it. A different key is prepared after combat. The fixture covers Shadow Protection rank 3 at eight seconds, expiry, refresh, binding changes and macro resolution. Native display and taint checks remain pending.
+
+## December 25 healing rank selection
+
+HealRanks.lua uses class trainer rows and rank-two prerequisites for starter and talent ranks. Require a readable spell level for first-rank talents. Resolve single /cast branches with SecureCmdOptionParse at the press, including mixed damage macros. Preserve optional /cancelform and the specific Nature's Swiftness → Healing Touch setup using localized rank text. Fall back to the original action on missing data. Direct and macro healing ranks never enter the persistent buff upgrade list.
+
+The cached 70862 RestrictedEnvironment.lua exposes SecureCmdOptionParse but no UnitLevel to secure snippets. Normal addon code cannot update protected spell attributes in combat. Keep the combat driver on the original action and do not reuse a previous recipient's rank.
+
+## December 25 persistent buff button upgrades
+
+The opt-in upgradeBuffSlots preference runs independently of the click delegate. The cached 70862 spellbook source lists LEARNED_SPELL_IN_SKILL_LINE. Coalesce it with SPELLS_CHANGED and compare learned ranks against the previous scan. Use C_ActionBar.FindSpellActionButtons with Enum.ActionBarSet.Mkb for lower ranks. Check live spell IDs and exclude tooltip macros before and after C_Spell.PickupSpell. Verify the fourth GetCursorInfo result before PlaceAction, release the displaced rank and verify the destination. The client saves the changed slots. Native placement permissions, cursor results and combat behavior still require live verification.
+
+## December 25 buff macro routing
+
+The original action delegate excluded all macros. The same driver now accepts a matching single buff cast. Read the body at press time by macro index or, for tooltip-resolved actions, by unique action text across both macro lists. UPDATE_MACROS invalidates the name index. For /cancelform use temporary secure macro text with localized spell and rank, falling back to the original action when unavailable. Native casts and combat restrictions still need live testing.
+
+## December 25 follow-up after the first taxi trace
+
+Delayed inventory, macro supplies, camping and dirty buff item reads can join one 150 ms timer. Each subscriber has an independent cancel handle. Only overlapping jobs share native carried-slot records and confirmed empty reads, scoped to that synchronous dispatch. Complete supply metadata can serve both coatings and macros. No reader persists between passes. This works with inventory tracking off. Direct scans, banks and pre-use validation remain independent. Camping previously used 120 ms. The one-second macro fallback still has its own timer.
+
+Auto Open remembers IDs from complete carried scans to ignore unrelated item results, dropping the filter on bag changes, cancellation or an incomplete pass. No positive opening decision is reused. Item levels filter by requested IDs when known. Buff events filter unrelated units and item results against the carried and pending sets. The combat host hides at peace without checking each recipient’s range. The quest shortcut avoids rebuilding twice when both deferred work and the combat-exit listener run.
+
+Offline Lua 5.5 comparison using API substitutes, five bags of 20 occupied recipe slots, 100 rounds of one inventory scan, one camping scan and two supply scans. Independent calls made 40,000 item-info reads and allocated 12,040 KiB with collection paused. Shared dispatch made 10,000 reads and allocated 6,533 KiB, including the timer work. Both retained under 1 KiB of change after collection. This synthetic case assumes all four consumers coincide and all metadata is complete. It does not predict total in-game memory savings.
+
+Development-only `/wfsmemory profile` instruments selected methods across 33 modules. Ordinary `watch` remains unwrapped. Both share the one-hour cap, five-second timeline, stop command and existing diagnostic log slot. In profile mode `methods` holds session totals per method and group. Active groups in each row’s `modules` table have positional values for calls, valid samples and exclusive net shared heap KiB. A missing third value means no heap readings. Only measured nested spans are subtracted. Timers run separately. Combat bypasses wrappers’ accounting. Status ranks the five largest measured net changes. Negative deltas, other addon callbacks, uninstrumented work and profiler overhead can affect results. Never equate the sum with retained Suite memory. Stopping, timeout or logout restores the original methods. No heap collection is requested by the addon.
+
+## December 25, 2026 memory review
+
+Native follow-up on build 71619, Interface 16001. The watch captured 296 samples in 1,474 seconds, starting at 32.57 MiB and ending at 20.45 MiB. The 23 taxi samples spanned 555–666 seconds and 45.81–54.99 MiB. At 676 seconds the reading was 23.68 MiB. Bank opening at 450 seconds coincided with the largest five-second rise (+10.73 MiB), 77 item results and a jump from 27 to 179 item labels. At 1,306 seconds the peak of 94.73 MiB coincided with five bag updates and 83 item results. Ten seconds later the counter read 22.98 MiB with 221 labels unchanged. All 19 intervals dropping more than 10 MiB also saw the shared heap fall more than 50 MiB. Eleven of 20 increases above 5 MiB included bag updates. Investigate overlapping bag scans and post-combat work. Event counts cannot attribute bytes to individual methods.
+
+The player saw 49.99 MB on a taxi. No time series, running build or feature set accompanied that reading. The older 71346 merchant trace below motivates testing item events independently of transport. An addon-wide Lua 5.1 syntax and static scan covered 106 files, including direct global assignments, repeated named definitions and table keys. Reviewed the recurring tickers, OnUpdate lifetimes and item-event fan-out, with deeper checks on inventory, map pools, leveling, transport and automatic opening. No new global assignment or duplicate literal field issue surfaced. This pass does not exhaust all interactions between modules.
+
+The standalone Lua 5.5 probe used the addon_spec frame substitutes and no real saved data. Loaded Lua chunks retained about 6,633 KiB after collection, including 764 KiB of flight strips and cell indexes. For the probe, the buff macro parser and meter layout stopped assigning to loop variables. Meter layout also iterates regular and pinned rows without copying both arrays. WoW syntax validation remains Lua 5.1.
+
+With 5 bags of 20 occupied slots returning fresh records, 100 direct inventory refreshes went from 20,000 native substitutes and 5,660 KiB allocated to 10,000 and 4,243 KiB, measured with collection paused in the standalone process. Retained change was under 1 KiB in both runs. A single pass now produces counts and optional slot records. Missing artwork invalidates only the view. Complete bags ignore item-load retries outside the bank. Leveling redraws only when a requested item resolves or gains a name. Auto Open ignores other units' cast stops. Sleeping bag events check readability before comparing units. Exploration allocates outlines only for missing areas and reuses the high-water pool.
+
+The flight_timer_spec Stormwind to Darkshire fixture ran twice for five booked flights each. Each flight simulated 240 seconds with changing coordinates at 10 Hz, transport polling at 2 Hz and a landing event. After collection the batches retained 56.3 KiB and 0.125 KiB respectively, including first-use initialization. The distance ticker and active trip cleared each landing. These measurements exclude native widget costs and unrelated gameplay. No collection is forced in the addon. The opt-in test watch stores a readable onTaxi boolean and short captures include transport display and matching methods. No change to player preferences or inventory schemas.
+
+Camping's **Test notification** uses the five-minute warning above Settings. Only the test accepts mouse input and listens for combat entry to cancel dragging. Only enabled warnings subscribe to aura updates. Dragging pauses animation and dismissal until release and saves the center in fractions of UIParent in the profile's sleepingBagPosition. An empty position follows Buff Reminders. The December 25 clip shows the thin moving panel over the tree. The reported border flicker was difficult to isolate in sampled frames. Removed the panel backdrop and border and used outlined HUD text. The bag icon alone now uses the same native looping glow as Overpower, independent of the Proc Alerts toggle. Dismissal stops the animation.
+
+Sleeping bag warnings track [Well-Rested (429959)](https://www.wowhead.com/forever/spell=429959/well-rested), distinct from the dashboard's rested XP talent. A guarded player aura read schedules the next threshold. On login the current duration sets the starting point. Refreshing the buff resets the deadline. The unprotected notification uses a four-pixel native bounce. Opacity fades in for one second, holds steady for three seconds and fades out for one second. Dismissal removes the fade handler. Pending native timing and visual checks.
+
+The camping bar recognizes [Cozy Sleeping Bag](https://www.wowhead.com/forever/item=211527/cozy-sleeping-bag) by ID even without a campfire requirement. Only its secure button uses `/use [@player] item:211527`. Rebinding clears the previous item or macro. Native placement remains pending in game.
+
+## Recovering flight and reputation state and filtering chat
+
+UnitOnTaxi returns a boolean on the cached client. Treat an unavailable, failed or restricted read as unknown. The transport poll retries for five seconds, then waits for a transport event. A recent validated itinerary can remain pending during world entry. Reuse its original start time on confirmation.
+
+SetWatchedFactionByID has no documented success result. Compare readable watched IDs after the call and before each of two delayed retries. Stop if the selection changes or becomes unreadable. Retain the synchronous event guard and combat deferral.
+
+Chat History rejects the same |K marker as Chat Copy at capture, character load and replay. Skip whole affected lines without attempting to resolve names. Avoid boundary markers for an entirely filtered replay.
+
+## Shared transport setting and late flight detection
+
+The shared transport bar saves its center as fractions of UIParent in the profile's transportTimerPosition. Restore on apply, display size and UI scale changes. An empty or invalid position uses the original top anchor. Dragging suppresses the release click to preserve timing calibration. Hide or combat interrupts dragging without saving. Use native frame movement without a new update loop.
+
+Transport timers uses one profile value, transportTimers. Migrate the four former booleans in the live database, profile snapshots and personal overrides. An explicit combined value takes precedence. No timer runs while disabled. A secure post-hook keeps the current flight booking in memory for late opt-in. Disable clears the saved active flight. Movement events wake location checks, which stop at rest away from boarding areas. No per-frame handler is used.
+
+When a confirmed taxi has no booking, show flight status immediately. Sample at two-second intervals. FlightStrips.lua contains simplified DockWatch 3.1.5 flight polylines and a precomputed index by world and 256-yard cell with a 16-yard overlap. Two samples with a unique forward match can estimate the next stop, never the unobserved final destination. A known itinerary bypasses this search.
+
+## Flight path timing
+
+The orange yardage measures horizontal distance from UnitPosition to the final flight strip endpoint in the same world. A one-yard tolerance handles independent rounding of catalog and strip lengths. Refresh this label every 0.1 seconds during a timed flight. Leave route-based ETA and checkpoint checks at 0.5 seconds and unbooked route matching at two seconds. Switch endpoints immediately on early landing. Direct distance can increase as the taxi banks away from its destination.
+
+The shared transport bar is 400 UI units wide. Flight labels have separate 142 / 84 / 142 unit columns. Multiply the unrounded remaining seconds by the speed used for the itinerary or sampled leg, then round to the nearest yard. The estimate follows the route through connections and uses the same corrections as the countdown. The existing transport poll drives both values. No extra position reads or saved fields are needed.
+
+Build 71542 FlightMap_FlightPointPinMixin calls TakeTaxiNode with slotIndex. Map GetNumRoutes and TaxiGetNodeSlot through C_TaxiMap.GetAllTaxiNodes. The vehicle leave, possess and gamepad controls call TaxiRequestEarlyLanding. Use secure post-hooks and wait for UnitOnTaxi before rendering. The active character record holds the start time, speed and ordered legs to support UI reloads. Never estimate a partial itinerary.
+
+FlightTimer.lua uses 314 directed distances and selected departure/approach checkpoints adapted from [DockWatch 3.1.5](https://www.curseforge.com/wow/addons/dockwatch/files/10468472) flight data for Forever build 69913, with the MIT notice included. Estimate 30.4 yards per second with a 20% increase for Frequent Flier (tree 1188, node 110300). Correct elapsed time near known checkpoints. The button exposes a request, so the next stop is inferred from progress and can be ambiguous right at a connection.
+
+## Deeprun Tram platforms
+
+Use DockWatch 3.1.5 TRAM_PATHS for the two 143.333-second loops and independent departure estimates at each end. On world 369 the tracks follow Y, with X near 5.1 on the portal side and -46.4 on the far side. Use provisional boarding strips at each terminal and exclude both car lanes. ClassicDB z2815 station spawns suggest the floor is near -4.3 and the pits near -13.86. Treat zero Z as unavailable. Missing or restricted horizontal coordinates hide the timer. Check the actual platform edges and UnitPosition results in Forever. The center bar counts from the most recent departure to the next arrival across both tracks.
+
+## Zeppelin platforms
+
+BoatTimer.lua shares the display, scheduler and route calibration across boats and zeppelins. Zeppelin departures and periods come from the same DockWatch 3.1.5 data. The six master positions and elevations are provisional [ClassicDB](https://github.com/cmangos/classic-db/tree/master/Full_DB) z2815 spawn observations, cross-checked against AzerothCore. Forever's 71542 UnitDocumentation lists positionZ, but [UnitPosition](https://warcraft.wiki.gg/wiki/API_UnitPosition) documents a zero placeholder. Require a 10-yard horizontal footprint plus either usable height within two yards or a short-range check of that platform's master outside combat. Keep confirmation while within that footprint until falling, zoning or losing valid position. Hidden friendly plates may require hovering or targeting the NPC. Verify NPC IDs and range on Forever.
+
+## Boat estimates
+
+BoatTimer.lua adapts ship stops, waits, server departure timestamps and loop periods from [DockWatch 3.1.5](https://www.curseforge.com/wow/addons/dockwatch/files/10468472) DockWatchPaths.lua under MIT, with notice in the module. Use fallbackLoop where provided. The circuit runs Auberdine → Menethil → Southshore → Auberdine. Compare UnitPosition in world yards within the same instance ID. The 24-yard radius is provisional because recorded stops are aboard ships. Estimates can drift after restarts or between layers. A local correction shifts all stops on the route and expires on reload.
+
 ## 1.0.43 release review
 
 Restock previously dropped selected rows with a zero allocation from the purchase job. That made the completion summary report success when an earlier selection took the last slot. Retain these rows for final counts. Advance skips zero quantities, and Start requires a positive total item count even for free offers. The shared-slot regression checks the request count and completion text.
@@ -17,6 +105,8 @@ The per-character created flag cannot establish whether a General macro exists. 
 Bag Space uses Inventory's empty equipment slot check during display and click revalidation. Supply Checklist and Restock use the existing character target and automatic flag. Increasing an automatic target requires a second press for the same editor, entry and quantities. No purchase is sent by either editor. Keep calculated profession rows outside the purchase controls.
 
 ## DrockMacroManager review and update handling
+
+The 0.2.1 data contains 274 class entries. Compared all 51 entries with previousBody against generated Suite macros using English spell fixtures. The 28 localized single spells include 11 that combine repeated identical casts into adjacent condition groups. The other 23 are English combinations. Thirty existing recipes retain their keys and names and 21 are new. FS Bless Sac avoids a General name collision with the Warlock's FS Sacrifice. Keep migration under normal Suite ownership checks. The external manager and its key-named macros are independent.
 
 Reviewed the nine class packs and four shared actions from the user's DrockMacroManager 0.2.0. The local and installed Data.lua matched. ClassMacroPacks.lua registers 54 curated alternatives after Macros.lua. English spell and conditional names require enUS or enGB. Recipes use the existing preview, explicit creation, class filtering and ownership checks. No manager dependency or action placement. Keep standalone heals, interrupts, rank-aware buffs and bag-driven consumables available. Equipment-set assumptions, duplicate trinket actions and key labels stay out of the new recipes.
 

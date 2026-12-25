@@ -49,6 +49,7 @@ function Profiles:Settings(source, partial)
     local result = {}
     for _,key in ipairs(self:Keys()) do
         local value = source[key]
+        if key == "transportTimers" then value = Suite.TransportTimerSetting(source) end
         if Suite.IsReadable(value) and type(value) == type(Suite.defaults[key]) then result[key] = Copy(value)
         elseif not partial then result[key] = Copy(Suite.defaults[key]) end
     end
@@ -209,6 +210,7 @@ function Profiles:Review(id,personal)
     local layoutLabels = {guiPosition="Suite panel position",
         meterWindows="Meter layout and appearance",meterDock="Meter docking",castbars="Castbar sizes",
         campingPosition="Camping bar position",missingBuffPosition="Buff bar position",
+        sleepingBagPosition="Sleeping bag warning position",transportTimerPosition="Transport timer position",
         procAlertPosition="Proc popup position",combatIndicatorPosition="Combat indicator position",
         questItemPosition="Quest item position",bagSpacePosition="Bag alert position",
         missingBuffChoices="Buff choices",missingBuffCustom="Custom buff spells"}

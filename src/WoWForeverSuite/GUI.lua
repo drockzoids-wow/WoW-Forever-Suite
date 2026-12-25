@@ -31,19 +31,29 @@ local hideMacroNamesRow = { key = "hideMacroNames", label = "Hide macro names on
 local pages = {
     support = { title = "Support", singleColumn = true, description = "Review unavailable or paused features and copy a support snapshot.", rows = {
         { key = "updateNotifications", label = "Update notifications", help = "Warn once per login or reload when another Suite user has a newer version.\nChecks nearby players, guild and groups; check CurseForge to download updates." },
+        { action = "projectPage", label = "Visit Project Page", help = "Copy the CurseForge link for downloads, release notes and screenshots." },
         { action = "supportOpen", label = "Open support report", help = "Copy client/build details, feature switches and capability reasons.\nNames, contacts, chat, inventory contents and private notes are omitted." },
         { passive = true, label = "Current status in chat", help = "Use /wfs status, including during combat. /wfs support also captures in combat;\nrun it again afterward to copy that snapshot. Refresh captures current state." },
         { action = "enabledFeatures", label = "Review enabled features", help = "See enabled switches and options, their settings scope and links to their controls.\nSaved On options include preferences waiting for a main feature." },
         { action = "addonOverlap", label = "Review possible addon overlap", help = "Check known addons that may offer the same tools as your enabled Suite features.\nPresence is only a hint; matching options may be off. No settings change automatically." },
     }, note = "Reports are snapshots. Refresh to capture current reasons. Ready means capabilities are present;\nit does not verify gameplay, visuals or taint safety. Nothing is uploaded automatically." },
     whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. Suite.version .. " · Choose a feature to find its controls.", rows = {
-        { action = "newsMacros", label = "Browse 54 new class macros", help = "English clients have six new options per class. Search by spell name,\npreview the text and create only the macros you want." },
-        { action = "newsReview", label = "Keep your macro edits", help = "Compare your edited General macro with the proposed update.\nChoose whether to keep your text or replace it." },
-        { action = "newsSupplies", label = "Choose what to buy automatically", help = "Set Auto-buy for individual supplies. Raising an automatic target\nrequires confirmation. Merchant restocking must be enabled." },
-        { action = "newsRestock", label = "Review what fits in your bags", help = "Restock shares free slots across selected items. Automatic purchases\nwait for junk sales and repairs to finish." },
-        { action = "newsBags", label = "Get more reliable bag alerts", help = "Low-space suggestions wait for equipped bags to load." },
-        { action = "newsBuffs", label = "Keep buff reminders in order", help = "New reminders appear to the right of existing ones on the normal bar." },
-        { action = "newsMeters", label = "Keep docked meters together", help = "If your screen is temporarily too small at login, the meters return\nto their saved dock when there is room." },
+        { action = "newsTransit", label = "Time boats, zeppelins and the Deeprun Tram", help = "Turn on Transport timers. Shift-click on arrival to correct a route until reload.\nDrag the timer to move it or Ctrl-right-click to reset." },
+        { action = "newsFlight", label = "See where and when you’ll land", help = "Transport timers also show flight destinations, distance and estimated time left.\nThe route survives a reload. Request an early stop to see the next landing." },
+        { action = "newsCamping", label = "Place your Cozy Sleeping Bag", help = "Carry the bag and click its icon on the camping bar to place it at your feet." },
+        { action = "newsWarnings", label = "Get Well-Rested reminders", help = "Sleeping bag warnings appear at 30, 15 and 5 minutes left and at expiry.\nThey work even with the camping bar and Buff Reminders off." },
+        { action = "newsTest", label = "Try a reminder before enabling it", help = "Choose Test notification and drag the sample into place. Ctrl-right-click the sample\nto follow Buff Reminders again." },
+        { action = "newsUpgrade", label = "Keep buff buttons at highest rank", help = "Opt in to replace lower ranks on your bars now, at login and after training.\nMacros stay unchanged. Turning this off leaves upgraded buttons in place." },
+        { action = "newsBuffRank", label = "Automatically downrank buffs (experimental)", help = "Outside combat, supported Blizzard buttons and simple mouseover macros can\nchoose the highest eligible rank for a friendly mouseover or target." },
+        { action = "newsHealRank", label = "Automatically downrank heals (experimental)", help = "Outside combat, limit supported heals to ranks learned by the recipient’s level\nplus ten. Lower ranks you chose stay lower." },
+        { action = "newsMacros", label = "Preview updated friendly macros", help = "51 spells and combinations across six classes favor a living friendly mouseover,\nthen a friendly target. Check form changes and fallbacks before replacing a macro." },
+        { action = "newsRecipes", label = "Try eight new class recipes", help = "Paladin: Light’s Vigil and Light Strike. Priest: Prayer Nova and Quick Heal.\nDruid: Swipe Growth, Bite or Mend, Feral Star and Feral Moon." },
+        { action = "newsBuffs", label = "See cooldowns and shortcuts on buff reminders", help = "Missing Buffs shows spell and item cooldowns, including weapon buffs.\nExpiring buffs such as Shadow Protection show their shortcut in combat." },
+        { action = "newsChat", label = "Keep hidden names out of chat history", help = "Saved history skips lines with hidden-name markers, including during replay." },
+        { action = "newsRep", label = "Recover missed reputation switches", help = "Zone tracking retries a failed faction change and respects a new manual choice." },
+        { action = "newsBags", label = "Reduce repeated bag scans", help = "Background tools share bag counts and keep the last complete view while bags load." },
+        { action = "newsMap", label = "Reduce background work", help = "Map outlines reuse space for unexplored areas. Item and unit updates skip\nunrelated work in leveling, quest items and combat displays." },
+        { action = "newsProject", label = "Find the project on CurseForge", help = "Choose Visit Project Page in Support to copy the link for downloads and release notes." },
     }, note = "Open What's New from the sidebar or type /wfs whatsnew. Opening a settings page keeps your choices." },
     supplies = { title = "Supply Checklist", singleColumn = true, description = "Plan the items you want to carry for your next trip.", rows = {
         { action = "suppliesOpen", label = "Open Supply Checklist", help = "Drop an item into the editor, or paste an ID/link, then Save target.\nHover rows for item details; click to edit. Targets save per character." },
@@ -129,6 +139,7 @@ local pages = {
     worldmap = { title = "See the road ahead.", description = "Reveal unexplored terrain and see area bounds on the world map.", rows = {
         { key = "revealWorldMap", label = "Reveal unexplored areas", help = "Show unvisited terrain over a dark, translucent area cover.\nExplored areas and surrounding map artwork keep their normal appearance." },
         { key = "mapExploreOutlines", label = "Exploration outlines", help = "Mark approximate bounds of undiscovered areas. Also available through Outlines on the world map." },
+        { key = "transportTimers", label = "Transport timers", help = "Show boat, zeppelin, Deeprun Tram and flight path countdowns.\nDrag the bar to move it. Ctrl-right-click to reset its position.\nShift-click on arrival to correct a boat, zeppelin or tram timer until reload." },
     }, note = "Discoveries and exploration credit still require visiting each area." },
     windows = { title = "Put things where you want them.", description = "Window movement, bag sorting and bank snapshots have independent switches.", rows = {
         { key = "windowTools", label = "Move and remember windows", help = "Save positions and sizes separately for each character.\nDrag a header to move. Ctrl+scroll to resize. Ctrl+right-click to reset." },
@@ -158,8 +169,10 @@ local pages = {
     camping = { title = "A quiet moment by the fire.", description = "Rest, share a camp object, and continue your journey.", rows = {
         { key = "campingBar", label = "Camping bar", help = "Show a small bar while the Campfire Nearby buff is active.\nYour carried camp objects appear automatically, with counts and cooldowns." },
         { action = "campingPose", label = "Preferred resting pose", help = "Choose Sit, Kneel, Sleep or Lie down.\nThe bar's arrow also lets you choose; click its Rest button to perform it." },
-        { action = "campingPreview", label = "Preview position", help = "Show a movable outline to position the bar away from a camp.\nDrag its header, then return to Settings when you're done." },
+        { action = "campingPreview", label = "Preview position", help = "Drag the preview header to move the bar, even away from camp." },
         { action = "campingReset", label = "Reset bar position", help = "Return the camping bar to its starting position." },
+        { key = "sleepingBagWarnings", label = "Sleeping bag warnings", help = "Show a 5-second reminder at 30, 15 and 5 minutes left and when Well-Rested expires." },
+        { action = "sleepingBagTest", label = "Test notification", help = "Drag the sample to move it. Ctrl-right-click it to reset." },
     }, note = "Rest and place objects outside combat. Camp capacity, profession requirements and shared cooldowns still apply." },
     meters = { title = "Two views of the fight.", description = "Suite colors, familiar bars, and independent metric and fight menus.", rows = {
         { key = "damageMeters", label = "Damage meters", help = "Show up to three windows using the game's recorded fights. Choose a window below to customize it." },
@@ -185,11 +198,13 @@ local pages = {
         { key = "fullButtonRange", label = "Full button range indicator", help = "Turn the whole action icon red when your target is out of range.\nButtons return to their normal colors when range clears." },
         { key = "actionBarSkin", label = "Suite action bar skin", help = "Square icons, slate backgrounds and fine Suite borders.\nIncludes pet and stance buttons; removes the main bar's ornamental art." },
         hideMacroNamesRow,
-        { key = "autoRankBuffs", label = "Automatically downrank buffs (experimental)", help = "Use the highest learned rank for a friendly mouseover, then your target.\nWorks on supported spells on Blizzard bars outside combat. No macro needed." },
+        { key = "autoRankBuffs", label = "Automatically downrank buffs (experimental)", help = "Choose the highest eligible rank for a friendly mouseover, then your target.\nWorks outside combat on Blizzard bars with spells or simple mouseover macros." },
+        { key = "upgradeBuffSlots", label = "Keep buff buttons at highest rank", help = "Replace lower ranks on your bars when enabled, at login and after training.\nMacros stay unchanged. Turning this off keeps the upgraded buttons." },
+        { key = "autoRankHeals", label = "Automatically downrank heals (experimental)", help = "Outside combat, cap targeted heals at the recipient's level plus 10.\nChecks friendly mouseover, then target. Keeps lower ranks you chose." },
         { key = "procAlerts", label = "Ability proc popups", help = "Show spell icons and names when class procs light up.\nWarriors see countdowns for Overpower and ready Victory Rush. Victory Rush also shows outside combat." },
         { action = "procPreview", label = "Preview proc popups", help = "Drag the preview to choose a position, then return to Settings.\nLive popups let mouse clicks pass through." },
         { action = "procReset", label = "Reset proc popup position", help = "Return ability popups above the center of the screen." },
-    }, note = "Arrange Blizzard bars in Edit Mode. Auto rank keeps your slots and bindings.\nCombat and modifier keys use normal casting. Bar changes wait until combat ends." },
+    }, note = "Combat and modifier keys use the rank on your bar.\nBuff upgrades wait until combat ends and your cursor is empty." },
     bars = { title = "The finishing touches.", description = "Slate surfaces and fine Suite borders for your other bars.", rows = {
         { key = "statusBarSkin", label = "XP, honor and reputation bars", help = "Give your progress bars a slate background and thin Suite outline.\nKeep native fill colors, rested XP, text and tooltips." },
         { key = "bagBarSkin", label = "Suite bag bar skin", help = "Frame native bag icons with fitted Suite borders and hover feedback.\nKeep free-slot counts, highlights and clicks." },
@@ -261,9 +276,58 @@ function GUI:Choose(anchor, options, current, apply)
     end)
 end
 
+local PROJECT_URL = "https://www.curseforge.com/wow/addons/wow-forever-suite"
+
+function GUI:ShowProjectPage()
+    if InCombatLockdown() then Suite.Print("Open the project link outside combat."); return end
+    if not self.projectLink then
+        local panel = CreateFrame("Frame", nil, self.frame, "BackdropTemplate")
+        self.projectLink = panel
+        panel:SetSize(510, 90); panel:SetPoint("CENTER")
+        panel:SetFrameStrata("DIALOG"); panel:EnableMouse(true)
+        Suite.Theme:FlatBackdrop(panel, 1)
+        local title = Text(panel, 13, palette.text)
+        title:SetPoint("TOPLEFT", 14, -13)
+        title:SetText("CurseForge · Press Ctrl+C, then paste into your browser.")
+        local function Close() panel:Hide() end
+        local close = Suite.Theme:IconButton(panel, "Close", Close)
+        close:SetPoint("TOPRIGHT", -7, -7)
+        local edit = CreateFrame("EditBox", nil, panel, "BackdropTemplate")
+        panel.edit = edit
+        edit:SetSize(482, 32); edit:SetPoint("BOTTOMLEFT", 14, 14)
+        edit:SetAutoFocus(false); edit:SetTextInsets(8, 8, 0, 0)
+        Suite.Theme:Font(edit, 12); Suite.Theme:Field(edit)
+        edit:SetScript("OnEscapePressed", Close)
+        edit:SetScript("OnEnterPressed", Close)
+        edit:SetScript("OnTextChanged", function(_, userInput)
+            if userInput then edit:SetText(PROJECT_URL); edit:HighlightText() end
+        end)
+        panel:SetScript("OnHide", function() edit:ClearFocus() end)
+    end
+    self.projectLink:Show()
+    local edit = self.projectLink.edit
+    edit:SetText(PROJECT_URL); edit:SetFocus(); edit:HighlightText()
+end
+
 function GUI:Action(action, anchor)
-    local news = { newsMacros = "macros", newsReview = "macros", newsSupplies = "supplies", newsRestock = "restock",
-        newsBags = "bags", newsBuffs = "buffs", newsMeters = "meters" }
+    local news = {
+        newsTransit = "worldmap",
+        newsFlight = "worldmap",
+        newsCamping = "camping",
+        newsWarnings = "camping",
+        newsTest = "camping",
+        newsUpgrade = "actionbars",
+        newsBuffRank = "actionbars",
+        newsHealRank = "actionbars",
+        newsMacros = "macros",
+        newsRecipes = "macros",
+        newsBuffs = "buffs",
+        newsChat = "chat",
+        newsRep = "quests",
+        newsBags = "bags",
+        newsMap = "worldmap",
+        newsProject = "support",
+    }
     if news[action] then self:OpenPage(news[action])
     elseif action == "navigationPreview" then self:ToggleNavigationPreview()
     elseif action == "settingsScale" then
@@ -332,6 +396,7 @@ function GUI:Action(action, anchor)
             Settings.OpenToCategory(Settings.KEYBINDINGS_CATEGORY_ID, BINDING_HEADER_WOWFOREVERSUITE)
         else Suite.Print("Open Options → Keybindings → Forever Suite to assign Open bank view.") end
     elseif action == "supportOpen" then Suite.ToggleWindow(Suite.Diagnostics, self.frame)
+    elseif action == "projectPage" then self:ShowProjectPage()
     elseif action == "enabledFeatures" then Suite.FeatureReview:Toggle("enabled", self.frame)
     elseif action == "addonOverlap" then Suite.FeatureReview:Toggle("overlaps", self.frame)
     elseif action == "campingPose" then
@@ -341,6 +406,7 @@ function GUI:Action(action, anchor)
     elseif action == "campingPreview" then
         self:StartWorldPreview(Suite.Camping)
     elseif action == "campingReset" then Suite.Camping:ResetPosition()
+    elseif action == "sleepingBagTest" then Suite.SleepingBag:Test()
     elseif action == "buffPreview" then self:StartWorldPreview(Suite.MissingBuffs)
     elseif action == "buffReset" then Suite.MissingBuffs:ResetPosition()
     elseif action == "buffChoices" then Suite.MissingBuffs:ResetChoices()
@@ -408,6 +474,7 @@ function GUI:ToggleNavigationPreview()
 end
 
 function GUI:Select(key, view)
+    if self.projectLink then self.projectLink:Hide() end
     self:StopScrollDrags()
     if not Suite.IsReadable(key) or type(key) ~= "string" then return end
     local preview = self:NavigationPreviewEnabled()
@@ -599,6 +666,7 @@ function GUI:Select(key, view)
                     or data.action == "navigationPreview" and (preview and "On" or "Off")
                     or data.action == "disenchantModifier" and Suite.ProfessionHelper:Modifier():upper()
                     or data.action == "campingPose" and Suite.Camping:GetPose().label
+                    or data.action == "sleepingBagTest" and "Test"
                     or (data.action == "nameplateDebuffs" or data.action == "nameplateCastHeight") and Suite.Nameplates:Option(data.action).label
                     or data.action == "repairSource" and (Suite.db.repairSource == "guild" and "Guild gold" or "Personal gold")
                     or data.action == "junkMode" and (Suite.db.junkMode == "instant" and "Instant" or "Slow")
@@ -2792,6 +2860,7 @@ function GUI:Initialize()
         Suite.MissingBuffs:SetSettingsVisible(self.page == "buffs")
     end)
     frame:SetScript("OnHide", function()
+        if self.projectLink then self.projectLink:Hide() end
         if Suite.FeatureReview.frame then Suite.FeatureReview.frame:Hide() end
         self:RefreshNewsBadge()
         self:StopScrollDrags()
@@ -2816,7 +2885,10 @@ function GUI:Initialize()
         if self.macroPreview then self.macroPreview:ClearFocus() end
     end)
     frame:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_LEAVING_WORLD" then self:EndWorldPreview(true) end
+        if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_LEAVING_WORLD" then
+            if self.projectLink then self.projectLink:Hide() end
+            self:EndWorldPreview(true)
+        end
         if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then self:RefreshProcSize(); return end
         if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then self:FitToScreen(); return end
         if event ~= "GLOBAL_MOUSE_DOWN" or not self.searchPopup:IsShown() then return end

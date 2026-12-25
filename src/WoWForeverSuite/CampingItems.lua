@@ -1,6 +1,7 @@
 local _, Suite = ...
 local Items = { requested = {}, catalog = {} }
 Suite.CampingItems = Items
+Items.sleepingBagID = 211527
 
 local function Number(value)
     return Suite.IsReadable(value) and type(value) == "number" and value == value and value >= 0 and value < math.huge
@@ -53,7 +54,7 @@ function Items:Describe(id, bag, slot)
     if not spellOK or not Suite.IsReadable(spell) then return nil end
     if spell == nil or (Text(spell) and spell == "") then self.catalog[id] = false; return false end
     if not Text(spell) then return nil end
-    local requirement = CampRequirement(bag, slot)
+    local requirement = id == self.sleepingBagID or CampRequirement(bag, slot)
     if requirement == nil then self:Request(id); return nil end
     if not requirement then self.catalog[id] = false; return false end
     local entry = { id = id, name = name, icon = Number(icon) and icon or 134400 }
@@ -61,7 +62,8 @@ function Items:Describe(id, bag, slot)
     return entry
 end
 
-function Items:Scan()
+function Items:Scan(pass)
+    local reader = pass and pass.read
     local snapshot = { list = {}, byID = {}, carried = {}, incomplete = false }
     if InCombatLockdown() then snapshot.incomplete = true; return snapshot end
     local api = C_Container or {}
@@ -75,7 +77,7 @@ function Items:Scan()
         local slots = Read(api.GetContainerNumSlots, bag)
         if not Number(slots) then snapshot.incomplete = true; slots = 0 end
         for slot = 1, math.min(200, slots) do
-            local ok, info = pcall(api.GetContainerItemInfo, bag, slot)
+            local ok, info = pcall(reader or api.GetContainerItemInfo, bag, slot)
             if not ok or not Suite.IsReadable(info) then snapshot.incomplete = true
             elseif info ~= nil then
                 if type(info) ~= "table" or not Number(info.itemID) or info.itemID < 1

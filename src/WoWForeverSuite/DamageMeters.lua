@@ -601,10 +601,10 @@ function Meters:Layout(rects)
         local iconWidth = settings.icons and settings.metric ~= "EnemyDamageTaken" and settings.rowHeight or 0
         window.empty:SetWidth(math.max(1, rect.width - 24))
         local barWidth = rect.width - 8 - iconWidth
-        local layoutRows = {}
-        for _, row in ipairs(window.rows) do layoutRows[#layoutRows + 1] = row end
-        for _, row in ipairs(window.pinned) do layoutRows[#layoutRows + 1] = row end
-        for rowIndex, row in ipairs(layoutRows) do
+        local regular = #window.rows
+        for index = 1, regular + #window.pinned do
+            local rowIndex = index
+            local row = window.rows[index] or window.pinned[index - regular]
             if row == window.pinned[1] then rowIndex = 1
             elseif row == window.pinned[2] then rowIndex = math.max(1, window.visibleRows) end
             row:ClearAllPoints()

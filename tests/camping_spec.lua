@@ -9,8 +9,8 @@ equal(camping.bar, nil, "disabled camping creates no secure UI")
 equal(camping.events, nil, "disabled camping registers no feature events")
 
 local timers, secure, made = {}, false, {}
-C_Timer.NewTimer = function(_, callback)
-    local timer = { callback = callback, Cancel = function(self) self.cancelled = true end }
+C_Timer.NewTimer = function(delay, callback)
+    local timer = { delay = delay, callback = callback, Cancel = function(self) self.cancelled = true end }
     timers[#timers + 1] = timer
     return timer
 end
@@ -101,6 +101,7 @@ equal(camping:Nearby(), false, "a reward buff never substitutes for camp proximi
 C_UnitAuras.GetAuraDataByIndex = auraAPI
 
 local data = {
+    [211527] = { name = "Cozy Sleeping Bag", text = "Place a sleeping bag." },
     [900] = { name = "Lodestone", text = "Requires a Campfire nearby. All camping features share a cooldown of 1 hour." },
     [901] = { name = "New Camp Object", text = "|cff00ff00Requires a\nCampfire nearby.|r" },
     [902] = { name = "Blueprint: Lodestone", class = 9, text = "Requires a Campfire nearby." },
@@ -175,6 +176,17 @@ equal(camping.buttons[1].count.text, "4", "bar shows the combined item count")
 equal(camping.buttons[1].cooldown.duration, 3600, "native item cooldown swipe receives guarded duration")
 equal(camping.bar:GetScript("OnUpdate"), nil, "bar has no idle OnUpdate")
 equal(camping.events.registered.UNIT_AURA, true, "enabled bar observes proximity changes")
+bag[7] = 211527
+camping.events.OnEvent(nil, "BAG_UPDATE_DELAYED"); Flush()
+local action = camping.buttons[1].attributes
+equal(action.type1, "macro", "carried sleeping bag appears without a campfire requirement")
+equal(action.macrotext1, "/use [@player] item:211527", "place the sleeping bag at the player")
+equal(action.item1, nil, "sleeping bag clears the previous item action")
+bag[7] = nil
+camping.events.OnEvent(nil, "BAG_UPDATE_DELAYED"); Flush()
+equal(action.type1, "item", "ordinary objects keep native placement after button reuse")
+equal(action.item1, "item:900", "restore Lodestone on the recycled button")
+equal(action.macrotext1, nil, "remove stale sleeping bag macro")
 bag[7], missing, items.catalog[905] = 905, 905, nil
 camping.events.OnEvent(nil, "BAG_UPDATE_DELAYED"); Flush()
 equal(camping.snapshot.byID[905], nil, "pending item data does not expose an unknown action")
@@ -297,3 +309,156 @@ equal(Suite.GUI.rows[2].value.text, "Lie down", "settings show the remembered po
 equal(#made, beforeGUI, "opening settings reuses controls and creates no secure buttons")
 Suite.GUI:Select("overview")
 equal(camping.settingsVisible, false, "leaving the Camping page stops positioning")
+
+local warnings = Suite.SleepingBag
+equal(Suite.db.sleepingBagWarnings, false, "sleeping bag warnings default off")
+local oldCreate, oldTime, oldAuras, oldSecrets = CreateFrame, GetTime, C_UnitAuras, C_Secrets
+local now, expires, top = 100, nil, 660
+GetTime = function() return now end
+C_Secrets = nil
+C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
+    assert(id == 429959)
+    if expires then return { expirationTime = expires, icon = 123 } end
+end }
+local function noop() end
+local oldTexture = C_Texture
+C_Texture = { GetAtlasInfo = function() return {} end }
+CreateFrame = function(...)
+    local frame = oldCreate(...)
+    frame.SetAtlas = function(self, atlas) self.atlas = atlas end
+    frame.GetTop = function() return top end
+    frame.CreateAnimationGroup = function()
+        return { SetLooping = function(self, mode) self.mode = mode end,
+            Play = function(self) self.playing = true end, Stop = function(self) self.playing = false end,
+            CreateAnimation = function(_, kind)
+                if kind == "FlipBook" then
+                    return { SetOrder = noop, SetDuration = noop, SetFlipBookRows = noop, SetFlipBookColumns = noop,
+                        SetFlipBookFrames = noop, SetFlipBookFrameWidth = noop, SetFlipBookFrameHeight = noop }
+                end
+                equal(kind, "Translation", "only motion repeats, never opacity")
+                return { SetOffset = noop, SetDuration = noop, SetSmoothing = noop }
+            end }
+    end
+    return frame
+end
+Suite.GUI:Select("camping")
+local testButton = Suite.GUI.rows[6]
+equal(testButton.value.text, "Test", "Camping offers a sleeping bag test button")
+testButton:OnClick()
+equal(warnings.notice:IsShown(), true, "test works with warnings off and no buff")
+equal(warnings.notice.strata, "FULLSCREEN_DIALOG", "test appears above settings")
+equal(warnings.message.text, "Well-Rested: 5 min left", "test shows the real five-minute message")
+equal(Suite.db.sleepingBagWarnings, false, "preview preserves preference")
+equal(next(warnings.anchor.registered), nil, "preview alone does not track auras")
+local firstHide = warnings.hideTimer
+testButton:OnClick()
+equal(firstHide.cancelled, true, "repeated previews restart the countdown")
+equal(warnings.hideTimer.delay, 5, "preview lasts five seconds")
+local notice = warnings.notice
+equal(notice.glow.atlas, "UI-HUD-ActionBar-Proc-Loop-Flipbook", "sample uses the Overpower proc glow")
+equal(notice.glow.point[2], warnings.icon, "glow centers on the bag icon alone")
+equal(notice.glow:GetWidth(), warnings.icon:GetWidth() * 1.4, "glow scales to the bag icon")
+equal(notice.glowAnimation.playing, true, "sample plays the icon glow")
+equal(notice.alpha, 0, "restarted preview begins transparent")
+for _, alpha in ipairs({ 0.5, 1, 1, 1, 1, 1, 1, 1, 0.5, 0 }) do
+    notice:OnUpdate(0.5)
+    equal(notice.alpha, alpha, "one fade in, steady text, one fade out")
+end
+warnings.hideTimer.callback()
+equal(notice:GetScript("OnUpdate"), nil, "dismissal stops fade updates")
+equal(warnings.notice:IsShown(), false, "preview clears itself")
+equal(notice.glowAnimation.playing, false, "dismissal stops the icon glow")
+equal(notice.backdrop, nil, "no moving border or background")
+local oldBuffPosition = Suite.db.missingBuffPosition
+testButton:OnClick()
+equal(notice.mouseEnabled, true, "test sample accepts drags with alerts disabled")
+notice:OnDragStart()
+equal(warnings.hideTimer, nil, "sample stays visible during drag")
+equal(notice.alpha, 1, "dragging stops the fade")
+notice.centerX, notice.centerY = 250, 600
+notice:OnDragStop()
+equal(Suite.db.sleepingBagPosition.x, 0.25, "save independent fractional x")
+equal(Suite.db.sleepingBagPosition.y, 0.75, "save independent fractional y")
+equal(Suite.db.missingBuffPosition, oldBuffPosition, "drag leaves buff settings alone")
+local restored = Suite.InitializeDB({ sleepingBagPosition = Suite.Copy(Suite.db.sleepingBagPosition) })
+equal(restored.sleepingBagPosition.y, 0.75, "position survives reload")
+UIParent:SetSize(800, 600)
+warnings:Place()
+equal(notice.point[4], 200, "custom location scales with width")
+equal(notice.point[5], 450, "custom location scales with height")
+UIParent:SetSize(1000, 800)
+local oldControl = IsControlKeyDown
+IsControlKeyDown = function() return true end
+notice:OnMouseUp("RightButton")
+IsControlKeyDown = oldControl
+equal(next(Suite.db.sleepingBagPosition), nil, "Ctrl-right-click restores automatic placement")
+notice:OnDragStart()
+SetCombat(true)
+notice:OnEvent("PLAYER_REGEN_DISABLED")
+SetCombat(false)
+equal(notice.moving, false, "combat cancels dragging")
+equal(notice.mouseEnabled, false, "combat closes the interactive preview")
+equal(next(Suite.db.sleepingBagPosition), nil, "interrupted drag does not overwrite position")
+Suite.db.sleepingBagWarnings = true
+warnings:Apply()
+equal(warnings.timer, nil, "no warning on login without a sleeping bag buff")
+equal(warnings.notice.point[1], "BOTTOM", "notification sits above buff reminders")
+top = 790
+warnings:Place()
+equal(warnings.notice.point[1], "TOP", "near the top edge the alert moves below reminders")
+top = 660
+expires = 3700
+warnings.anchor.OnEvent(nil, "UNIT_AURA", "player")
+equal(warnings.timer.delay, 1800, "sleeping bag schedules one threshold at a time")
+local first = warnings.timer
+warnings.anchor.OnEvent(nil, "UNIT_AURA", { secret = true })
+equal(warnings.timer, first, "restricted aura events leave the pending warning alone")
+testButton:OnClick()
+notice:OnDragStart()
+notice:OnDragStop()
+equal(warnings.timer, first, "preview preserves the next real threshold")
+Suite.GUI:Select("overview")
+warnings:Apply()
+equal(warnings.timer, first, "unrelated settings changes preserve the timer")
+expires = 4000
+warnings:Refresh()
+equal(first.cancelled, true, "refresh cancels the old deadline")
+for _, minutes in ipairs({ 30, 15, 5, 0 }) do
+    now = 4000 - minutes * 60
+    if minutes == 0 then expires = nil end
+    warnings.timer.callback()
+    equal(warnings.notice.strata, "HIGH", "real warning uses its normal layer after a test")
+    equal(notice.mouseEnabled, false, "live alerts pass clicks through")
+    equal(notice.glowAnimation.playing, true, "live alerts glow too")
+    equal(notice.point[4], 250, "live alerts use the saved sample position")
+    equal(warnings.pulse.mode, "BOUNCE", "notification bounces")
+    equal(warnings.pulse.playing, true, "pulse starts at threshold")
+    equal(warnings.message.text, minutes == 0 and "Well-Rested expired" or "Well-Rested: " .. minutes .. " min left", "correct sleeping bag warning")
+    local hide = warnings.hideTimer
+    warnings:Refresh()
+    equal(warnings.hideTimer, hide, "aura events do not repeat a threshold")
+    equal(hide.delay, 5, "brief warning duration")
+    now = now + 5
+    hide.callback()
+    equal(warnings.notice:IsShown(), false, "no persistent warning")
+end
+equal(warnings.timer, nil, "expiry ends scheduling")
+expires = now + 400
+warnings:Refresh()
+equal(warnings.timer.delay, 100, "joining late skips past warnings")
+expires = { secret = true }
+warnings:Refresh()
+equal(warnings.notice:IsShown(), false, "restricted expiry does not imply expiration")
+expires = nil
+warnings:Refresh()
+equal(warnings.notice:IsShown(), false, "early removal does not report expiration")
+expires = now + 301
+warnings:Refresh()
+now = now + 1
+warnings.timer.callback()
+Suite.db.sleepingBagWarnings = false
+warnings:Apply()
+equal(warnings.notice:IsShown(), false, "disable dismisses an active warning")
+equal(warnings.timer, nil, "disable cancels upcoming warnings")
+CreateFrame, GetTime, C_UnitAuras, C_Secrets = oldCreate, oldTime, oldAuras, oldSecrets
+C_Texture = oldTexture

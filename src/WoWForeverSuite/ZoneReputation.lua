@@ -52,6 +52,14 @@ function Reputation:Desired()
     end
     return Match(towns) or Match(zones[side]) or Match(neutralZones)
 end
+-- false means no faction is watched. nil means the selection cannot be checked.
+local function Watched(api)
+    if type(api.GetWatchedFactionData) ~= "function" then return end
+    local ok, data = pcall(api.GetWatchedFactionData)
+    if not ok or not Suite.IsReadable(data) then return end
+    if data == nil then return false end
+    if type(data) == "table" and Number(data.factionID) then return data.factionID end
+end
 function Reputation:Refresh()
     if not self:Enabled() then return end
     if InCombatLockdown() then Suite.pending.zoneReputation = function() self:Refresh() end; return end
@@ -61,17 +69,30 @@ function Reputation:Refresh()
     local data = Read(api.GetFactionDataByID, id)
     if type(data) ~= "table" or not Text(data.name) or not Suite.IsReadable(data.isHeader)
         or not Suite.IsReadable(data.isHeaderWithRep) or data.isHeader and not data.isHeaderWithRep then return end
-    if self.attempted == id then return end
+    local retry = self.retry
+    if self.attempted == id and not retry then return end
+    self.retry = nil
     self.attempted = id
-    local watched = Read(api.GetWatchedFactionData)
-    if type(watched) == "table" and Suite.IsReadable(watched.factionID) and watched.factionID == id then return end
+    local watched = Watched(api)
+    if watched == id then return end
+    -- A changed selection between attempts belongs to the player.
+    if retry and (retry.id ~= id or watched ~= retry.before) then return end
     -- Updating reputation can emit UPDATE_FACTION synchronously.
-    self.writing = true; pcall(api.SetWatchedFactionByID, id); self.writing = nil
+    self.writing = true
+    pcall(api.SetWatchedFactionByID, id)
+    self.writing = nil
+    -- The setter has no return value. Check for a silent rejection as well
+    -- as an exception, and recheck the original selection on every retry.
+    local attempts = retry and retry.attempts + 1 or 1
+    if attempts < 3 and watched ~= nil and Watched(api) == watched then
+        self.retry = { id = id, before = watched, attempts = attempts }
+        self:Queue()
+    end
 end
 function Reputation:Queue()
     if self.writing or self.timer or not self:Enabled() then return end
     if InCombatLockdown() then Suite.pending.zoneReputation = function() self:Refresh() end; return end
-    if C_Timer and C_Timer.NewTimer then self.timer = C_Timer.NewTimer(0.15, function() self.timer = nil; self:Refresh() end) end
+    if C_Timer and C_Timer.NewTimer then self.timer = C_Timer.NewTimer(self.retry and 0.5 or 0.15, function() self.timer = nil; self:Refresh() end) end
 end
 function Reputation:OnEvent(event, id, standing)
     if not self:Enabled() or self.writing then return end
@@ -80,16 +101,16 @@ function Reputation:OnEvent(event, id, standing)
         -- Do not enumerate/expand the reputation UI or infer factions from names.
         if not Number(id) or id < 1 or id > 2147483647 or id % 1 ~= 0 or not Number(standing) then return end
         if Read(IsInInstance) ~= false then return end
-        self.changedFaction, self.attempted = id, nil
+        self.changedFaction, self.attempted, self.retry = id, nil, nil
     elseif event ~= "UPDATE_FACTION" then
-        self.changedFaction, self.attempted = nil, nil
+        self.changedFaction, self.attempted, self.retry = nil, nil, nil
     end
     self:Queue()
 end
 function Reputation:Apply()
     Suite.pending.zoneReputation = nil
     if self.timer then self.timer:Cancel(); self.timer = nil end
-    if not self:Enabled() then self.changedFaction, self.attempted = nil, nil; if self.events then self.events:UnregisterAllEvents() end; return end
+    if not self:Enabled() then self.changedFaction, self.attempted, self.retry = nil, nil, nil; if self.events then self.events:UnregisterAllEvents() end; return end
     Suite.AfterCombat("zoneReputation", function()
         if not self:Enabled() then return end
         if not self.events then self.events = CreateFrame("Frame"); self.events:SetScript("OnEvent", function(_, event, ...)

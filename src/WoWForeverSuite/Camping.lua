@@ -246,7 +246,6 @@ function Camping:ItemButton(index)
     Surface(button)
     button:RegisterForClicks("AnyUp", "AnyDown")
     button:SetAttribute("useOnKeyDown", false)
-    button:SetAttribute("type1", "item")
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetPoint("TOPLEFT", 2, -2); button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     button.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
@@ -288,7 +287,7 @@ function Camping:Cooldowns()
     end
 end
 
-function Camping:Refresh()
+function Camping:Refresh(pass)
     if InCombatLockdown() then return end
     if self.preview and self.preview.cancelMove then self:StopMoving(self.preview) end
     if self.closePoseAfterCombat and self.flyout then self.flyout:Hide(); self.closePoseAfterCombat = nil end
@@ -305,7 +304,7 @@ function Camping:Refresh()
     end
     if not self:Build() then return end
     if self.bar.cancelMove then self:StopMoving(self.bar) end
-    if self.dirty then self.snapshot = Items:Scan(); self.dirty = false end
+    if self.dirty then self.snapshot = Items:Scan(pass); self.dirty = false end
     local list = self.snapshot and self.snapshot.list or {}
     local columns = math.min(8, #list)
     self.bar:SetSize(columns > 0 and 136 + columns * 34 or 210, 58 + math.max(0, math.ceil(#list / 8) - 1) * 34)
@@ -314,14 +313,21 @@ function Camping:Refresh()
         button.entry = entry
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", 130 + ((index - 1) % 8) * 34, -22 - math.floor((index - 1) / 8) * 34)
-        button:SetAttribute("item1", "item:" .. entry.id)
+        local atPlayer = entry.id == Items.sleepingBagID
+        button:SetAttribute("type1", atPlayer and "macro" or "item")
+        button:SetAttribute("item1", not atPlayer and "item:" .. entry.id or nil)
+        button:SetAttribute("macrotext1", atPlayer and "/use [@player] item:" .. entry.id or nil)
         button.icon:SetTexture(entry.icon)
         button.count:SetText(entry.count > 1 and tostring(entry.count) or "")
         button:Show()
     end
     for index = #list + 1, #self.buttons do
         local button = self.buttons[index]
-        button:Hide(); button:SetAttribute("item1", nil); button.entry = nil
+        button:Hide()
+        button:SetAttribute("type1", nil)
+        button:SetAttribute("item1", nil)
+        button:SetAttribute("macrotext1", nil)
+        button.entry = nil
     end
     self.empty:SetShown(#list == 0)
     self.empty:SetText(self.snapshot and self.snapshot.incomplete and "Checking..." or "No objects")
@@ -335,9 +341,9 @@ end
 function Camping:Queue(dirty)
     if dirty then self.dirty = true end
     if not self.enabled or InCombatLockdown() or self.timer then return end
-    self.timer = C_Timer.NewTimer(0.12, function()
+    self.timer = Suite.Inventory:QueueRead(function(pass)
         self.timer = nil
-        if self.enabled and not InCombatLockdown() then self:Refresh() end
+        if self.enabled and not InCombatLockdown() then self:Refresh(pass) end
     end)
 end
 

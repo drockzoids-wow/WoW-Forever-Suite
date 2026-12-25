@@ -399,6 +399,32 @@ bags[0][1].hyperlink, bags[0][1].iconFileID = "item:100:321", 1100
 inventory:Apply()
 local bagOwner = Suite.db.inventory.characters[identity.guid]
 local bagView = bagOwner.bagView
+local originalInfo, reads = C_Container.GetContainerItemInfo, 0
+C_Container.GetContainerItemInfo = function(bag, slot)
+    if bag == 0 and slot == 1 then reads = reads + 1 end
+    return originalInfo(bag, slot)
+end
+for i = 1, 324 do Fire("ITEM_DATA_LOAD_RESULT") end
+equal(TimerCount(), 0, "complete bags ignore unrelated item metadata bursts")
+Fire("BAG_UPDATE_DELAYED"); Flush()
+equal(reads, 1, "counts and slot view share a single native read")
+do
+    local macro, camp
+    Fire("BAG_UPDATE_DELAYED")
+    inventory:QueueRead(function(reader) macro = Suite.MacroItems:Scan(reader) end)
+    inventory:QueueRead(function(reader) camp = Suite.CampingItems:Scan(reader) end)
+    local cancelled = inventory:QueueRead(function() error("cancelled subscriber ran") end)
+    cancelled:Cancel()
+    equal(TimerCount(), 1, "overlapping consumers use one timer")
+    Flush()
+    equal(reads, 2, "three consumers share the same occupied slot read")
+    equal(camp.carried[100], true, "camping sees the shared item")
+    equal(type(macro), "table", "macro scanner completes independently")
+    Fire("BAG_UPDATE_DELAYED"); Flush()
+    equal(reads, 3, "later refreshes use fresh native data")
+end
+C_Container.GetContainerItemInfo = originalInfo
+bagView = bagOwner.bagView
 equal(bagView.tabs[1].slots[1].link, "item:100:321", "normal inventory refresh persists slot snapshot")
 bags[0][1].stackCount, bags[0][1].iconFileID = 4, nil
 Fire("BAG_UPDATE_DELAYED"); Flush()

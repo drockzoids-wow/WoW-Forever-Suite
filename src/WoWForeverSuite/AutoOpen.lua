@@ -116,8 +116,18 @@ function Open:Openable(info, bag, slot, inspect)
     end
     return false, "native opening prompt absent, loading or restricted"
 end
-function Open:Candidate(bag, slot, inspect)
-    local info = Read(C_Container and C_Container.GetContainerItemInfo, bag, slot)
+function Open:Candidate(bag, slot, inspect, carried)
+    local info, status = Probe(C_Container and C_Container.GetContainerItemInfo, bag, slot)
+    if carried then
+        local id = type(info) == "table" and info.itemID
+        if Int(id, 10000000) and id > 0 then carried[id] = true
+        elseif info ~= nil or status ~= "readable" then carried.unknown = true
+        elseif C_Container.GetContainerItemID then
+            local pending, state = Probe(C_Container.GetContainerItemID, bag, slot)
+            if Int(pending, 10000000) and pending > 0 then carried[pending] = true
+            elseif state ~= "readable" or pending ~= nil then carried.unknown = true end
+        else carried.unknown = true end
+    end
     if type(info) ~= "table" then return nil, "empty or unreadable slot" end
     if not Suite.IsReadable(info.isLocked) or info.isLocked ~= false then return nil, "item locked or lock state unavailable" end
     if not Int(info.itemID, 10000000) or info.itemID == 0
@@ -138,6 +148,7 @@ function Open:Cancel()
         if self[key] then self[key]:Cancel(); self[key] = nil end
     end
     self.inFlight = nil
+    self.carried = nil
     self.tooltipWait = nil
 end
 function Open:PruneAttempts(bags)
@@ -181,9 +192,13 @@ function Open:Run()
     if not bags then return end
     self:PruneAttempts(bags)
     self.tooltipWait = nil
+    -- Only a complete pass can rule out unrelated metadata. Never cache
+    -- eligibility, tooltips or GUIDs for a later use.
+    self.carried = nil
+    local carried = {}
     for _, bag in ipairs(bags) do
         for slot = 1, bag.count do
-            local item = self:Candidate(bag.id, slot)
+            local item = self:Candidate(bag.id, slot, false, carried)
             if item then
                 -- Recheck current slot identity, space and interaction context
                 -- immediately before using it. No vendor/bank use is permitted.
@@ -210,6 +225,7 @@ function Open:Run()
             end
         end
     end
+    if not carried.unknown then self.carried = carried end
 end
 function Open:Queue()
     if not self.active or not self:Enabled() or self.timer or self.inFlight or InCombatLockdown()
@@ -273,6 +289,11 @@ function Open:Status(itemID)
 end
 function Open:OnEvent(event, value)
     if not self.active then return end
+    if event == "BAG_UPDATE_DELAYED" then self.carried = nil end
+    if event == "ITEM_DATA_LOAD_RESULT" and self.carried and Int(value, 10000000) and not self.carried[value] then return end
+    if event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        if not Suite.IsReadable(value) or value ~= "player" then return end
+    end
     if event == "PLAYER_LOGOUT" then self:Cancel(); self:UnwatchLoot(); self.active = nil; return end
     if event == "PLAYER_REGEN_DISABLED" then self:Cancel(); return end
     if event == "LOOT_OPENED" or event == "LOOT_READY" then

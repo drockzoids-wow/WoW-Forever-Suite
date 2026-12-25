@@ -647,7 +647,7 @@ gui.scrollFrame:SetHeight(gui.viewportHeight)
 gui:Select("castbars")
 equal(gui.castbarTabs[gui.castbarKey].selected, true, "castbar tabs mark the active unit")
 equal(gui.castbarFields.width.input.suiteFlatBorder ~= nil, true, "castbar inputs use the shared field border")
-equal(catalog.sections.actionbars[5], "Proc popups", "proc settings start after automatic buff ranks")
+equal(catalog.sections.actionbars[7], "Proc popups", "proc settings start after buff and healing options")
 local visited = {}
 for _, group in ipairs(catalog.previewGroups) do
     gui.previewCategoryTabs[group.key].OnClick()

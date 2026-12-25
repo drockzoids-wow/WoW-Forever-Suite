@@ -394,6 +394,35 @@ side={secret=true};equal(rep:Desired(),nil,"restricted faction identity prevents
 Suite.db.zoneReputation=true;rep:Apply()
 equal(watched,47,"enabling watches the zone's known faction")
 equal(writes,1,"native reputation feedback cannot recurse into repeated writes")
+do
+    local setter, attempts = C_Reputation.SetWatchedFactionByID, 0
+    C_Reputation.SetWatchedFactionByID=function(id)
+        attempts=attempts+1
+        if attempts==1 then error("temporary failure") end
+        setter(id)
+    end
+    rep:OnEvent("FACTION_STANDING_CHANGED",72,10);Drain()
+    equal(watched,47,"rejected selection waits before retrying")
+    rep:OnEvent("UPDATE_FACTION");Drain()
+    equal(watched,72,"a transient error recovers without a new standing gain")
+    equal(attempts,2,"feedback coalesces with a pending retry")
+    attempts=0
+    C_Reputation.SetWatchedFactionByID=function() attempts=attempts+1 end
+    rep:OnEvent("ZONE_CHANGED")
+    for i=1,6 do Drain();rep:OnEvent("UPDATE_FACTION") end
+    Drain()
+    equal(attempts,3,"silent rejection stops after three total attempts")
+    equal(rep.timer,nil,"failed selection leaves no recurring timer")
+    rep:OnEvent("ZONE_CHANGED");Drain()
+    watched=9001;rep:OnEvent("UPDATE_FACTION");Drain()
+    equal(attempts,4,"a manual selection cancels the pending retry")
+    equal(watched,9001,"manual change survives a failed automatic attempt")
+    rep:OnEvent("ZONE_CHANGED");Drain()
+    Suite.db.zoneReputation=false;rep:Apply();Drain()
+    equal(attempts,5,"disable cancels a queued retry")
+    C_Reputation.SetWatchedFactionByID=setter
+    Suite.db.zoneReputation=true;rep:Apply()
+end
 watched=72;rep:Queue();Drain();equal(watched,72,"manual watched faction is respected until another zone event")
 rep.events.OnEvent(rep.events,"ZONE_CHANGED");Drain();equal(watched,47,"new zone event reconciles tracking")
 zone="Unknown";rep.events.OnEvent(rep.events,"ZONE_CHANGED");Drain();equal(watched,47,"unmapped area retains watched faction")

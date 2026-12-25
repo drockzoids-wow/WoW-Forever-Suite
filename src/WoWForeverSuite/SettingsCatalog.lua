@@ -56,11 +56,11 @@ Catalog.sections = {
     bags = { [1] = "Bag Tools", [3] = "Recorded Inventory", [4] = "Bank Snapshots", [7] = "Low Bag Space", [9] = "Container Opening", [10] = "Bag Order", [12] = "Bank Deposits" },
     items = { [1] = "Item Levels", [4] = "Equipment Manager" },
     tooltips = { [1] = "Equipment", [3] = "Names & levels", [5] = "Materials & inventory" },
-    camping = { [1] = "Camping Bar", [3] = "Position & Reset" },
+    camping = { [1] = "Camping Bar", [3] = "Position & Reset", [5] = "Well-Rested" },
     buffs = { [1] = "Missing Buff Bar", [2] = "Reminder Filters", [6] = "Position & Choices" },
     vendor = { [1] = "Repairs", [3] = "Junk Selling", [6] = "Vendor Conversation", [7] = "Known Items", [8] = "Restocking" },
     quests = { [1] = "Quests & Conversation", [4] = "Loot & Tracker" },
-    actionbars = { [1] = "Appearance & Feedback", [4] = "Buff Casting", [5] = "Ability Proc Popups" }, bars = { [1] = "Bar Appearance" },
+    actionbars = { [1] = "Appearance & Feedback", [4] = "Buffs & healing", [7] = "Ability Proc Popups" }, bars = { [1] = "Bar Appearance" },
     unitframes = { [1] = "Health Bars", [2] = "Target Threat", [3] = "Nameplates" }, mail = { [1] = "Recipients", [4] = "Mail Deadlines" }, meters = { [1] = "Damage Meters" },
     audio = { [1] = "Output Device" },
     leveling = { [1] = "Leveling Tracker", [3] = "Header Controls", [5] = "Session & Position" },
@@ -173,7 +173,7 @@ function Catalog:Configure(pages)
     }, note = "Log into alts and visit their banks to update records. Hover over player coins for recorded balances." }
     self.sections.bags = { [1] = "Bag tools", [2] = "Saved bank", [4] = "Bag space & organization", [9] = "Bank deposits", [10] = "Slots per row" }
     self.sections.items = { [1] = "Item levels", [4] = "Equipment sets" }
-    self.sections.actionbars = { [1] = "Action buttons", [4] = "Buff casting", [5] = "Proc popups" }
+    self.sections.actionbars = { [1] = "Action buttons", [4] = "Buffs & healing", [7] = "Proc popups" }
     pages.buffs.rows[#pages.buffs.rows + 1] = { key = "missingBuffSmart", label = "Class-aware buff targets",
         help = "Match mana buffs to eligible classes, including Hunters and Druids in any form." }
     pages.buffs.rows[13].label, pages.buffs.rows[14].label = "Custom learned spells", "Buffs to track"

@@ -114,10 +114,16 @@ journal:Loot(feature, "You receive item: " .. unknown .. "x3.", 94)
 equal(feature.session.journey.loot[102].count, 3, "uncached loot retains observed quantity")
 equal(feature.session.journey.loot[102].priced, 0, "missing prices remain unpriced rather than known zero")
 equal(requests, 1, "uncached metadata requests are bounded")
+local render, renders = feature.Render, 0
+feature.Render = function() renders = renders + 1 end
+for id = 1000, 1323 do feature:OnEvent("ITEM_DATA_LOAD_RESULT", id) end
+equal(renders, 0, "unrelated item data bursts skip the leveling display")
 prices[102] = 5; feature:OnEvent("ITEM_DATA_LOAD_RESULT", 102)
 equal(feature.session.journey.loot[102].priced, 3, "metadata recovery prices the existing quantity")
 equal(feature.session.journey.loot[102].value, 15, "metadata recovery adds only the missing estimate")
 feature:OnEvent("GET_ITEM_INFO_RECEIVED", 102)
+equal(renders, 1, "only the first successful loot resolution redraws")
+feature.Render = render
 equal(feature.session.journey.loot[102].value, 15, "duplicate metadata events cannot inflate value")
 prices[103] = 0
 journal:Loot(feature, "You receive loot: |Hitem:103:0|h[No sale value]|h.", 90)

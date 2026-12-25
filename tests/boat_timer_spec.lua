@@ -1,0 +1,204 @@
+local Suite, equal = ...
+local boats = Suite.BoatTimer
+equal(Suite.InitializeDB({}).transportTimers, false, "transport default off")
+local migrated = Suite.InitializeDB({ boatTimer=false, flightTimer=true })
+equal(migrated.transportTimers, true, "any enabled timer preserves opt-in")
+equal(migrated.flightTimer, nil, "retire separate flight switch")
+migrated.transportTimers = false
+equal(Suite.InitializeDB(migrated).transportTimers, false, "opt-out survives reload")
+equal(Suite.Profiles:Settings({tramTimer=true}).transportTimers, true, "migrate saved profile")
+equal(Suite.Profiles:Settings({zeppelinTimer=false}, true).transportTimers, false, "personal opt-out")
+equal(Suite.Profiles:Settings({}, true).transportTimers, nil, "inherit personal setting")
+equal(Suite.Profiles:Settings({transportTimers=false, boatTimer=true}).transportTimers, false, "shared choice wins")
+local oldPosition, oldClock, oldTimer, oldSwim = UnitPosition, GetServerTime, C_Timer, IsSwimming
+local oldDB = Suite.db
+Suite.db = { transportTimers = false }
+local x, y, world, now = -998.1, -3836, 1, 1800000000
+UnitPosition = function() return x, y, 0, world end
+GetServerTime = function() return now end
+IsSwimming = function() return false end
+C_Timer = { NewTimer = function(delay, callback)
+    return { delay = delay, callback = callback, Cancel = function(t) t.cancelled = true end }
+end }
+boats:Apply()
+equal(boats.timer, nil, "disabled boats idle")
+Suite.db.transportTimers = true
+boats:Apply()
+local bar = boats.bar
+equal(bar:IsShown(), true, "Ratchet landing")
+equal(bar.title:GetText(), "Boat to Booty Bay", "outbound route")
+do
+    local parent, shift, ctrl, combat = UIParent, IsShiftKeyDown, IsControlKeyDown, InCombatLockdown
+    UIParent = { GetWidth = function() return 1000 end, GetHeight = function() return 800 end }
+    IsShiftKeyDown = function() return true end
+    IsControlKeyDown = function() return false end
+    equal(bar.point[1], "TOP", "default transport anchor")
+    equal(bar.clamped, true, "transport stays on screen")
+    local prior = boats.current.route.correction
+    bar.centerX, bar.centerY = 750, 200
+    bar:OnMouseDown("LeftButton")
+    bar:OnDragStart()
+    equal(bar.moving, true, "drag the whole timer")
+    bar:OnDragStop()
+    bar:OnClick("LeftButton")
+    equal(boats.current.route.correction, prior, "shift-drag does not recalibrate")
+    local profile = Suite.Profiles:Settings(Suite.db)
+    equal(profile.transportTimerPosition.x, 0.75, "profile stores horizontal fraction")
+    equal(profile.transportTimerPosition.y, 0.25, "profile stores vertical fraction")
+    Suite.db = Suite.InitializeDB(profile)
+    boats:Apply()
+    equal(bar.point[4], 750, "reload restores moved timer")
+    UIParent.GetWidth = function() return 1200 end
+    bar:OnEvent("UI_SCALE_CHANGED")
+    equal(bar.point[4], 900, "relative placement after scale change")
+    bar:OnMouseDown("RightButton")
+    bar:OnClick("RightButton")
+    equal(bar.point[4], 900, "plain right-click preserves placement")
+    bar:OnDragStart()
+    InCombatLockdown = function() return true end
+    bar:OnEvent("PLAYER_REGEN_DISABLED")
+    equal(bar.moving, false, "combat interrupts movement")
+    bar:OnDragStart()
+    equal(bar.moving, false, "combat blocks drag")
+    InCombatLockdown = combat
+    Suite.pending.transportTimerPosition()
+    Suite.pending.transportTimerPosition = nil
+    equal(bar.point[4], 900, "interrupted drag restores saved placement")
+    IsControlKeyDown = function() return true end
+    bar:OnMouseDown("RightButton")
+    bar:OnClick("RightButton")
+    equal(bar.point[1], "TOP", "Ctrl-right-click restores default position")
+    equal(next(Suite.db.transportTimerPosition), nil, "position reset persists")
+    bar:OnMouseDown("LeftButton")
+    bar:OnClick("LeftButton")
+    UIParent, IsShiftKeyDown, IsControlKeyDown = parent, shift, ctrl
+end
+equal(bar.time:GetText(), "Departs ~1:02", "mark arrival")
+now = now + 62
+boats.timer.callback()
+equal(bar.time:GetText(), "Arrives ~4:49", "after departure")
+now = now + 288
+boats:Refresh()
+equal(bar.time:GetText(), "Arrives ~0:01", "last second")
+now = now + 1
+boats:Refresh()
+equal(bar.time:GetText(), "Departs ~1:02", "new cycle")
+x = -973.1
+boats:Refresh()
+equal(bar:IsShown(), false, "25 yards away")
+x, world = -998.1, 0
+boats:Refresh()
+equal(bar:IsShown(), false, "other continent")
+bar:OnEvent("PLAYER_STOPPED_MOVING")
+equal(boats.timer, nil, "no idle timer away from a stop")
+bar:OnEvent("PLAYER_STARTED_MOVING")
+equal(boats.timer.delay, 2, "moving away from a stop uses low frequency checks")
+world = 1
+bar:OnEvent("PLAYER_STOPPED_MOVING")
+equal(bar:IsShown(), true, "stop at dock refreshes immediately")
+equal(boats.timer.delay, 1, "stationary dock countdown refreshes once a second")
+world, x = 1, {secret = true}
+boats:Refresh()
+equal(bar:IsShown(), false, "restricted position")
+x, y = 6405.3, 826.8
+boats:Refresh()
+equal(bar.title:GetText(), "Boat to Menethil Harbor", "circuit direction")
+IsSwimming = function() return true end
+boats:Refresh()
+equal(bar:IsShown(), false, "swimming under dock")
+IsSwimming = function() return false end
+boats:Refresh()
+local timer = boats.timer
+Suite.db.transportTimers = false
+boats:Apply()
+equal(timer.cancelled, true, "cancel on disable")
+equal(bar:IsShown(), false, "hide on disable")
+local oldGUID, oldRange, oldFall, oldPlates = UnitGUID, CheckInteractDistance, IsFalling, C_NamePlate
+local z, master, inRange, falling = 0, 9564, false, false
+UnitPosition = function() return x, y, z, world end
+UnitGUID = function(unit)
+    if unit == "mouseover" and master then return "Creature-0-1-2-3-" .. master .. "-123" end
+end
+CheckInteractDistance = function(unit, index) return index == 2 and inRange end
+IsFalling = function() return falling end
+C_NamePlate = nil
+Suite.db.transportTimers = true
+boats:Apply()
+equal(bar:IsShown(), true, "shared switch still shows boats")
+x, y = 1331.11, -4649.45
+boats:Refresh()
+equal(bar:IsShown(), false, "under platform with zero altitude and distant NPC")
+inRange, master = true, 12136
+boats:Refresh()
+equal(bar:IsShown(), false, "other master cannot confirm platform")
+master = 9564
+boats:Refresh()
+equal(bar.title:GetText(), "Zeppelin to Undercity", "Durotar south platform")
+master = nil
+boats:Refresh(true)
+equal(bar.time:GetText(), "Departs ~1:02", "can move mouse to sync zeppelin")
+falling = true
+boats:Refresh()
+equal(bar:IsShown(), false, "fall clears confirmation")
+falling = false
+boats:Refresh()
+equal(bar:IsShown(), false, "no stale confirmation after landing")
+C_NamePlate = { GetNamePlates = function() return {{ GetUnit = function() return "nameplate1" end }} end }
+UnitGUID = function(unit) if unit == "nameplate1" then return "Creature-0-1-2-3-9564-123" end end
+boats:Refresh()
+equal(bar:IsShown(), true, "friendly nameplate automatically confirms platform")
+z = {secret = true}
+boats:Refresh()
+equal(bar:IsShown(), false, "restricted height")
+x, y, z = 1354.03, -4642.61, 24
+boats:Refresh()
+equal(bar:IsShown(), false, "below north platform")
+z = 53.63
+boats:Refresh()
+equal(bar.title:GetText(), "Zeppelin to Grom'gol", "north platform with altitude")
+x, y = 1342, -4646
+boats:Refresh()
+equal(bar:IsShown(), false, "between platforms")
+world, x, y, z, now = 369, -20, 10, 0, 1796741760
+boats:Refresh()
+equal(bar:IsShown(), true, "shared switch includes Ironforge center platform")
+equal(bar.title:GetText(), "Stormwind tram (far side)", "prefer boarding car")
+equal(bar.time:GetText(), "Departs ~0:12", "far side dwell")
+now = now + 12
+boats:Refresh()
+equal(bar.title:GetText(), "Stormwind tram (portal side)", "center switches after departure")
+equal(bar.time:GetText(), "Arrives ~1:00", "next center arrival")
+x = -59
+boats:Refresh()
+equal(bar.title:GetText(), "Stormwind tram (far side)", "outer far platform sticks to adjacent car")
+equal(bar.time:GetText(), "Arrives ~2:11", "full track cycle")
+x = 16
+boats:Refresh()
+equal(bar.title:GetText(), "Stormwind tram (portal side)", "outer portal platform")
+for _, point in ipairs({
+    { 5.1, 8, 0, "aboard portal car" }, { -46.4, 11, 0, "far track pit" },
+    { 45, 8, 0, "entrance" }, { -20, 73, 0, "ramp" }, { -20, 1200, 0, "tunnel" },
+    { -20, 2492, -13.86, "below platform" }, { -20, 2492, -4.3, "wrong world", 0 },
+    { {secret = true}, 2492, 0, "restricted location" },
+}) do
+    x, y, z, world = point[1], point[2], point[3], point[5] or 369
+    boats:Refresh()
+    equal(bar:IsShown(), false, "tram hidden at " .. point[4])
+end
+x, y, z, now = -20, 2492, -4.3, 1796741772
+boats:Refresh()
+equal(bar.title:GetText(), "Ironforge tram (far side)", "Stormwind center platform")
+boats:Refresh(true)
+equal(bar.time:GetText(), "Departs ~0:13", "sync displayed far car")
+x = 17
+boats:Refresh()
+equal(bar.time:GetText(), "Arrives ~2:11", "sync leaves portal track unchanged")
+falling = true
+boats:Refresh()
+equal(bar:IsShown(), false, "falling off tram platform")
+Suite.db.transportTimers = false
+boats:Apply()
+equal(boats.timer, nil, "tram timer cancelled")
+UnitGUID, CheckInteractDistance, IsFalling, C_NamePlate = oldGUID, oldRange, oldFall, oldPlates
+UnitPosition, GetServerTime, C_Timer, IsSwimming = oldPosition, oldClock, oldTimer, oldSwim
+Suite.db = oldDB

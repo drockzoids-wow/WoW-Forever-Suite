@@ -131,7 +131,7 @@ function Extra:ChooseCoating(entry)
         end
     end
 end
-function Extra:Prepare()
+function Extra:Prepare(pass)
     if InCombatLockdown() or not Enabled() then return end
     self.combatSlots, self.combatSlotLabels = 0, {}
     self.combatFallback = {}
@@ -157,7 +157,7 @@ function Extra:Prepare()
                 end
             end
             if not fishing and class == "ROGUE" and Suite.db.missingBuffClass then
-                local choices = buffs:PoisonChoices()
+                local choices = buffs:PoisonChoices(pass)
                 if #choices > 0 or C_SpellBook and Call(C_SpellBook.IsSpellKnown, 2842) == true then
                     self.poisons = {}
                     for _, hand in ipairs({ {16, "main", "MainHand", "MH"}, {17, "off", "OffHand", "OH"} }) do
@@ -176,7 +176,7 @@ function Extra:Prepare()
         end
     end
     if not fishing and Suite.db.missingBuffWeapons then
-        if buffs.itemsDirty or not buffs.items then buffs.items = Suite.MacroItems:Scan(); buffs.itemsDirty = false end
+        if buffs.itemsDirty or not buffs.items then buffs.items = Suite.MacroItems:Scan(pass); buffs.itemsDirty = false end
         local snapshot = buffs.items
         if snapshot and not snapshot.incomplete then
             for _, entry in ipairs(Suite.macroDB and Suite.macroDB.entries or {}) do

@@ -24,6 +24,12 @@ GetActionInfo = function(slot) return slot == 7 and "macro" or "spell" end
 C_ActionBar = { GetActionText = function() return actionName end }
 macros.runHook, macros.actionHook = nil, nil
 fixture.native({}); fixture.bags({ 107, 116 })
+do
+    local pass = { read = C_Container.GetContainerItemInfo }
+    local shared = oldScan(items, pass)
+    equal(oldScan(items, pass), shared, "a single bag pass reuses complete supply metadata")
+    equal(oldScan(items) == shared, false, "manual supply checks always scan fresh data")
+end
 Suite.db = { macroOwnership = {}, macroUpdates = false }
 local state = macros:Initialize(nil)
 local food, water, bandage, mainhand, offhand = unpack(state.entries)

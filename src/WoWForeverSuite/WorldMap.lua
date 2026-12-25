@@ -238,8 +238,12 @@ function Map:Render(pin)
     if not record then return end
     local segments = Suite.MapExploreSegments[artID] or {}
     local edgeCount = 0
-    if outlines then
-        for index, overlay in ipairs(data.overlays) do
+    local missing = {}
+    for index, overlay in ipairs(data.overlays) do
+        local key = ExplorationKey({ textureWidth = overlay[1], textureHeight = overlay[2],
+            offsetX = overlay[3], offsetY = overlay[4], fileDataIDs = overlay[5] })
+        missing[index] = not existing[key]
+        if outlines and missing[index] then
             local area = segments[index]
             edgeCount = edgeCount + (area and #area / 4 or overlay[6] and 4 or 0)
         end
@@ -262,8 +266,7 @@ function Map:Render(pin)
     local used, edges = 0, 0
     for index, overlay in ipairs(data.overlays) do
         local width, height, x, y, files, bounds = unpack(overlay)
-        local key = ExplorationKey({ textureWidth = width, textureHeight = height, offsetX = x, offsetY = y, fileDataIDs = files })
-        if not existing[key] then
+        if missing[index] then
             if outlines then
                 if segments[index] then
                     edges = DrawTerrainEdges(pin, record.outlines, edges, segments[index])

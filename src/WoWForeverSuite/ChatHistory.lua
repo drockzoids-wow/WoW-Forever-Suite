@@ -8,6 +8,7 @@ local function Read(value, kind)
 end
 local function Line(value)
     return Read(value, "string") and #value > 0 and #value <= History.maxBytes
+        and not value:find("|K", 1, true)
 end
 local function MainFrame()
     local frame = DEFAULT_CHAT_FRAME
@@ -57,15 +58,19 @@ function History:Restore()
     -- Backfill keeps startup/current-session messages newer than the saved lines.
     -- Never inspect native history buffers or message getters to recover hidden text.
     local ok = pcall(function()
-        if #lines > 0 then
-            frame:BackFillMessage("--- Current session ---", 0.41, 0.84, 0.75)
-            for index = #lines, 1, -1 do
+        local started = false
+        for index = #lines, 1, -1 do
+            if Line(lines[index]) then
+                if not started then
+                    frame:BackFillMessage("--- Current session ---", 0.41, 0.84, 0.75)
+                    started = true
+                end
                 -- Preserve link targets and labels; mute embedded colors as well.
                 local muted = lines[index]:gsub("|c%x%x%x%x%x%x%x%x", "|cff929da6"):gsub("|r", "|cff929da6")
                 frame:BackFillMessage(muted, 0.57, 0.62, 0.65)
             end
-            frame:BackFillMessage("--- Saved chat ---", 0.41, 0.84, 0.75)
         end
+        if started then frame:BackFillMessage("--- Saved chat ---", 0.41, 0.84, 0.75) end
     end)
     self.restoring, self.previous = false, nil
     if not ok then Suite.Print("Saved chat could not be restored in this window. Your saved history is kept.") end

@@ -1,5 +1,45 @@
 # Forever Suite feature plan
 
+Suite Settings → Support → Visit Project Page selects the public CurseForge URL for copying. Optional tips are linked only at the bottom of the CurseForge description.
+
+December 25 follow-up shares simultaneous background bag reads and filters unrelated metadata and unit notifications. Action checks continue to use live slots. The development build offers opt-in `/wfsmemory profile` for per-module call counts and net heap changes alongside the memory watch timeline. Starting either mode replaces the previous memory recording and preserves the separate bank trace. No player settings or saved inventory format changed.
+
+December 25 memory cleanup preserves the transport display cadence and existing feature defaults. Inventory shares bag reads between counts and slot snapshots, retains the last complete view during loading and skips unnecessary retries. Unrelated item replies no longer redraw Leveling. Exploration grows its outline pool only for undiscovered terrain. Flight-state sampling is limited to the opt-in development memory watch. Native comparison remains pending.
+
+Camping includes a **Test notification** button to preview sleeping bag warnings without changing the warning preference or countdown. The icon uses the Overpower proc glow. Drag the icon or text during a test to save a separate position. Ctrl-right-click the sample to follow Buff Reminders again.
+
+Sleeping bag warnings are optional and independent of the camping bar and Buff Reminders. A five-second reminder with a gentle bounce and a single fade in and out marks 30, 15 and 5 minutes remaining and expiry. No permanent timer appears.
+
+The camping bar includes a carried Cozy Sleeping Bag. Click its icon to place it at your feet. Rest and the selected pose stay independent.
+
+## Flight recovery, watched reputation and saved chat
+
+Pause flight estimates when taxi status is unavailable. Keep the route and departure time through brief interruptions and reloads. Retry a failed faction switch up to twice while the watched selection remains unchanged. Stop on manual selection. Omit lines containing hidden-name markers from character chat history, consistent with Chat Copy. Keep regular messages and item links.
+
+## Transport timers
+
+One switch under Maps & Interface → World Map controls boats, zeppelins, the Deeprun Tram and flight paths. New profiles start off. Existing profiles with any timer enabled start on.
+
+Drag the visible timer with the left mouse button outside combat. All four modes share one position in the current profile. Ctrl-right-click restores the original top-center position.
+
+### Flight path landing timer
+
+Keep the destination on the left, straight-line yards to the landing point in orange at the center and a gold “Landing in” countdown on the right. The countdown and teal progress line follow the flight route. Hide yardage when positions are unavailable, on different maps of the world, or when the estimate runs out. Dock timers keep their usual arrival and departure wording.
+
+Show the destination and estimated landing time on a confirmed taxi ride. Turning timers on during a flight uses the current booking when available. Without a booking, show an estimate for the next stop only when movement identifies the route, otherwise show ETA unknown. Count all connections until the player requests an early landing, then show the next stop. Retain the active itinerary across UI reloads and clear it when landing or disabling the option.
+
+### Deeprun Tram arrival timer
+
+The middle platform shows a boarding tram or the next arrival on either track. The two outer boarding areas show only their adjacent track. The destination label identifies the portal side or far side. Shift-click on arrival to correct that track until reload.
+
+### Zeppelin arrival timer
+
+Show the shared countdown only on the boarding arms at Orgrimmar, Undercity and Grom'gol. If the bar stays hidden, hover over the nearby zeppelin master. Shift-click at arrival to correct the route until reload.
+
+### Boat arrival timer
+
+At the boarding end of a supported pier, show one destination and estimated arrival, then the estimated time left to board. Shift-click at arrival to correct that route until reload. No channel traffic or other addon required.
+
 ## 1.0.43 release candidate
 
 What's New links to macro creation and edit review, supply targets, Restock, bags, buff reminders and meters. For a purchase with limited space, show the remaining shortage across every selected target, including items that could not fit at all.
@@ -14,7 +54,7 @@ Show saved and proposed General macro text before replacing a manually edited Su
 
 ## Class macros and interrupted updates
 
-Offer six additional class recipes per class from DrockMacroManager on English clients. Use descriptive FS names in General macros. Keep current alternatives, personal choices and manual edits. Create only the recipe the player picks. Leave action bars and bindings alone.
+Follow DrockMacroManager 0.2.1 for 51 friendly spells and combinations across six classes. Prefer a living friendly mouseover, then a living friendly target, then the recipe's self or offensive fallback. Druid direct heals and buffs, Priest Renew and Quick Heal leave form first. Keep separate auto-rank options. Use descriptive FS names in General macros. Preserve personal choices and manual edits. Create only the recipe the player picks. Leave action bars and bindings alone.
 
 Preserve working supply macros while bag capacity is unknown. Continue independent module and post-combat work after a Lua error, and report the last failed operation in status. Remember a confirmed inbox update through combat only for the same mailbox visit.
 
@@ -150,9 +190,19 @@ When the client restricts a border texture, skip that edge and continue repainti
 
 With Suite action bar skin enabled, keep square icon corners free of bright flecks and draw a uniform border even on empty buttons. Preserve button size, key labels, cooldown coverage and the existing hover effect. Disabling the skin restores native artwork.
 
+## Automatically downrank heals — December 25, 2026
+
+Under Action Bars → Buffs & healing, enable this separately from buff ranking. Outside combat, an unmodified press can reduce a targeted heal to the highest learned rank of the same spell trained by the recipient's level plus ten. This is a selection rule, not a confirmed client restriction. A direct button's rank is the ceiling. Eligible casts and cases without a suitable lower rank use the original action. No permanent healing slot changes.
+
+Supported families include Healing Touch, Rejuvenation, Regrowth, Wild Growth, Holy Light, Flash of Light, Holy Shock, Light's Vigil, Lesser Heal, Heal, Greater Heal, Flash Heal, Renew, Binding Heal, Prayer of Healing, Prayer of Mending, Penance, Healing Wave, Lesser Healing Wave, Chain Heal and Riptide. Check friendly mouseover then target, with target only for direct Holy Shock and Penance. Macro conditions choose the branch and unit. Leave attacks, self fallback, explicit macro ranks and unsupported scripts unchanged.
+
 ## Automatically downrank buffs — December 11, 2026
 
-The preferred workflow uses zero macro slots. Enable the experimental option under Action Bars → Buff Casting. Leave supported spells on Blizzard's main or multi-action bars and use the usual button or unmodified key. A living friendly mouseover takes priority over a friendly target. The setting starts off. It works independently of reminders and does not require creating an Auto rank macro. Existing macros, modified presses and combat casts retain their normal behavior. The supported spell list is shared with the class macros below.
+December 25 adds a separate opt-in setting, Keep buff buttons at highest rank. On enable, login and learning higher ranks it replaces lower direct spell buttons for the supported buffs on keyboard and mouse bars. This includes duplicate slots. Combat uses the upgraded native spell once replacement finishes. Upgrades wait for combat to end and the cursor to clear. Turning the setting off leaves completed replacements in place.
+
+Enable the experimental option under Action Bars → Buffs & healing. On Blizzard's main and multi-action bars, an unmodified press outside combat checks learned ranks each time, even on an older rank's button. A living friendly mouseover takes priority over a friendly target. The setting starts off and works independently of reminders. The supported spell list is shared with the class macros below.
+
+Simple unranked /cast macros using that same mouseover and target order can include a final [@player], a leading #showtooltip and /cancelform. The original macro handles self fallback. Fixed ranks, other commands or targeting rules, combat and modifier presses retain native behavior. Downranking alone leaves slots unchanged. Neither option rewrites macro bodies.
 
 ## Auto rank class macros — December 11, 2026
 
@@ -242,7 +292,7 @@ Match all 45 level-60 builds published in the 27 Icy Veins Forever spec guides. 
 
 ## Missing Buffs global cooldown
 
-Show the action's active cooldown, including the global cooldown when applicable, on Missing Buffs spell and selected item reminders in and out of combat. Include both weapon hands. Show the effective shortcut from the matching visible action bar, including hand-specific coating macros. Native near-expiry aura warnings in combat use Blizzard's expiry countdown.
+Show the action's active cooldown, including the global cooldown when applicable, on Missing Buffs spell and selected item reminders in and out of combat. Include both weapon hands. Show the effective shortcut from the matching visible action bar, including hand-specific coating macros. Native near-expiry warnings pair Blizzard's countdown with the key prepared before combat. Hide it if the effective key changes until the prepared binding returns or combat ends.
 
 ## Mail Deadlines scrolling
 

@@ -1,5 +1,15 @@
 # Forever Suite
 
+## 1.0.44 — December 25, 2026
+
+- **Transport timers** in World Map settings show estimated arrivals for boats, zeppelins and the Deeprun Tram, plus flight destinations and landing times. Drag the timer to move it. Shift-click when a ship or tram arrives to correct that route until reload.
+- **Camping** adds a shortcut for a carried Cozy Sleeping Bag and optional Well-Rested warnings at 30, 15 and 5 minutes remaining and at expiry.
+- **Action Bars** can upgrade supported buff buttons when you learn a higher rank. This changes the buttons themselves. Turning it off leaves upgraded ranks in place. Separate experimental options adjust supported buffs and heals for lower-level recipients outside combat. All three options start off.
+- **Macro Builder** adds eight recipes for Druids, Paladins and Priests. Check the preview for updated friendly mouseover targeting and form changes across six classes.
+- Buff reminders show cooldowns and keyboard shortcuts. Use **Test notification** in Camping to preview and move the sleeping bag warning.
+- Reduced repeated bag scans and unnecessary updates. Improved watched reputation tracking and excluded messages with hidden-name markers from saved chat history.
+- **Suite Settings → Support → Visit Project Page** selects the CurseForge address for copying.
+
 ## 1.0.43 — December 24, 2026
 
 - **Macro Builder** adds 54 searchable recipes on English clients, six per class. Compare manual edits with the proposed update before replacing a shared General macro, even on another character.

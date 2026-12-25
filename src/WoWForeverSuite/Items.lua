@@ -30,6 +30,7 @@ function Items:GetInfo(item)
     if not Suite.IsReadable(name) then return nil end
     if not name then
         local id = C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(item)
+        if not Number(id) or id <= 0 then self.unidentified = true end
         if Suite.IsReadable(id) and type(id) == "number" and id > 0 and not self.requested[id] then
             if C_Item.RequestLoadItemDataByID then
                 self.requested[id] = true
@@ -38,11 +39,15 @@ function Items:GetInfo(item)
         end
         return nil
     end
-    if not Suite.IsReadable(link) or not link then return nil end
+    if not Suite.IsReadable(link) then return nil end
+    if not link then self.unidentified = true; return nil end
     local actual = C_Item.GetDetailedItemLevelInfo and C_Item.GetDetailedItemLevelInfo(link)
     if not Suite.IsReadable(actual) then return nil end
     local itemLevel = actual or level
-    if not Number(itemLevel) or itemLevel <= 0 then return nil end
+    if not Number(itemLevel) or itemLevel <= 0 then
+        if Suite.IsReadable(equipLoc) and equipmentTypes[equipLoc] then self.unidentified = true end
+        return nil
+    end
     return { link = link, quality = quality, level = itemLevel, equipLoc = equipLoc }
 end
 
@@ -338,11 +343,17 @@ function Items:Initialize()
     self.initialized = true
     self.events = CreateFrame("Frame")
     self.events:SetScript("OnEvent", function(_, event, itemID)
-        if event == "GET_ITEM_INFO_RECEIVED" and Suite.IsReadable(itemID) and itemID then self.requested[itemID] = nil end
+        if event == "GET_ITEM_INFO_RECEIVED" then
+            if not Number(itemID) then return end
+            if C_Item and C_Item.GetItemInfoInstant and C_Item.RequestLoadItemDataByID
+                and not self.requested[itemID] and not self.unidentified then return end
+            self.requested[itemID] = nil
+        end
         if event == "ADDON_LOADED" then self.scanQueued = true end
         if self.refreshTimer then return end
         self.refreshTimer = C_Timer.NewTimer(0.1, function()
             self.refreshTimer = nil
+            self.unidentified = nil
             if self.scanQueued then
                 self.scanQueued = nil
                 Suite.AfterCombat("itemScan", function() self:Initialize(); self:ScanVisible() end)

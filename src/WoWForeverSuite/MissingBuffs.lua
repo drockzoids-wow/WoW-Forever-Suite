@@ -403,10 +403,10 @@ function Buffs:Weapon(slot, weaponSlot, requireImbue)
     return false
 end
 
-function Buffs:PoisonChoices()
+function Buffs:PoisonChoices(pass)
     if self.itemsDirty then
         self.itemsDirty = false
-        self.items = Suite.MacroItems:Scan()
+        self.items = Suite.MacroItems:Scan(pass)
     end
     local choices, names = {}, {}
     for _, id in ipairs({ 8679, 2823, 13219, 3408, 5761 }) do
@@ -649,6 +649,7 @@ function Buffs:StopMoving(frame)
         Suite.db.missingBuffPosition = { x = math.max(-0.5, math.min(0.5, (px - width / 2) / width)),
             y = math.max(-0.5, math.min(0.5, (py + (frameHeight - oneRowHeight) * ratio / 2 - height / 2) / height)) }
         if frame == self.preview and not InCombatLockdown() and (px ~= x * ratio or py ~= y * ratio) then self:Place(frame) end
+        Suite.SleepingBag:Place()
     end
 end
 
@@ -870,7 +871,8 @@ local function SpellMacro(body)
     for line in body:gmatch("[^\n]+") do
         local command, arguments = line:match("^%s*(/%S+)%s+(.+)$")
         if command and command:lower() == "/cast" then
-            for choice in arguments:gmatch("[^;]+") do
+            for clause in arguments:gmatch("[^;]+") do
+                local choice = clause
                 while choice:find("^%s*%b[]") do choice = choice:gsub("^%s*%b[]", "", 1) end
                 local cast = choice:match("^[%s!]*(.-)%s*$")
                 if cast ~= "" then
@@ -942,9 +944,9 @@ function Buffs:BuildBindingLabels()
     return labels
 end
 
-function Buffs:BindingLabel(owner)
+function Buffs:BindingLabel(owner, anchor)
     local overlay=CreateFrame("Frame",nil,owner)
-    overlay:SetPoint("TOPRIGHT",owner,"TOPRIGHT",-3,-2)
+    overlay:SetPoint("TOPRIGHT",anchor or owner,"TOPRIGHT",-3,-2)
     overlay:SetSize(1,1)
     if overlay.SetFrameLevel and owner.GetFrameLevel then overlay:SetFrameLevel(owner:GetFrameLevel()+4) end
     overlay:EnableMouse(false)
@@ -1191,12 +1193,12 @@ function Buffs:UpdateExpiry()
     if expired then self:Queue() end
 end
 
-function Buffs:Refresh()
+function Buffs:Refresh(pass)
     self:Cancel()
     if InCombatLockdown() then Suite.AfterCombat("missingBuffs", function() self:Apply() end); return end
     if Enabled() and not self.bindingLabels then self:RefreshBindingLabels() end
     Suite.BuffReminders.nextDue = nil
-    Suite.BuffReminders:Prepare()
+    Suite.BuffReminders:Prepare(pass)
     if self.bar and self.cancelMove then self:StopMoving(self.bar) end
     if not Enabled() or not self:Context() then
         self:SyncImbueAnchor()
@@ -1271,11 +1273,13 @@ function Buffs:Queue()
     if not Enabled() or InCombatLockdown() or self.timer then return end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then self:Refresh(); return end
     local work = {}; self.work = work
-    self.timer = C_Timer.NewTimer(0.15, function()
+    local function Refresh(pass)
         if self.work ~= work then return end
         self.timer, self.work = nil, nil
-        if Enabled() and not InCombatLockdown() then self:Refresh() end
-    end)
+        if Enabled() and not InCombatLockdown() then self:Refresh(pass) end
+    end
+    if self.itemsDirty then self.timer = Suite.Inventory:QueueRead(Refresh)
+    else self.timer = C_Timer.NewTimer(0.15, function() Refresh() end) end
 end
 function Buffs:Apply()
     self:Cancel(); Suite.pending.missingBuffs = nil
@@ -1290,6 +1294,16 @@ function Buffs:Apply()
         if not self.events then
             self.events = CreateFrame("Frame")
             self.events:SetScript("OnEvent", function(_, event, unit)
+                if event == "ITEM_DATA_LOAD_RESULT" then
+                    local items = self.items
+                    if not ID(unit) or (items and not items.incomplete and not items.carriedIncomplete
+                        and items.carriedByID and not items.carriedByID[unit]
+                        and not (items.pendingByID and items.pendingByID[unit])) then return end
+                end
+                if event == "UNIT_AURA" or event == "UNIT_FLAGS" or event == "UNIT_CONNECTION"
+                    or event == "UNIT_LEVEL" or event == "UNIT_INVENTORY_CHANGED" then
+                    if not Text(unit) or not (unit == "player" or unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
+                end
                 if event == "UPDATE_BINDINGS" or event == "UPDATE_MACROS" or event == "ACTIONBAR_SLOT_CHANGED" or event == "ACTIONBAR_PAGE_CHANGED"
                     or event == "UPDATE_SHAPESHIFT_FORM" or event == "UPDATE_BONUS_ACTIONBAR" then
                     self:RefreshBindingLabels()
@@ -1305,8 +1319,6 @@ function Buffs:Apply()
                 if event == "PLAYER_REGEN_DISABLED" then return
                 elseif Suite.BuffReminders:IsCooldownEvent(event) then self:UpdateCooldowns(true)
                 elseif event == "PLAYER_REGEN_ENABLED" then self:RefreshBindingLabels(); self:Refresh()
-                elseif event == "UNIT_AURA" or event == "UNIT_FLAGS" or event == "UNIT_CONNECTION" or event == "UNIT_LEVEL" or event == "UNIT_INVENTORY_CHANGED" then
-                    if Text(unit) and (unit == "player" or unit:match("^party%d+$") or unit:match("^raid%d+$")) then self:Queue() end
                 else
                     if event == "SPELLS_CHANGED" or event == "SKILL_LINES_CHANGED" or event == "SPELL_DATA_LOAD_RESULT" or event == "PLAYER_ENTERING_WORLD" then self.bookDirty = true end
                     if event == "BAG_UPDATE_DELAYED" or event == "ITEM_DATA_LOAD_RESULT" or event == "PLAYER_ENTERING_WORLD" then self.itemsDirty = true end
@@ -1397,6 +1409,7 @@ end
 function Buffs:ResetPosition()
     if InCombatLockdown() then return end
     Suite.db.missingBuffPosition = {}
+    Suite.SleepingBag:Place()
     if self.bar then self:Place(self.bar) end
     if self.preview then self:Place(self.preview) end
     Suite.BuffReminders:PlaceCombat()

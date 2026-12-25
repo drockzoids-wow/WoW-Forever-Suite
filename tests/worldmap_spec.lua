@@ -576,8 +576,16 @@ local previousMapID, previousArtID = mapID, artID
 mapID, artID = 1412, 1200
 local mulgore = Suite.MapRevealData[artID]
 local traced = Suite.MapExploreSegments[artID][1]
-explored = nil
+local priorEdges = #edges
+explored = {}
+for i, overlay in ipairs(mulgore.overlays) do
+    explored[i] = { textureWidth = overlay[1], textureHeight = overlay[2],
+        offsetX = overlay[3], offsetY = overlay[4], fileDataIDs = overlay[5] }
+end
 outlineButton:OnClick()
+equal(#edges, priorEdges, "fully explored terrain allocates no new outline regions")
+explored = nil
+pin:RefreshOverlays()
 assert(#traced > 16, "the first Mulgore outline is more than a rectangle")
 equal(edges[1].point[4], traced[1] / 10 - 1, "Mulgore uses the terrain boundary's first x coordinate")
 equal(edges[1].point[5], -traced[2] / 10, "Mulgore uses the terrain boundary's first y coordinate")

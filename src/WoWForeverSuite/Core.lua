@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.43"
+Suite.version = "1.0.44"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -11,12 +11,13 @@ Suite.defaults = {
     setupGuide = { version = 2, seen = false, completed = false },
     squareMinimap = false, minimapStats = false,
     revealWorldMap = false, mapRevealOpacity = 0.6, mapExploreOutlines = false,
+    transportTimers = false, transportTimerPosition = {},
     minimapButton = true, minimapButtonAngle = 225,
     minimapDrawer = false, drawerPins = {}, minimapDrawerAngle = 225, minimapDrawerMoved = false,
     showFPS = true, showLatency = true, showCoordinates = true, showClock = true,
     bankColumns = 8, combinedBagColumns = 10,
     windowTools = false, guiPosition = {}, newsSeenVersion = "", homeFavorites = {}, homeWidgets = {}, settingsScale = 100, settingsDensity = "standard", navigationPreview = false, bankDepositReagents = false,
-    fullButtonRange = false, actionBarSkin = false, hideMacroNames = false, autoRankBuffs = false, classHealthBars = false, targetThreat = false,
+    fullButtonRange = false, actionBarSkin = false, hideMacroNames = false, autoRankBuffs = false, upgradeBuffSlots = false, autoRankHeals = false, classHealthBars = false, targetThreat = false,
     customNameplates = false, nameplateDebuffs = "all", nameplateCastHeight = 12,
     combatIndicator = false, combatIndicatorPersistent = false, combatIndicatorLocked = false, combatIndicatorPosition = {},
     procAlerts = false, procAlertPosition = {}, procAlertIconSize = 42,
@@ -48,6 +49,7 @@ Suite.defaults = {
     playerItemLevel = false, classNames = false, unitLevelColors = false,
     macroOwnership = {},
     campingBar = false, campingPose = "sit", campingPosition = {},
+    sleepingBagWarnings = false, sleepingBagPosition = {},
     levelingBar = false, levelingStopAt60 = false, trainingPlanner = false, trainingAuto = true, trainingLevelUp = true, trainingSpellbook = true,
     talentPlanner = false, talentPlannerRules = false, talentPlannerFullBuild = false, talentBuilds = { schema = 1, classes = {} },
     missingBuffExpiry = false, missingBuffCombat = false, missingBuffWeapons = false, missingBuffWarning = 60, missingBuffCustom = {},
@@ -87,8 +89,23 @@ function Suite.LiveBankReady()
     return ok and Suite.IsReadable(count) and type(count) == "number" and count >= 1 and count % 1 == 0
 end
 
+-- Preserve a missing value for partial character overrides so they still inherit.
+function Suite.TransportTimerSetting(source)
+    if Suite.IsReadable(source.transportTimers) and type(source.transportTimers) == "boolean" then
+        return source.transportTimers
+    end
+    local enabled
+    for _, key in ipairs({ "boatTimer", "zeppelinTimer", "tramTimer", "flightTimer" }) do
+        local value = source[key]
+        if Suite.IsReadable(value) and type(value) == "boolean" then enabled = enabled or value end
+    end
+    return enabled
+end
+
 function Suite.InitializeDB(saved)
     local db = Suite.IsReadable(saved) and type(saved) == "table" and saved or {}
+    db.transportTimers = Suite.TransportTimerSetting(db)
+    db.boatTimer, db.zeppelinTimer, db.tramTimer, db.flightTimer = nil, nil, nil, nil
     -- Adopt automatic selection once for existing settings; later opt-outs persist.
     if not Suite.IsReadable(db.professionLevelingAutoRecipeVersion) or db.professionLevelingAutoRecipeVersion ~= 1 then
         db.professionLevelingAutoRecipe, db.professionLevelingAutoRecipeVersion = true, 1
@@ -224,6 +241,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
         local chatHistory = Suite.ChatHistory:InitializeCharacter(character.chatHistory)
         local talentGuide = Suite.TalentPlanner:InitializeGuide(character.talentGuide)
         WoWForeverSuiteCharDB = Suite.Macros:Initialize(character)
+        Suite.FlightTimer:Restore(character.activeFlight)
         if Suite.IsReadable(character.contactsTipSeen) and type(character.contactsTipSeen) == "boolean" then
             WoWForeverSuiteCharDB.contactsTipSeen = character.contactsTipSeen
         end

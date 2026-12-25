@@ -114,14 +114,16 @@ function Alerts:SetIconSize(value)
     self:ConfigureSize(); self:Paint()
 end
 
-function Alerts:BuildGlow(cell)
+function Alerts:BuildGlow(cell, target)
     local atlas = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
     if not Table(Read(C_Texture and C_Texture.GetAtlasInfo, atlas)) then return end
     local texture = cell:CreateTexture(nil, "OVERLAY", nil, 1)
     if type(texture.SetAtlas) ~= "function" or type(texture.CreateAnimationGroup) ~= "function" then return end
     texture:SetAtlas(atlas)
-    texture:SetSize(42 * 1.4, 42 * 1.4)
-    texture:SetPoint("CENTER", cell, "CENTER", 0, 0)
+    target = target or cell
+    local size = target:GetWidth() * 1.4
+    texture:SetSize(size, size)
+    texture:SetPoint("CENTER", target, "CENTER", 0, 0)
     texture:Hide()
     -- Use the client's own animated border artwork on our ordinary texture.
     -- The native animation engine advances it without a Lua OnUpdate handler.

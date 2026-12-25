@@ -329,12 +329,12 @@ training.db, training.wishlistOnly, training.view = oldTrainingDB, oldWishlist, 
 Suite.TrainingCatalog.Snapshot, training.ClassIcon = oldSnapshot, oldIcon
 local page = Suite.GUI.page
 Suite.GUI:OpenPage("whatsnew"); equal(Suite.GUI.page, "whatsnew", "What's New has a normal navigation route")
-for action, page in pairs({ newsMacros = "macros", newsReview = "macros", newsRestock = "supplies", newsBags = "bags", newsBuffs = "buffs", newsMeters = "meters" }) do
-    Suite.GUI:Action(action)
+for index, page in ipairs({ "worldmap", "worldmap", "camping", "camping", "camping", "actionbars", "actionbars", "actionbars",
+    "macros", "macros", "buffs", "chat", "quests", "bags", "worldmap", "support" }) do
+    Suite.GUI.rows[index].OnClick()
     equal(Suite.GUI.page, page, "What's New opens " .. page)
     Suite.GUI:OpenPage("whatsnew")
 end
-Suite.GUI:Action("newsSupplies"); equal(Suite.GUI.page, "supplies", "release feature links directly to its settings")
 Suite.GUI:OpenPage(page)
 for _, key in ipairs(globals) do _G[key] = old[key] end
 Suite.Inventory.Character, Suite.Inventory.ScanContainers = oldCharacter, oldScan

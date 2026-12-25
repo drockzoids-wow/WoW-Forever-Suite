@@ -3,7 +3,7 @@
 ## Notes: A personal collection of optional tools for WoW Forever.
 ## Author: Drockzoids
 ## IconTexture: Interface\AddOns\WoWForeverSuite\Media\ForeverSuiteIcon.tga
-## Version: 1.0.43
+## Version: 1.0.44
 ## Bindings: Bindings.xml
 ## SavedVariables: WoWForeverSuiteDB
 ## SavedVariablesPerCharacter: WoWForeverSuiteCharDB
@@ -67,6 +67,9 @@ TalentPlannerStarters.lua
 TalentPlannerUI.lua
 Castbars.lua
 ZoneReputation.lua
+BoatTimer.lua
+FlightTimer.lua
+FlightStrips.lua
 QuestTrackerSkin.lua
 QuestTrackerState.lua
 Loot.lua
@@ -94,10 +97,12 @@ Macros.lua
 ClassMacroPacks.lua
 CampingItems.lua
 Camping.lua
+SleepingBag.lua
 Journey.lua
 Leveling.lua
 BuffCatalog.lua
 MissingBuffs.lua
+HealRanks.lua
 BuffActionBars.lua
 BuffReminders.lua
 CombatBuffs.lua

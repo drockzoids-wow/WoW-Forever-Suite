@@ -227,7 +227,9 @@ local function Pending(snapshot, id, class, subclass)
     end
 end
 
-function Items:Scan()
+function Items:Scan(pass)
+    if pass and pass.supplies and not InCombatLockdown() then return pass.supplies end
+    local reader = pass and pass.read
     local snapshot = { list = {}, byID = {}, best = {}, pending = {}, pendingByID = {}, incomplete = false,
         carried = {}, carriedByID = {}, carriedIncomplete = false }
     if InCombatLockdown() then snapshot.incomplete = true; return snapshot end
@@ -246,7 +248,7 @@ function Items:Scan()
         end
         for slot = 1, math.min(200, slots) do
             local ok, info = false, nil
-            if type(api.GetContainerItemInfo) == "function" then ok, info = pcall(api.GetContainerItemInfo, bag, slot) end
+            if type(api.GetContainerItemInfo) == "function" then ok, info = pcall(reader or api.GetContainerItemInfo, bag, slot) end
             if not ok or not Suite.IsReadable(info) then snapshot.incomplete = true
             elseif info == nil then
                 local read, id = false, nil
@@ -291,6 +293,9 @@ function Items:Scan()
     end
     table.sort(snapshot.list, function(a, b) return a.name:lower() < b.name:lower() end)
     table.sort(snapshot.carried, function(a, b) return a.name:lower() < b.name:lower() end)
+    if pass and not snapshot.incomplete and not snapshot.carriedIncomplete and not next(snapshot.pendingByID) then
+        pass.supplies = snapshot
+    end
     return snapshot
 end
 

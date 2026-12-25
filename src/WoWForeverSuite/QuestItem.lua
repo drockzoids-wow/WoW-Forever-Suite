@@ -250,8 +250,17 @@ function QuestItem:UpdateCooldown()
         cooldown:SetCooldown(start, duration)
     else cooldown:Clear() end
 end
+local function DeferRefresh(self)
+    Suite.pending.questItemRefresh = function()
+        if not self.active or self.shuttingDown then return end
+        self:StopDrag(false)
+        self:Refresh()
+        self.recovered = true
+    end
+end
+
 function QuestItem:Refresh()
-    if InCombatLockdown() then Suite.pending.questItemRefresh = function() self:Refresh() end; return end
+    if InCombatLockdown() then DeferRefresh(self); return end
     if not self:Enabled() or not self.active then
         self.candidate = nil
         if self.button then self.button:SetAttribute("type1", nil); self.button:SetAttribute("macrotext1", nil); self.button:Hide() end
@@ -279,7 +288,7 @@ function QuestItem:Cancel()
 end
 function QuestItem:Queue()
     if not self.active or not self:Enabled() or self.shuttingDown then return end
-    if InCombatLockdown() then Suite.pending.questItemRefresh = function() self:Refresh() end; return end
+    if InCombatLockdown() then DeferRefresh(self); return end
     if not self.timer and C_Timer and type(C_Timer.NewTimer) == "function" then
         self.timer = C_Timer.NewTimer(0.12, function()
             self.timer = nil
@@ -301,12 +310,16 @@ function QuestItem:MovingScan()
 end
 function QuestItem:OnEvent(event)
     if event == "PLAYER_LOGOUT" then self.shuttingDown = true; self:Cancel(); self:HideTooltip(); return end
-    if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_DEAD" then self:Cancel(); self:HideTooltip(); return end
+    if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_DEAD" then self.recovered = nil; self:Cancel(); self:HideTooltip(); return end
     if event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then self:UpdateCooldown(); return end
     if event == "PLAYER_STARTED_MOVING" then self.traveling = true; self:MovingScan()
     elseif event == "PLAYER_STOPPED_MOVING" then
         self.traveling = nil; if self.moveTimer then self.moveTimer:Cancel(); self.moveTimer = nil end
-    elseif event == "PLAYER_REGEN_ENABLED" then self:StopDrag(false); self:MovingScan()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        self:StopDrag(false); self:MovingScan()
+        -- The core pending-work listener and this frame see the same event
+        -- in either order. Only one of them needs to rebuild the action.
+        if self.recovered or Suite.pending.questItemRefresh then self.recovered = nil; return end
     elseif event == "PLAYER_ENTERING_WORLD" then
         local speed = Read(GetUnitSpeed, "player")
         self.traveling = Number(speed) and speed > 0 or nil; self:MovingScan()

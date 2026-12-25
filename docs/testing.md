@@ -1,5 +1,92 @@
 # Forever Suite in game testing
 
+## December 25 project page link pending in game
+
+Record the build and Interface. Find Visit Project Page via search and Suite Settings → Support at compact and standard density. Click it and press Ctrl+C. Paste into an external editor and check for exactly `https://www.curseforge.com/wow/addons/wow-forever-suite`. Check the complete link fits, Escape and the close button release focus, and changing pages, hiding settings or entering combat dismisses the dialog without reopening it. Check the support report still opens separately.
+
+## December 25 Shadow Protection shortcut pending in game
+
+Record the running build and Interface. Bind the learned Shadow Protection rank to a visible button, enable combat and expiry reminders, and confirm the normal shortcut. Enter combat with the aura about to expire. At eight seconds check the key at upper right and the native countdown in the center. Refresh early and confirm both disappear. Let it expire on another pull and verify the missing icon keeps its live shortcut. Change pages in combat and check that a stale warning key hides, returns on the original page and updates after combat. Check Lua errors and taint logs on entry, paging, expiry and exit.
+
+## December 25 healing rank checks pending in game
+
+Record build and Interface. Verify the heal option starts off on new and existing profiles. Enable it alone, reload and put Flash Heal Rank 3 on a Blizzard button. Compare levels 21 and 22 with Rank 2 learned. Expect Rank 2 then the original Rank 3. Confirm a lower button stays lower, and a level 5 recipient leaves the original action when no Flash Heal qualifies. Compare actual casts with the option off to establish native level restrictions.
+
+Check Renew versus Shadow Word: Pain, Greater Heal versus Mind Blast, Healing Wave versus Lightning Bolt, and Healing Touch with form cancellation and Nature's Swiftness. Check friendly mouseover, friendly target, hostile branch, self fallback, fixed macro ranks and a changed macro before the next scan. Check Holy Shock and Penance on hostile targets with friendly mouseover. Confirm unchanged action slots and macros, normal combat and modifier presses, ranking after combat, no duplicate casts or blocked actions, and reachable proc preview controls.
+
+## December 25 buff rank checks pending in game
+
+First leave Keep buff buttons at highest rank off for the downranking-only test below. Then enable it with an older Fortitude rank on two pages and an adjacent #showtooltip macro. Verify both direct slots immediately show the highest learned rank, including after reload. Train the next rank with no friendly target, check the actual spell IDs and cast in combat on an eligible player. Repeat with downranking disabled. Test training with a busy cursor and entering combat before the update, then verify replacement after both clear. Confirm no displaced cursor spell, changed bindings, macro edits or blocked actions. Disable the setting and verify upgraded slots persist. Record build, Interface and taint results.
+
+With automatic downranking enabled, leave Fortitude Rank 3 on the bar while training Rank 4. Compare that button and the existing unranked mouseover → target → self macro on level 25 and 26 players. Check the actual aura for Rank 3 and 4 respectively. Clear both recipients to test macro self-casting. Test Mark and Thorns from druid form with /cancelform. Edit the macro to a fixed rank and back, reload, and repeat. Verify combat and modified presses use the original action, with unchanged slots, macros and bindings and no blocked or duplicate casts. Record build and Interface.
+
+## December 25 second optimization pass pending in game
+
+1. Reload the development build and start `/wfsmemory profile` out of combat. This starts its own watch. Keep the first two minutes quiet, then repeat the bank, auction, mail, flight, combat and looting sequence. Record build and Interface. Check `/wfsmemory watch status` after a few intervals. If the heap counter is unavailable, expect method call counts alone.
+2. Use `/wfsmemory watch stop` and reload to save. Capture the log before starting another watch. Compare intervals around bag events and combat exit against quiet periods. Look for repeated high exclusive deltas and call counts across multiple intervals. Confirm a regular watch still runs without wrappers. Check the taint log and Lua errors.
+3. With supplies, camp items, weapon reminders and inventory tracking together, move a stack, loot an uncached item and consume a supply. Compare counts, slot links, macro selection and reminders before and after reload. Repeat with inventory tracking disabled. Check a tooltip-only container still opens when ready, item levels appear after loading, and disabling one feature cannot cancel another feature’s updates.
+4. Enter and leave combat in a party while a quest item changes. Check that the shortcut updates, the combat grid hides at peace, and range and aura indicators are correct in the next fight.
+
+## December 25 memory comparison
+
+First run recorded on build 71619, Interface 16001. The 24m34s trace includes one flight, bank use and combat. The counter returned to 20.45 MiB at logout. See the December 25 development notes for peak timings. Module attribution, repeat-route comparison and visual checks remain open.
+
+1. Record build, Interface, Suite version and enabled features. On the development build after reload, run `/wfsmemory watch` once. Stay grounded for two minutes, take a multi-stop flight, wait two minutes after landing and repeat the route if practical. Keep map and bags closed for the first comparison. Check the destination, distance, ETA and dismissal. Use `/wfsmemory watch status` to check progress. Stop with `/wfsmemory watch stop` and reload to save the trace. Compare five-second samples and low points after shared heap drops across grounded and onTaxi intervals. An absent flag is unknown. A new watch replaces the previous trace.
+2. Separately test a merchant with uncached gear, looting before metadata loads, a bag change, a bank visit, bank close and reload. Confirm counts, icons, slot links, bank snapshots and loot value recover without double counting. With Auto Open enabled check resumption after the player's channel ends. Check sleeping bag threshold alerts, conditional buff macros and pinned meter positions.
+3. Open fully explored terrain before a partially explored zone with outlines on. Check discovered areas stay clear and unexplored borders draw. Switch maps during combat and verify recovery afterward. Repeat visits should reuse regions. Check Lua errors and taint logs.
+
+## Sleeping bag warnings — pending in game
+
+Drag the sample by its icon and text, holding for over five seconds. Check for steady visibility during drag and outlined text and an Overpower-style glow around only the bag icon over bright and dark terrain. Check the glow with Proc Alerts off and confirm it stops on dismissal without flashing the text. Release, move Buff Reminders, reload and retest. Verify the new independent position persists, a live warning passes clicks through, and combat entry during drag cancels the move. Ctrl-right-click the test sample to restore automatic placement before testing separation.
+
+With warnings off and no buff, open `/wfs camping` outside combat. Click **Test notification**. Confirm the five-minute sample moves gently above Settings, fades in over one second, stays steady for three seconds and fades out over the last second, a second click restarts it, and it disappears after five seconds. Repeat with warnings enabled and verify the next real warning still fires on time.
+
+1. Record build and Interface. Enable Sleeping bag warnings in Camping with the camping bar and Buff Reminders off. Confirm no notice without Well-Rested. Gain the buff and leave camp.
+2. At 30, 15 and 5 minutes remaining and expiry, check for one gently bouncing bag notice with no blinking lasting five seconds. Check combat, blocked actions, and no idle icon. Refresh before a threshold and reload between thresholds. Check for stale or repeated notices.
+3. Move Buff Reminders near the top and sides, try small and large scales and multiple rows. Check separation above the bar or below it near the top edge. Disable during a warning and verify immediate dismissal and no further notices.
+
+## Cozy Sleeping Bag — pending in game
+
+Record build and Interface. Carry a ready Cozy Sleeping Bag and approach a campfire with Camping bar enabled. Check that nothing casts on arrival. Aim away from your character and click the bag once. Confirm placement at your feet without a targeting circle, cooldown display and unchanged Rest pose. Bank the bag and revisit camp. Verify the icon disappears, other objects retain normal targeting and combat transitions produce no blocked actions.
+
+## Flight, reputation and chat recovery — pending in game
+
+Record build and Interface. Test a fresh character and a character with existing saved data.
+
+1. Reload during a multi-leg flight. Check the destination, centered yardage and remaining time against the original route. Verify the bar clears on landing. Automated checks simulate failed, missing and restricted taxi reads.
+2. Enable zone reputation and enter a mapped zone. Change the watched faction manually and check that ordinary faction updates leave it alone. Check that a new gain can switch it again. Automated checks simulate a transient error, silent rejection, manual selection during retry and disabling the feature.
+3. Enable saved chat, receive ordinary messages and item links, then reload. Confirm order and link behavior. Lines with hidden-name markers should be absent from replay and Chat Copy. Automated checks use synthetic markers only.
+
+## DrockMacroManager 0.2.1 friendly targeting — pending in game
+
+Record build, Interface and locale. With different living allies selected and under the pointer, check buffs, heals and dispels on Druid, Mage, Paladin, Priest, Shaman and Warlock. Verify mouseover priority, selected ally fallback without a friendly mouseover, then self or offensive fallback where allowed. Check form cancellation for direct Druid heals and buffs, Renew and Quick Heal. Check Light's Vigil with and without the talent, Felhunter Devour Magic, Shift cures, the full-length Priest Heal or Flay macro and Druid form attacks. Compare a separate auto-rank recipe to confirm its existing behavior.
+
+Check a fresh character and a reload with a previous Suite-owned buff. Verify automatic updates reuse the same General slot, manual edits require review, uncreated recipes stay uncreated and key bindings remain intact. Check FS Bless Sac and the Warlock's FS Sacrifice coexist. On Priest, scroll to the tenth custom item with all groups expanded.
+
+## Transport timers — pending in game
+
+Drag the bar clear of the guide arrow during a taxi ride. Check the yardage and countdown continue, then reload and verify the placement at a dock and after changing UI scale. Shift-drag without changing the timing, then Shift-click normally to correct it. Verify hiding or entering combat mid-drag keeps the last saved location. Plain right-click preserves it. Ctrl-right-click restores top center through reload.
+
+Check one switch under World Map. Verify fresh profiles start off, a profile with any old timer enabled starts on, and a later opt-out survives reload. Check all four modes without changing the switch. Compare frame times with the setting off and on while stationary away from stops, running, flying and waiting by a zeppelin master.
+
+### Flight path landing timer
+
+Check the white destination, centered orange yards and gold “Landing in” time at normal and reduced UI scales. Try a long name and a five-digit distance. On a flight to Rut'theran Village compare yardage against a waypoint at the landing point. Check for smooth changes, including increases on turns away from the destination. Check that an early landing switches the yardage immediately and missing positions hide it. Compare frame times during flight and after landing. Check the next-stop estimate after two matching samples. At a dock, look for the teal arrival or departure time with no leftover flight distance.
+
+Record build, booked route, talent and timing error. Book with timers off, then enable in flight. Check time remaining and next-stop requests. Reload without a saved booking and check for flight status followed by a next-stop estimate where the route is identifiable. Open and cancel the map, then take a direct flight. Confirm visibility only while on a taxi. On a three-leg flight check final destination and request the next stop before the first connection. Repeat after passing the first connection and after a UI reload. Check that the displayed destination, remaining time and actual landing agree. Check Frequent Flier, long names, an early request near a connection, disabling in flight, and landing near a dock. Confirm activeFlight clears at landing and other character data survives reload.
+
+### Deeprun Tram arrival timer
+
+At both terminals, check the entrance, outer boarding edges, middle platform, ramps and pits. Verify the middle shows the boarding or next car and switches sides after departure. Check portal and far side labels against the actual cars. Confirm the timer disappears when boarding and stays hidden through the tunnel. Shift-click at arrival, check the other track remains independent and reload. Disable on a platform and verify immediate hiding. Check the World Map settings and opacity slider at small UI scale.
+
+### Zeppelin arrival timer
+
+Record build and realm. Test both arms of Orgrimmar, Undercity and Grom'gol. Walk underneath each platform, climb the stairs and cross the center without a bar. Verify the correct destination near each master. Check friendly plates on and off, hover over the master if needed, move the mouse to the bar, Shift-click at arrival and compare the next cycle. Jump down, board and depart, reload on the platform, enter combat, and disable the option. Check for stale bars, errors and timing drift. Verify boat behavior at Ratchet.
+
+### Boat arrival timer
+
+Record build, realm, dock and observed timing error. Enable Transport timers, reload and approach Ratchet from town. Check the bar appears at boarding range, hides on retreat, swimming and sailing away, and stays hidden at the base of a zeppelin tower. Check separate piers at Menethil and Auberdine and the longest destination at Valanaar at small UI scale. Shift-click as the ship stops, watch departure and the next arrival, then reload to clear calibration. Disable at the dock and check immediate hiding. Check login and zoning in combat for errors.
+
 ## 1.0.43 release review — December 24, 2026
 
 The release guard passed with development diagnostics set aside. Both TOCs matched. Lua 5.1 syntax passed for 101 files, with 62,674 behavior checks and 2,718 profession skill states passing. All 114 ZIP files matched the release source byte for byte. The install folder, Interface and both SavedVariables names match 1.0.42. ClassMacroPacks.lua is the only new file.

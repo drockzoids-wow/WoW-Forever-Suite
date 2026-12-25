@@ -897,6 +897,8 @@ do
     recycled:SetItemButtonQuality(2, "lateGear")
     equal(record.level.text, "", "uncached gear does not retain an old level")
     equal(loads[1001], 1, "missing gear data is requested once")
+    Suite.Items.events.OnEvent(Suite.Items.events, "GET_ITEM_INFO_RECEIVED", 987654)
+    equal(#queued, 0, "unrelated cached items skip the level-label pass")
     items.lateGear = { level = 22, equip = "INVTYPE_HEAD", stats = {} }
     Suite.Items.events.OnEvent(Suite.Items.events, "GET_ITEM_INFO_RECEIVED", 1001)
     local refreshes = queued; queued = {}
@@ -1816,6 +1818,8 @@ assert(loadfile("tests/scrollbars_spec.lua"))(Suite, equal, Frame, function(valu
 assert(loadfile("tests/gui_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/workspace_layout_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/qol_trio_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
+assert(loadfile("tests/boat_timer_spec.lua"))(Suite, equal)
+assert(loadfile("tests/flight_timer_spec.lua"))(Suite, equal)
 assert(loadfile("tests/audio_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/autoopen_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/leveling_spec.lua"))(Suite, equal, Frame, function(value) combat = value end, frames[1])

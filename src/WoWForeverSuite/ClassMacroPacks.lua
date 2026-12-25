@@ -32,6 +32,12 @@ Add("WARRIOR", "warriorHowlOrSnare", "Howl or Snare", "Piercing Howl / Hamstring
     "Use Piercing Howl if learned. Otherwise Hamstring an enemy mouseover or target.",
     "#showtooltip\n/cast [known:Piercing Howl] Piercing Howl; [@mouseover,harm,nodead][] Hamstring")
 
+Add("PALADIN", "paladinLightsVigil", "Light's Vigil", "Light's Vigil",
+    "If learned, cast Light's Vigil on a living friendly mouseover, then a living friendly target, then yourself.",
+    "#showtooltip\n/cast [known:Light's Vigil,@mouseover,help,nodead][known:Light's Vigil,@target,help,nodead][known:Light's Vigil,@player] Light's Vigil")
+Add("PALADIN", "paladinLightStrike", "Light Strike", "Holy Light / Holy Strike",
+    "Heal a friendly mouseover or target. Otherwise use Holy Strike. Start melee without a friendly target if Holy Strike is unknown.",
+    "#showtooltip\n/startattack [noknown:Holy Strike,nohelp]\n/cast [@mouseover,help,nodead] Holy Light; [@target,help,nodead] Holy Light; Holy Strike")
 Add("PALADIN", "paladinHealOrJudge", "Heal or Judge", "Flash of Light / Judgement",
     "Heal a friendly mouseover or target with Flash of Light or Holy Light. Otherwise use Judgement.",
     "#showtooltip\n/cast [known:Flash of Light,@mouseover,help,nodead][known:Flash of Light,@target,help,nodead] Flash of Light; [@mouseover,help,nodead][@target,help,nodead] Holy Light; Judgement")
@@ -89,6 +95,12 @@ Add("ROGUE", "rogueStealth", "Stealth", "Stealth",
     "Enter Stealth without toggling it off on a second press.",
     "#showtooltip\n/cast !Stealth")
 
+Add("PRIEST", "priestPrayerNova", "Prayer Nova", "Prayer of Healing / Holy Nova",
+    "Use Prayer of Healing on a friendly mouseover or target. Otherwise use Holy Nova.",
+    "#showtooltip\n/cast [@mouseover,help,nodead] Prayer of Healing; [@target,help,nodead] Prayer of Healing; Holy Nova")
+Add("PRIEST", "priestQuickHeal", "Quick Heal", "Flash Heal / Lesser Heal",
+    "Leave form first. Use Flash Heal if learned, otherwise Lesser Heal. Prefer a friendly mouseover, then target, then yourself.",
+    "#showtooltip\n/cancelform\n/cast [known:Flash Heal,@mouseover,help,nodead][known:Flash Heal,@target,help,nodead][known:Flash Heal,@player] Flash Heal; [@mouseover,help,nodead][@target,help,nodead][@player] Lesser Heal")
 Add("PRIEST", "priestHealOrFlay", "Heal or Flay", "Fast heal / Mind Flay / Smite",
     "Flash Heal or Lesser Heal a friendly mouseover or target. Otherwise channel Mind Flay or cast Smite until learned. Hold Alt to shoot.",
     "#showtooltip\n/cast [mod:alt] !Shoot; [known:Flash Heal,@mouseover,help,nodead][known:Flash Heal,@target,help,nodead] Flash Heal; [@mouseover,help,nodead][@target,help,nodead] Lesser Heal; [known:Mind Flay,nochanneling] Mind Flay; [noknown:Mind Flay] Smite")
@@ -100,10 +112,10 @@ Add("PRIEST", "priestRenewOrPain", "Renew or Pain", "Renew / Shadow Word: Pain",
     "#showtooltip\n/cast [@mouseover,help,nodead] Renew; [@target,help,nodead] Renew; [@mouseover,harm,nodead][] Shadow Word: Pain")
 Add("PRIEST", "priestPenanceFire", "Penance Fire", "Penance / Holy Fire",
     "Use Penance if known, favoring a friendly mouseover or target. Otherwise cast Holy Fire.",
-    "#showtooltip\n/cast [known:Penance,@mouseover,help,nodead][known:Penance,help,nodead][known:Penance] Penance; Holy Fire")
+    "#showtooltip\n/cast [known:Penance,@mouseover,help,nodead][known:Penance,@target,help,nodead][known:Penance] Penance; Holy Fire")
 Add("PRIEST", "priestDispelCure", "Dispel Cure", "Dispel Magic / Cure Disease",
     "Dispel Magic on a friendly mouseover, target or yourself. Hold Shift for Cure Disease.",
-    "#showtooltip\n/cast [mod:shift,@mouseover,exists,help,nodead] Cure Disease; [mod:shift,help,nodead] Cure Disease; [mod:shift,@player] Cure Disease; [@mouseover,exists,help,nodead] Dispel Magic; [help,nodead] Dispel Magic; [@player] Dispel Magic")
+    "#showtooltip\n/cast [mod:shift,@mouseover,help,nodead] Cure Disease; [mod:shift,@target,help,nodead] Cure Disease; [mod:shift,@player] Cure Disease; [@mouseover,help,nodead] Dispel Magic; [@target,help,nodead] Dispel Magic; [@player] Dispel Magic")
 Add("PRIEST", "priestResurrection", "Resurrection", "Resurrection",
     "Resurrect a dead friendly mouseover or target.",
     "#showtooltip\n/cast [@mouseover,help,dead][@target,help,dead] Resurrection")
@@ -112,14 +124,14 @@ Add("SHAMAN", "shamanWaveOrBolt", "Wave or Bolt", "Healing Wave / Lightning Bolt
     "Heal a friendly mouseover or target. Otherwise cast Lightning Bolt.",
     "#showtooltip\n/cast [@mouseover,help,nodead] Healing Wave; [@target,help,nodead] Healing Wave; Lightning Bolt")
 Add("SHAMAN", "shamanWaveStrike", "Wave Strike", "Fast heal / Stormstrike",
-    "Heal a friendly mouseover or target with Lesser Healing Wave or Healing Wave. Otherwise use Stormstrike or Lightning Bolt until learned.",
-    "#showtooltip\n/cast [known:Lesser Healing Wave,@mouseover,help,nodead][known:Lesser Healing Wave,help,nodead] Lesser Healing Wave; [@mouseover,help,nodead][help,nodead] Healing Wave; [known:Stormstrike] Stormstrike; Lightning Bolt")
+    "Heal a friendly mouseover or target with Lesser Healing Wave or Healing Wave. Otherwise use Stormstrike if learned.",
+    "#showtooltip\n/cast [known:Lesser Healing Wave,@mouseover,help,nodead][known:Lesser Healing Wave,@target,help,nodead] Lesser Healing Wave; [@mouseover,help,nodead][@target,help,nodead] Healing Wave; [known:Stormstrike] Stormstrike")
 Add("SHAMAN", "shamanTideOrFlame", "Tide or Flame", "Riptide / Flame Shock",
     "Riptide a friendly mouseover or target if learned. Otherwise cast Flame Shock.",
     "#showtooltip\n/cast [known:Riptide,@mouseover,help,nodead][known:Riptide,@target,help,nodead] Riptide; Flame Shock")
 Add("SHAMAN", "shamanCureToxins", "Cure Toxins", "Cure Poison / Cure Disease",
     "Cure Poison on a friendly mouseover, target or yourself. Hold Shift for Cure Disease.",
-    "#showtooltip\n/cast [mod:shift,@mouseover,exists,help,nodead] Cure Disease; [mod:shift,help,nodead] Cure Disease; [mod:shift,@player] Cure Disease; [@mouseover,exists,help,nodead] Cure Poison; [help,nodead] Cure Poison; [@player] Cure Poison")
+    "#showtooltip\n/cast [mod:shift,@mouseover,help,nodead] Cure Disease; [mod:shift,@target,help,nodead] Cure Disease; [mod:shift,@player] Cure Disease; [@mouseover,help,nodead] Cure Poison; [@target,help,nodead] Cure Poison; [@player] Cure Poison")
 Add("SHAMAN", "shamanWaterShield", "Water Shield", "Water / Lightning Shield",
     "Use Water Shield if learned, otherwise Lightning Shield.",
     "#showtooltip\n/cast [known:Water Shield] Water Shield; Lightning Shield")
@@ -165,15 +177,27 @@ Add("WARLOCK", "warlockDemonArmor", "Demon Armor", "Demon Armor / Demon Skin",
     "Use Demon Armor if learned, otherwise Demon Skin.",
     "#showtooltip\n/cast [known:Demon Armor] Demon Armor; Demon Skin")
 
+Add("DRUID", "druidSwipeGrowth", "Swipe Growth", "Swipe / Wild Growth / Hurricane",
+    "Bear uses Swipe. Unshifted, use Wild Growth if learned on a friendly mouseover or target. Otherwise cast Hurricane unshifted or in Moonkin Form.",
+    "#showtooltip\n/cast [form:1] Swipe; [noform,known:Wild Growth,@mouseover,help,nodead][noform,known:Wild Growth,@target,help,nodead] Wild Growth; [noform][form:5] Hurricane")
+Add("DRUID", "druidBiteMend", "Bite or Mend", "Ferocious Bite / Swiftmend / Maul",
+    "Cat uses Ferocious Bite and Bear uses Maul. Unshifted, use Swiftmend if learned on a friendly mouseover or target.",
+    "#showtooltip\n/startattack [form:1/3,nostealth]\n/cast [form:3] Ferocious Bite; [noform,known:Swiftmend,@mouseover,help,nodead][noform,known:Swiftmend,@target,help,nodead] Swiftmend; [form:1] !Maul")
+Add("DRUID", "druidFeralStar", "Feral Star", "Ravage / Shred / Regrowth / Starfire",
+    "In Cat Form use Ravage from stealth or Shred. Unshifted, use Regrowth on a friendly mouseover or target. Otherwise cast Starfire unshifted or in Moonkin Form.",
+    "#showtooltip\n/startattack [form:1/3,nostealth]\n/cast [form:3,stealth] Ravage; [form:3] Shred; [noform,@mouseover,help,nodead][noform,@target,help,nodead] Regrowth; [noform][form:5] Starfire")
+Add("DRUID", "druidFeralMoon", "Feral Moon", "Roar / Pounce / Rake / Rejuvenation / Moonfire",
+    "Bear uses Demoralizing Roar. Cat uses Pounce from stealth or Rake. Unshifted, use Rejuvenation on a friendly mouseover or target. Otherwise cast Moonfire unshifted or in Moonkin Form.",
+    "#showtooltip\n/startattack [form:1/3,nostealth]\n/cast [form:1] Demoralizing Roar; [form:3,stealth] Pounce; [form:3] Rake; [noform,@mouseover,help,nodead][noform,@target,help,nodead] Rejuvenation; [noform][form:5] Moonfire")
 Add("DRUID", "druidFeralWrath", "Feral Wrath", "Feral / Healing Touch / Wrath",
     "Bear (1) uses Lacerate or Maul, Cat (3) uses Primal Bite or Claw. Unshifted, heal a friendly mouseover or target. Otherwise cast Wrath unshifted or in Moonkin (5).",
-    "#showtooltip\n/startattack [form:1/3,nostealth]\n/cast [form:1,known:Lacerate] Lacerate; [form:1] Maul; [form:3,known:Primal Bite] Primal Bite; [form:3] Claw; [noform,@mouseover,help,nodead][noform,help,nodead] Healing Touch; [noform][form:5] Wrath")
+    "#showtooltip\n/startattack [form:1/3,nostealth]\n/cast [form:1,known:Lacerate] Lacerate; [form:1] Maul; [form:3,known:Primal Bite] Primal Bite; [form:3] Claw; [noform,@mouseover,help,nodead][noform,@target,help,nodead] Healing Touch; [noform][form:5] Wrath")
 Add("DRUID", "druidBearBash", "Bear Bash", "Bear Form / Bash",
     "Enter Dire Bear or Bear Form (1), then press again to Bash an enemy mouseover or target.",
     "#showtooltip\n/cast [noform:1,known:Dire Bear Form] Dire Bear Form; [noform:1] Bear Form; [@mouseover,harm,nodead][] Bash")
 Add("DRUID", "druidPoisonCurse", "Poison Curse", "Cure Poison / Remove Curse",
     "Leave form and Cure Poison on a friendly mouseover, target or yourself. Hold Shift for Remove Curse.",
-    "#showtooltip\n/cancelform\n/cast [mod:shift,@mouseover,exists,help,nodead] Remove Curse; [mod:shift,help,nodead] Remove Curse; [mod:shift,@player] Remove Curse; [@mouseover,exists,help,nodead] Cure Poison; [help,nodead] Cure Poison; [@player] Cure Poison")
+    "#showtooltip\n/cancelform\n/cast [mod:shift,@mouseover,help,nodead] Remove Curse; [mod:shift,@target,help,nodead] Remove Curse; [mod:shift,@player] Remove Curse; [@mouseover,help,nodead] Cure Poison; [@target,help,nodead] Cure Poison; [@player] Cure Poison")
 Add("DRUID", "druidTravelCharge", "Travel Charge", "Feral Charge / travel forms",
     "Charge in combat as Bear (1) if learned. Otherwise prefer Aquatic Form while swimming, Travel Form outdoors outside combat, then Cat Form.",
     "#showtooltip\n/cast [form:1,combat,known:Feral Charge] Feral Charge; [swimming,known:Aquatic Form] !Aquatic Form; [outdoors,nocombat,known:Travel Form] !Travel Form; [known:Cat Form] !Cat Form")

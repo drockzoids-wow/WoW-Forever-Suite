@@ -266,8 +266,7 @@ function Combat:PreparePresence(record, row, member)
         row.presence = container
         local art = self:Visuals(record, MissingClip(row.display, container, cell), MissingClip(row.tooltip, container, cell))
         row.missingArt = art
-        -- Live shortcuts and swipes belong to the missing-aura display.
-        -- The expiry display uses restricted duration text to drive its clip.
+        -- Only the missing-aura display accepts live text and swipe changes.
         local plate = art.plate
         plate.icon = art.icon
         Timers:Create(plate)
@@ -319,6 +318,15 @@ function Combat:PrepareExpiry(record, row, member)
                 -- owns the countdown after the aura provider restricts access.
                 row.expiryArt = self:Visuals(record, WarningClip(PresentClip(row.display, container), gate),
                     WarningClip(PresentClip(row.tooltip, container), gate))
+                -- Keep a public parent above the two native clips. A changed
+                -- action page can hide a stale key without touching gated text.
+                local host = CreateFrame("Frame", nil, row.display, CLIP)
+                host:SetAllPoints(cell)
+                host:EnableMouse(false)
+                host:Hide()
+                local warning = WarningClip(PresentClip(host, container), gate)
+                row.expiryKeyLabel = Suite.MissingBuffs:BindingLabel(warning, cell)
+                row.expiryKeyHost = host
                 if type(button.SetDurationCooldown) == "function" then
                     local clip = Clip(WarningClip(button, gate))
                     clip:SetAllPoints(row.clock)
@@ -343,6 +351,19 @@ function Combat:PrepareExpiry(record, row, member)
     end
     row.expiryUnit, row.expiryIDs, row.warning = member.unit, member.ids, member.warning
     container:SetEnabled(true)
+end
+
+local function UpdateShortcuts(row, id)
+    local key = Suite.MissingBuffs:ActionBinding(id)
+    row.cooldownPlate.bindingLabel:SetText(key or "")
+    if not row.expiryKeyHost then return end
+    -- The native duration anchor restricts writes during combat. Prepare
+    -- text at peace and let the renderer reveal it alongside the countdown.
+    if not InCombatLockdown() and row.preparedKey ~= key then
+        row.expiryKeyLabel:SetText(key or "")
+        row.preparedKey = key
+    end
+    row.expiryKeyHost:SetShown(row.expiryEnabled and key ~= nil and row.preparedKey == key)
 end
 
 local function HideRow(row)
@@ -441,7 +462,8 @@ function Combat:Build(descriptor, size, index, signature)
                     self.expiryFailure = Read(reason, "string") and reason:sub(1, 240) or "Native expiry binding unavailable"
                 end
             end
-            Suite.MissingBuffs:Hotkey(row.cooldownPlate, member.spellID or descriptor.spell.id)
+            row.expiryEnabled = expiry
+            UpdateShortcuts(row, member.spellID or descriptor.spell.id)
             if row.expiryArt then
                 row.expiryArt.display:SetShown(expiry)
                 row.expiryArt.tooltip:SetShown(expiry)
@@ -583,7 +605,7 @@ function Combat:UpdateBindingLabels()
         for index, member in ipairs(record.descriptor.members) do
             local row = record.rangeGates[index]
             local id = member.spellID or record.descriptor.spell.id
-            Suite.MissingBuffs:Hotkey(row.cooldownPlate, id)
+            UpdateShortcuts(row, id)
         end
     end
 end
@@ -601,23 +623,25 @@ function Combat:UpdateCooldowns(cooldownEvent, rebind)
 end
 
 function Combat:RefreshVisibility(event)
-    if InCombatLockdown() then self:SetPreview(false) end
+    local inCombat = InCombatLockdown()
+    if inCombat then self:SetPreview(false) end
     if not self.frame then return end
-    if InCombatLockdown() then
-        if event == "PLAYER_ENTERING_WORLD" then
-            self.suspended = true
-        elseif event == "GROUP_ROSTER_UPDATE" or event == "UNIT_CONNECTION" then
-            -- Notifications do not imply that a prepared unit token changed.
-            -- Only public identity is checked here, never aura/display state.
-            for _, key in ipairs(self.order or {}) do
-                for _, member in ipairs(self.records[key].descriptor.members) do
-                    local guid = Call(UnitGUID, member.unit)
-                    if not Read(guid, "string") or guid ~= member.guid then self.suspended = true end
-                end
+    -- The host hides every row together. Re-evaluate range on combat
+    -- entry instead of querying the entire roster while at peace.
+    if not inCombat then self.frame:Hide(); return end
+    if event == "PLAYER_ENTERING_WORLD" then
+        self.suspended = true
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "UNIT_CONNECTION" then
+        -- Notifications do not imply that a prepared unit token changed.
+        -- Only public identity is checked here, never aura/display state.
+        for _, key in ipairs(self.order or {}) do
+            for _, member in ipairs(self.records[key].descriptor.members) do
+                local guid = Call(UnitGUID, member.unit)
+                if not Read(guid, "string") or guid ~= member.guid then self.suspended = true end
             end
         end
     end
-    local allowed = InCombatLockdown() and Enabled() and not self.suspended and (self.count or 0) > 0
+    local allowed = Enabled() and not self.suspended and (self.count or 0) > 0
         and Call(UnitIsDeadOrGhost, "player") == false
     for _, key in ipairs(self.order or {}) do
         local record = self.records[key]

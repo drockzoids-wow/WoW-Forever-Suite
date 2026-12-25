@@ -3,7 +3,7 @@ local macros, gui = Suite.Macros, Suite.GUI
 local saved = { db = Suite.macroDB, ownership = Suite.db.macroOwnership, updates = Suite.db.macroUpdates,
     api = C_Spell, selected = gui.macroSelected, collapsed = gui.macroCollapsed, snapshot = macros.snapshot }
 local originalSpells = {};for id, value in pairs(spells) do originalSpells[id] = value end
-local counts = { WARRIOR=21, DRUID=21, MAGE=19, PALADIN=21, PRIEST=21 }
+local counts = { WARRIOR=21, DRUID=26, MAGE=19, PALADIN=27, PRIEST=30, SHAMAN=19 }
 local cases = {
     { "DRUID", "rankBuff1126", 1126, "Mark of the Wild", nil, "rank" },
     { "DRUID", "rankBuff467", 467, "Thorns", nil, "rank" },
@@ -14,19 +14,25 @@ local cases = {
     { "PRIEST", "rankBuff1243", 1243, "Power Word: Fortitude", nil, "rank" },
     { "PRIEST", "rankBuff14752", 14752, "Divine Spirit", nil, "rank" },
     { "PRIEST", "rankBuff976", 976, "Shadow Protection", nil, "rank" },
-    { "DRUID", "druidTouch", 5185, "Healing Touch", "[@mouseover,help,nodead][help,nodead][@player]" },
-    { "DRUID", "druidMark", 1126, "Mark of the Wild", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "DRUID", "druidTouch", 5185, "Healing Touch", "[@mouseover,help,nodead][@target,help,nodead][@player]", "cancelForm" },
+    { "DRUID", "druidMark", 1126, "Mark of the Wild", "[@mouseover,help,nodead][@target,help,nodead][@player]", "cancelForm" },
+    { "DRUID", "druidThorns", 467, "Thorns", "[@mouseover,help,nodead][@target,help,nodead][@player]", "cancelForm" },
     { "DRUID", "druidHibernate", 2637, "Hibernate", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]", "stopattack" },
     { "HUNTER", "hunterMark", 1130, "Hunter's Mark", "[harm,nodead]", "petattack" },
     { "HUNTER", "hunterRaptor", 2973, "Raptor Strike", "[harm,nodead]", "start" },
     { "HUNTER", "hunterWingClip", 2974, "Wing Clip", "[@mouseover,harm,nodead][harm,nodead]" },
-    { "MAGE", "mageIntellect", 1459, "Arcane Intellect", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "MAGE", "mageIntellect", 1459, "Arcane Intellect", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
     { "MAGE", "mageMissiles", 5143, "Arcane Missiles", "[nochanneling,harm,nodead]" },
     { "MAGE", "mageNova", 122, "Frost Nova", "[@player]", "stop" },
-    { "PALADIN", "paladinMight", 19740, "Blessing of Might", "[@mouseover,help,nodead][help,nodead][@player]" },
-    { "PALADIN", "paladinHolyLight", 635, "Holy Light", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "PALADIN", "paladinMight", 19740, "Blessing of Might", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PALADIN", "paladinSacrifice", 6940, "Blessing of Sacrifice", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PALADIN", "paladinWisdom", 19742, "Blessing of Wisdom", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PALADIN", "paladinKings", 20217, "Blessing of Kings", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PALADIN", "paladinHolyLight", 635, "Holy Light", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PALADIN", "paladinHands", 633, "Lay on Hands", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
     { "PALADIN", "paladinRepentance", 20066, "Repentance", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]" },
-    { "PRIEST", "priestRenew", 139, "Renew", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "PRIEST", "priestRenew", 139, "Renew", "[@mouseover,help,nodead][@target,help,nodead][@player]", "cancelForm" },
+    { "PRIEST", "priestMending", 401859, "Prayer of Mending", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
     { "PRIEST", "priestPain", 589, "Shadow Word: Pain", "[@mouseover,harm,nodead][harm,nodead]" },
     { "PRIEST", "priestScream", 8122, "Psychic Scream", "[@player]", "stop" },
     { "ROGUE", "rogueSinister", 1752, "Sinister Strike", "[nostealth,harm,nodead]", "startUnstealthed" },
@@ -41,37 +47,44 @@ local cases = {
     { "WARRIOR", "warriorRend", 772, "Rend", "[harm,nodead]", "start" },
     { "WARRIOR", "warriorHamstring", 1715, "Hamstring", "[harm,nodead]", "start" },
     { "WARRIOR", "warriorDisarm", 676, "Disarm", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]" },
-    { "DRUID", "druidRejuvenation", 774, "Rejuvenation", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "DRUID", "druidRejuvenation", 774, "Rejuvenation", "[@mouseover,help,nodead][@target,help,nodead][@player]", "cancelForm" },
     { "DRUID", "druidRoots", 339, "Entangling Roots", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]" },
     { "HUNTER", "hunterConcussive", 5116, "Concussive Shot", "[@mouseover,harm,nodead][harm,nodead]" },
     { "HUNTER", "hunterAutoShot", 75, "Auto Shot", "[harm,nodead]", "toggle" },
     { "MAGE", "mageBlink", 1953, "Blink", "[@player]", "stop" },
-    { "MAGE", "mageCurse", 475, "Remove Lesser Curse", "[@mouseover,help,nodead][help,nodead][@player]" },
-    { "PALADIN", "paladinFlash", 19750, "Flash of Light", "[@mouseover,help,nodead][help,nodead][@player]" },
-    { "PALADIN", "paladinProtection", 1022, "Blessing of Protection", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "MAGE", "mageCurse", 475, "Remove Lesser Curse", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PALADIN", "paladinFlash", 19750, "Flash of Light", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PALADIN", "paladinProtection", 1022, "Blessing of Protection", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
     { "PRIEST", "priestFlash", 2061, "Flash Heal", "[@mouseover,help,nodead][help,nodead][@player]" },
     { "PRIEST", "priestShackle", 9484, "Shackle Undead", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]" },
     { "ROGUE", "rogueSap", 677, "Sap", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]" },
     { "ROGUE", "rogueVanish", 1856, "Vanish", "[@player]", "stopattack" },
-    { "SHAMAN", "shamanWave", 331, "Healing Wave", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "SHAMAN", "shamanWave", 331, "Healing Wave", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "SHAMAN", "shamanRiptide", 408521, "Riptide", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
     { "SHAMAN", "shamanPurge", 370, "Purge", "[@mouseover,harm,nodead][@focus,harm,nodead][harm,nodead]" },
     { "WARLOCK", "warlockFear", 5782, "Fear", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]" },
     { "WARLOCK", "warlockBanish", 710, "Banish", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]" },
     { "WARRIOR", "warriorPummel", 6552, "Pummel", "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]", "stop" },
     { "WARRIOR", "warriorSunder", 7386, "Sunder Armor", "[harm,nodead]", "start" },
     { "DRUID", "druidProwl", nil, nil, nil, "prowl" },
-    { "DRUID", "druidInnervate", 29166, "Innervate", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "DRUID", "druidInnervate", 29166, "Innervate", "[@mouseover,help,nodead][@target,help,nodead][@player]", "cancelForm" },
     { "DRUID", "druidRebirth", 20484, "Rebirth", "[@mouseover,help,dead][help,dead]" },
     { "MAGE", "mageCounterspell", 2139, "Counterspell", "[@mouseover,harm,nodead][harm,nodead]", "stop" },
     { "MAGE", "magePolymorph", 118, "Polymorph", "[@mouseover,harm,nodead][harm,nodead]" },
     { "PALADIN", "paladinJustice", 853, "Hammer of Justice", "[harm,nodead]", "stop" },
-    { "PALADIN", "paladinFreedom", 1044, "Blessing of Freedom", "[@mouseover,help,nodead][help,nodead][@player]" },
-    { "PRIEST", "priestShield", 17, "Power Word: Shield", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "PALADIN", "paladinFreedom", 1044, "Blessing of Freedom", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PRIEST", "priestShield", 17, "Power Word: Shield", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PRIEST", "priestInfusion", 10060, "Power Infusion", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PRIEST", "priestLevitate", 1706, "Levitate", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PRIEST", "priestFearWard", 6346, "Fear Ward", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PRIEST", "priestFortitude", 1243, "Power Word: Fortitude", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PRIEST", "priestSpirit", 14752, "Divine Spirit", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
+    { "PRIEST", "priestShadowProtection", 976, "Shadow Protection", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
     { "PRIEST", "priestDispel", 527, "Dispel Magic", "[@mouseover,help,nodead][@mouseover,harm,nodead][help,nodead][harm,nodead][@player]" },
     { "ROGUE", "rogueKick", 1766, "Kick", "[@mouseover,harm,nodead][harm,nodead]" },
     { "ROGUE", "rogueBlind", 2094, "Blind", "[@mouseover,harm,nodead][harm,nodead]" },
     { "SHAMAN", "shamanShock", 8042, "Earth Shock", "[@mouseover,harm,nodead][harm,nodead]", "stop" },
-    { "SHAMAN", "shamanChainHeal", 1064, "Chain Heal", "[@mouseover,help,nodead][help,nodead][@player]" },
+    { "SHAMAN", "shamanChainHeal", 1064, "Chain Heal", "[@mouseover,help,nodead][@target,help,nodead][@player]" },
     { "WARLOCK", "warlockRecall", nil, nil, nil, "recall" },
     { "WARLOCK", "warlockDrain", 689, "Drain Life", "[nochanneling,harm,nodead]" },
     { "WARRIOR", "warriorCharge", nil, nil, nil, "static", "#showtooltip\n/cast [stance:1/2,combat]Berserker Stance\n/cast [stance:3,combat]Intercept\n/cast [stance:2/3,nocombat]Battle Stance\n/cast [stance:1,nocombat]Charge" },
@@ -90,10 +103,10 @@ for _, word in ipairs({ "leveling", "pvp", "hibernate", "repentance", "spell loc
     end
     equal(found, true, "leveling and PvP utilities are discoverable: " .. word)
 end
-equal(macros:VisibleCapacity(), 31, "visible row capacity includes sixteen Warrior recipes and ten item choices")
+equal(macros:VisibleCapacity(), 40, "visible row capacity includes twenty-five Priest recipes and ten item choices")
 local classes, names = {}, {}
 do
-    local seen, perClass = {}, {}
+    local seen, perClass, friendlyPacks = {}, {}, 0
     for _, recipe in ipairs(macros.recipes) do
         equal(seen[recipe.name], nil, "General macro names are unique across all classes: " .. recipe.name)
         equal(macros.byRecipe[recipe.key], recipe, "each macro key resolves to its own recipe")
@@ -105,12 +118,22 @@ do
             local body, _, pending, ready = macros:Generate(entry, { incomplete=true })
             equal(#entry.name <= 16 and entry.name:match("^FS %a%a%a+") ~= nil, true, "descriptive name fits the native limit")
             equal(ready and not pending and body == recipe.body and #body <= 255, true, "class combination fits: " .. entry.name)
+            if body:find("@mouseover,help,nodead", 1, true) then
+                local target = body:find("@target,help,nodead", 1, true) or body:find("[known:Greater Heal,help,nodead]", 1, true)
+                equal(target ~= nil and target > body:find("@mouseover,help,nodead", 1, true), true, "friendly mouseover precedes target for " .. entry.name)
+                friendlyPacks = friendlyPacks + 1
+            end
             equal(body:find("/run",1,true) or body:find("/click",1,true) or body:find("/equip",1,true), nil, "class packs need no scripts, addons or named sets")
         end
     end
+    equal(friendlyPacks, 23, "all mouseover-first English combinations are covered")
     for _, class in ipairs({"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}) do
-        equal(perClass[class], 6, "six new recipes for " .. class)
+        equal(perClass[class], ({ PALADIN=8, PRIEST=8, DRUID=10 })[class] or 6, "English class pack size for " .. class)
     end
+    SetClass("PALADIN")
+    equal(macros:Generate({recipe="paladinLightsVigil"}, {}),
+        "#showtooltip\n/cast [known:Light's Vigil,@mouseover,help,nodead][known:Light's Vigil,@target,help,nodead][known:Light's Vigil,@player] Light's Vigil",
+        "Light's Vigil checks the talent on every mouseover-first branch")
     SetClass("HUNTER")
     for index in pairs(native) do native[index] = nil end
     Suite.db.macroOwnership = {}
@@ -163,6 +186,7 @@ for _, case in ipairs(cases) do
     elseif case[6] == "prowl" then expected = "#showtooltip prowl\n/cast [noform:2] !cat form\n/cast [form:2] prowl"
     else
         expected = "#showtooltip " .. case[4]
+        if case[6] == "cancelForm" then expected = expected .. "\n/cancelform" end
         if case[6] == "stop" then expected = expected .. "\n/stopcasting" end
         if case[6] == "stopattack" then expected = expected .. "\n/stopattack" end
         if case[6] == "petattack" then expected = expected .. "\n/petattack " .. case[5] end
@@ -180,6 +204,17 @@ for _, case in ipairs(cases) do
     local index = macros:Find(entry.name)
     equal(native[index].body, body, "client substitute confirms the exact written body")
     equal(Suite.db.macroOwnership[entry.name], body, "only confirmed text establishes macro ownership")
+    if case[2] == "druidMark" then
+        local previous = "#showtooltip Mark of the Wild\n/cast [@mouseover,help,nodead][help,nodead][@player] Mark of the Wild"
+        native[index].body, Suite.db.macroOwnership[entry.name] = previous, previous
+        macros:Refresh(false)
+        equal(native[index].body, previous, "disabled updates retain the previous Mark macro")
+        Suite.db.macroUpdates = true
+        macros:Refresh(false)
+        equal(native[index].body, body, "owned Mark updates in its existing General slot")
+        equal(Suite.db.macroOwnership[entry.name], body, "updated Mark retains confirmed ownership")
+        Suite.db.macroUpdates = false
+    end
     local retained = macros:Initialize(Suite.macroDB)
     equal(#macros:Entries(), counts[case[1]] or 18, "reload exposes current-class recipes while retaining inactive records")
     for _, candidate in ipairs(retained.entries) do if candidate.recipe == case[2] then entry = candidate end end
@@ -270,16 +305,16 @@ SetClass({ secret = true })
 equal(#macros:Entries(), 5, "restricted class exposes only shared recipes")
 SetClass("UNKNOWN")
 equal(#macros:Entries(), 5, "unsupported classes receive no invented recipes")
-SetClass("WARRIOR");macros:Initialize(nil)
+SetClass("PRIEST");macros:Initialize(nil)
 local lastItem
 for index = 1, 10 do
     lastItem = macros:AddItem()
     equal(lastItem ~= nil, true, "largest class retains every custom-item slot")
 end
-equal(#macros:Entries(), 31, "largest class plus ten custom items fills the bounded row pool")
+equal(#macros:Entries(), 40, "largest class plus ten custom items fills the bounded row pool")
 gui.macroCollapsed = {};gui:Select("macros");gui.macroSelected = lastItem;gui:RefreshMacros()
-equal(gui.macroRows[31].entry, lastItem, "last custom item has a real row in the largest class list")
-equal(gui.macroRows[31]:IsShown(), true, "last row remains available in the expanded list")
+equal(gui.macroRows[40].entry, lastItem, "last custom item has a real row in the largest class list")
+equal(gui.macroRows[40]:IsShown(), true, "last row remains available in the expanded list")
 equal(macros:AddItem(), nil, "larger class library retains the ten-item limit")
 for id in pairs(spells) do spells[id] = nil end
 for id, value in pairs(originalSpells) do spells[id] = value end

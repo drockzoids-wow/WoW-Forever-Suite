@@ -279,6 +279,19 @@ do
     local row = record.rangeGates[1]
     local label = row.cooldownPlate.bindingLabel
     equal(label.text,"CR","combat missing icon shows the action bar's compact keybind")
+    local warningKey = row.expiryKeyLabel
+    equal(warningKey.text, "CR", "expiry shortcut prepared before combat")
+    SetCombat(true); combat:RefreshVisibility()
+    Aura("player", true, 8)
+    equal(Drawn(warningKey), true, "eight-second native warning displays its shortcut")
+    equal(Drawn(label), false, "missing shortcut is clipped during the countdown")
+    Aura("player", true, 120)
+    equal(Drawn(warningKey), false, "refreshing coverage hides the warning shortcut")
+    Aura("player", false, 0)
+    equal(Drawn(warningKey), false, "expiry shortcut disappears with the countdown")
+    equal(Drawn(label), true, "missing shortcut takes over on expiry")
+    Aura("player", true, 8)
+    SetCombat(false); combat:RefreshVisibility()
     local duration = {}
     C_Spell.GetSpellCooldownDuration = function(id, ignoreGCD)
         equal(id, 1461, "combat reminder samples the actual buff spell")
@@ -291,7 +304,9 @@ do
         self.durationObject = value
     end
     command="ACTIONBUTTON2"
-    SetCombat(true); buffs:RefreshBindingLabels(); combat:UpdateCooldowns(true); SetCombat(false)
+    SetCombat(true); buffs:RefreshBindingLabels(); combat:UpdateCooldowns(true)
+    equal(row.expiryKeyHost:IsShown(), false, "a changed binding hides stale expiry text without writing it")
+    SetCombat(false)
     equal(label.text,"","a different effective binding clears the label during combat")
     equal(swipe.durationObject, duration, "a missing combat aura gets the native cooldown")
     equal(row.expiryArt.plate.bindingLabel, nil, "native expiry art has no writable shortcut")
@@ -308,6 +323,7 @@ do
     SetCombat(true)
     buffs:RefreshBindingLabels()
     equal(label.text, "CR", "the macro's cast spell gets the keybind in combat")
+    equal(row.expiryKeyHost:IsShown(), true, "returning to the prepared key restores the warning shortcut")
     local _, source = buffs:ActionBinding(1461)
     equal(source, nil, "an explicit macro tooltip cannot provide another spell's cooldown")
     macro = "#showtooltip Intellect\n/cast Other Spell"
@@ -332,6 +348,8 @@ do
     buffs:RefreshBindingLabels()
     equal(buffs:ActionBinding(nil, 9001, 16), "CR", "a tooltip item ID still resolves the bound coating macro")
     SetCombat(false)
+    buffs:RefreshBindingLabels()
+    equal(warningKey.text, "", "an unbound spell clears the prepared shortcut after combat")
     GetMacroInfo, GetMacroIndexByName, C_ActionBar = oldMacro, oldMacroIndex, oldActionBar
     C_Spell.GetSpellName = nil
     C_Spell.GetSpellCooldownDuration = nil
@@ -621,6 +639,28 @@ do
     SetCombat(false); combat:RefreshVisibility()
     equal(Icons(), 0, "missing Battle Shout disappears on combat exit")
     buffs.Spell = spellLookup
+    Suite.db.missingBuffExpiry = false
+end
+do
+    local lookup, labels = buffs.Spell, buffs.bindingLabels
+    roster[1].class, selectedSpell, selectedName = "PRIEST", 10958, "Shadow Protection"
+    buffs.Spell = function(self, id)
+        if id == 976 then return { id = id, name = selectedName, icon = 123 } end
+        return lookup(self, id)
+    end
+    Suite.db.missingBuffExpiry = true
+    buffs.bookDirty = true
+    buffs.bindingLabels = { spell = { [10958] = { label = "F" } } }
+    combat:Prepare()
+    local row = combat.records["PRIEST:shadow"].rangeGates[1]
+    SetCombat(true); combat:RefreshVisibility(); Aura("player", true, 8, false, 10958)
+    equal(DrawnCountdown(), 8, "Shadow Protection keeps its native timer")
+    equal(row.expiryKeyLabel.text, "F", "warning uses the learned Shadow Protection rank's key")
+    equal(Drawn(row.expiryKeyLabel), true, "Shadow Protection shows the key alongside eight seconds")
+    Aura("player", false, 0)
+    equal(Drawn(row.cooldownPlate.bindingLabel), true, "Shadow Protection keeps the key after expiry")
+    SetCombat(false); combat:RefreshVisibility()
+    buffs.Spell, buffs.bindingLabels = lookup, labels
     Suite.db.missingBuffExpiry = false
 end
 for _, sample in ipairs({ {"PRIEST",1243}, {"DRUID",1126}, {"HUNTER",13165}, {"WARLOCK",687},

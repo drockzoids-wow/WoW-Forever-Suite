@@ -213,6 +213,16 @@ C_EventUtils = { IsEventValid = function(event) if event == unavailableEvent the
 equal(buffs.events.registered.WEAPON_SLOT_CHANGED, nil, "event validation failures keep registration unknown")
 C_EventUtils, unavailableEvent = eventAPI, nil; buffs:Apply()
 equal(buffs.events.registered.WEAPON_SLOT_CHANGED, true, "later activation registers a now-supported event")
+do
+    local previous, dirty = buffs.items, buffs.itemsDirty
+    buffs.items, buffs.itemsDirty = { carriedByID = {}, pendingByID = { [109] = true } }, false
+    buffs.events:OnEvent("ITEM_DATA_LOAD_RESULT", 108)
+    equal(buffs.itemsDirty, false, "unrelated item loads skip buff preparation")
+    buffs.events:OnEvent("ITEM_DATA_LOAD_RESULT", 109)
+    equal(buffs.itemsDirty, true, "pending coating data still refreshes")
+    buffs.items, buffs.itemsDirty = previous, dirty
+    buffs:Cancel()
+end
 local initialBookReads = bookReads
 buffs.events:OnEvent("SPELLS_CHANGED"); Flush()
 equal(bookReads, initialBookReads + 1, "modern spellbook event invalidates and rediscovers learned buffs")
@@ -424,7 +434,10 @@ for _ = 1, 200 do buffs.events:OnEvent("UNIT_AURA", "party1") end
 local activeTimers = 0
 for _, timer in ipairs(timers) do if not timer.cancelled then activeTimers = activeTimers + 1 end end
 equal(activeTimers, 2, "raid aura bursts share one queued refresh alongside the range deadline")
-local stale = buffs.timer
+local stale
+for _, timer in ipairs(timers) do
+    if not timer.cancelled and timer.delay == 0.15 then stale = timer end
+end
 SetCombat(true); buffs.controller:RunState("combat"); buffs.events:OnEvent("PLAYER_REGEN_DISABLED")
 equal(buffs.bar:IsShown(), false, "secure combat entry hides the protected bar")
 equal(buffs.timer, nil, "combat entry cancels pending scans")

@@ -316,11 +316,15 @@ function Journey:ResolveItem(feature, id)
     if not state or not s or not Integer(id, 1, 2147483647) or not state.requested[id] then return end
     local row = s.journey.loot[id]
     if not row then return end
-    local name, price = ItemInfo(id); row.name = name or row.name
+    local name, price = ItemInfo(id)
+    local changed = name and name ~= row.name
+    row.name = name or row.name
     if price and Number(price * 1.0 * (row.count - row.priced) + row.value, 0) then
         row.value, row.priced = row.value + price * 1.0 * (row.count - row.priced), row.count
         state.requested[id] = nil
+        return true
     end
+    return changed
 end
 
 function Journey:Reputation(feature, extraID)

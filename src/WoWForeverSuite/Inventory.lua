@@ -108,10 +108,74 @@ function Inventory:IsEmptyBagSlot(bag)
     return read and Suite.IsReadable(id) and id == nil
 end
 
-function Inventory:ScanContainers(ids, bank, bankType)
+-- Missing artwork or links invalidate the slot view alone. Continue counting
+-- from the same native records so both snapshots describe one pass.
+local function SlotRecord(info)
+    if not Text(info.hyperlink) or #info.hyperlink > 4096
+        or tonumber(info.hyperlink:match("item:(%d+)")) ~= info.itemID
+        or not Integer(info.iconFileID, 1, 2147483647) then return end
+    local record = { id = info.itemID, count = info.stackCount, link = info.hyperlink,
+        icon = info.iconFileID, quality = Integer(info.quality, 0, 8) and info.quality or nil,
+        name = Text(info.itemName) and info.itemName or nil }
+    if Suite.IsReadable(info.isBound) and type(info.isBound) == "boolean" then record.isBound = info.isBound end
+    return record
+end
+
+-- Coalesce delayed, read-only consumers. The reader lives only for the
+-- synchronous batch. Clicks, item use, bank slots and direct scans stay live.
+local function SharedReader()
+    local slots = {}
+    return function(bag, slot)
+        local key = bag * 1024 + slot
+        local info = slots[key]
+        if info == nil then
+            info = C_Container.GetContainerItemInfo(bag, slot)
+            if Suite.IsReadable(info) and (info == nil or type(info) == "table") then
+                slots[key] = info or false
+            end
+        elseif info == false then return nil end
+        return info
+    end
+end
+
+local batch
+local function CancelRead(job)
+    job.cancelled = true
+    if not batch or not batch.jobs[job] then return end
+    batch.jobs[job] = nil
+    if not next(batch.jobs) then batch.timer:Cancel(); batch = nil end
+end
+
+function Inventory:QueueRead(callback)
+    if not batch then
+        local pending = { jobs = {} }
+        batch = pending
+        pending.timer = C_Timer.NewTimer(0.15, function()
+            if batch ~= pending then return end
+            batch = nil
+            local jobs = pending.jobs
+            local first = next(jobs)
+            local pass = first and next(jobs, first) and { read = SharedReader() }
+            for job, run in pairs(jobs) do
+                if not job.cancelled then
+                    local ok, err = pcall(run, pass)
+                    if not ok then
+                        if geterrorhandler then geterrorhandler()(err) else error(err) end
+                    end
+                end
+            end
+        end)
+    end
+    local job = { Cancel = CancelRead }
+    batch.jobs[job] = callback
+    return job
+end
+
+function Inventory:ScanContainers(ids, bank, bankType, captureView, reader)
     if not C_Container or not C_Container.GetContainerNumSlots or not C_Container.GetContainerItemInfo
         or not C_Container.GetContainerItemID then return end
     local counts, seen = {}, {}
+    local view = captureView and { schema = 1, tabs = {}, totalSlots = 0, inWorld = true }
     for index, bag in ipairs(ids) do
         if not Integer(bag, 0, 1000) or seen[bag] then return end
         seen[bag] = true
@@ -122,8 +186,17 @@ function Inventory:ScanContainers(ids, bank, bankType)
                 if not self:IsEmptyBankBag(bankType, index) then return end
             elseif not self:IsEmptyBagSlot(bag) then return end
         end
+        local tab
+        if view and slots > 0 then
+            view.totalSlots = view.totalSlots + slots
+            if view.totalSlots > 2816 then view = nil
+            else
+                tab = { bag = bag, size = slots, slots = {} }
+                view.tabs[#view.tabs + 1] = tab
+            end
+        end
         for slot = 1, slots do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local info = (reader or C_Container.GetContainerItemInfo)(bag, slot)
             if not Suite.IsReadable(info) then return end
             if info == nil then
                 local id = C_Container.GetContainerItemID(bag, slot)
@@ -135,10 +208,16 @@ function Inventory:ScanContainers(ids, bank, bankType)
                 local count = (counts[info.itemID] or 0) + info.stackCount
                 if count > 1000000000 then return end
                 counts[info.itemID] = count
+                if view then
+                    tab.slots[slot] = SlotRecord(info)
+                    if not tab.slots[slot] then view = nil end
+                end
             end
         end
     end
-    return { items = counts, at = Timestamp() }
+    local at = Timestamp()
+    if view and view.totalSlots > 0 then view.at = at else view = nil end
+    return { items = counts, at = at }, view
 end
 
 function Inventory:ScanBank(bankType)
@@ -158,56 +237,26 @@ function Inventory:ScanBank(bankType)
     return self:ScanContainers(ids, true, bankType)
 end
 
--- Slot records are separate from aggregate counts: incomplete item artwork/link data
--- must never erase the last complete view or prevent count recording.
 function Inventory:ScanBagView(ids)
-    if not C_Container or not C_Container.GetContainerNumSlots or not C_Container.GetContainerItemInfo
-        or not C_Container.GetContainerItemID then return end
-    local view = { schema = 1, tabs = {}, totalSlots = 0, at = Timestamp(), inWorld = true }
-    for _, bag in ipairs(ids) do
-        local size = C_Container.GetContainerNumSlots(bag)
-        if not Integer(size, 0, 1000) or view.totalSlots + size > 2816 then return end
-        if size == 0 and not self:IsEmptyBagSlot(bag) then return end
-        if size > 0 then
-            local tab = { bag = bag, size = size, slots = {} }
-            for slot = 1, size do
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                if not Suite.IsReadable(info) then return end
-                if info == nil then
-                    local id = C_Container.GetContainerItemID(bag, slot)
-                    if not Suite.IsReadable(id) or id ~= nil then return end
-                else
-                    if type(info) ~= "table" or not Integer(info.itemID, 1, 2147483647)
-                        or not Integer(info.stackCount, 1, 1000000000) or not Text(info.hyperlink)
-                        or #info.hyperlink > 4096 or tonumber(info.hyperlink:match("item:(%d+)")) ~= info.itemID
-                        or not Integer(info.iconFileID, 1, 2147483647) then return end
-                    tab.slots[slot] = { id = info.itemID, count = info.stackCount, link = info.hyperlink,
-                        icon = info.iconFileID, quality = Integer(info.quality, 0, 8) and info.quality or nil,
-                        name = Text(info.itemName) and info.itemName or nil }
-                    if Suite.IsReadable(info.isBound) and type(info.isBound) == "boolean" then
-                        tab.slots[slot].isBound = info.isBound
-                    end
-                end
-            end
-            view.tabs[#view.tabs + 1] = tab
-            view.totalSlots = view.totalSlots + size
-        end
-    end
-    if view.totalSlots > 0 then return view end
+    local _, view = self:ScanContainers(ids, false, nil, true)
+    return view
 end
 
-function Inventory:Refresh()
+function Inventory:Refresh(pass)
     if not self:Enabled() or self.loggingOut then return end
+    self.bagsComplete = nil
     local character, region = self:Character()
     if not character then return end
     local limit = BagLimit()
     if limit then
         local ids = {}
         for bag = 0, limit do ids[#ids + 1] = bag end
-        local snapshot = self:ScanContainers(ids)
+        local snapshot, view = self:ScanContainers(ids, false, nil, true, pass and pass.read)
         if snapshot then character.bags = snapshot end
-        local view = self:ScanBagView(ids)
-        if view then character.bagView = view end
+        if view then
+            character.bagView = view
+            self.bagsComplete = true
+        end
     end
     local types = Enum and Enum.BankType
     if types then
@@ -228,11 +277,14 @@ end
 
 function Inventory:Schedule()
     if not self:Enabled() or self.loggingOut or self.timer or not C_Timer or not C_Timer.NewTimer then return end
-    self.timer = C_Timer.NewTimer(0.15, function() self.timer = nil; self:Refresh() end)
+    self.timer = self:QueueRead(function(pass) self.timer = nil; self:Refresh(pass) end)
 end
 
 function Inventory:OnEvent(event)
     if not self:Enabled() then return end
+    -- Bag changes have their own events. Keep metadata retries for incomplete
+    -- reads and open banks, including slots with no readable item ID yet.
+    if event == "ITEM_DATA_LOAD_RESULT" and self.bagsComplete and not self.bankOpen then return end
     if event == "PLAYER_ENTERING_WORLD" then
         self.loggingOut = nil
         local view = Suite.OfflineBags and Suite.OfflineBags.frame

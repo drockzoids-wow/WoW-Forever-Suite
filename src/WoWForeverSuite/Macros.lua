@@ -5,6 +5,19 @@ table.insert(Suite.modules, Macros)
 local Items = Suite.MacroItems
 local Number, Text = Items.Number, Items.Text
 
+-- DrockMacroManager 0.2.1 friendly spells. Keep auto-rank buttons independent.
+local function DirectSpell(class, key, id, title, name, note)
+    local cancelForm = class == "DRUID" or key == "priestRenew"
+    local help = (cancelForm and "Leave form first. " or "")
+        .. "Prefer a living friendly mouseover, then a living friendly target, then yourself."
+    return {
+        key = key, class = class, spell = id, name = "FS " .. name, cancelForm = cancelForm,
+        title = class:sub(1, 1) .. class:sub(2):lower() .. " · " .. title,
+        conditions = "[@mouseover,help,nodead][@target,help,nodead][@player]",
+        help = note and (help .. " " .. note) or help,
+    }
+end
+
 Macros.recipes = {
     { key = "food", name = "FS Food", title = "Food / Health", help = "Eat outside combat: experience-bonus food first, then mage food, event food and regular food. Your selected food takes priority. Optional combat Healthstone and healing potion." },
     { key = "water", name = "FS Drink", title = "Drink / Mana", help = "Drink outside combat: mage water, then event drinks, then regular water. Optional combat mana potion." },
@@ -35,24 +48,17 @@ Macros.recipes = {
     { key = "druidProwl", name = "FS Prowl", title = "Druid · Prowl", class = "DRUID",
         body = "#showtooltip prowl\n/cast [noform:2] !cat form\n/cast [form:2] prowl",
         help = "Enter Cat Form when outside form 2, then attempt Prowl in form 2. Uses English spell names; native form, combat and cooldown rules apply." },
-    { key = "druidInnervate", name = "FS Innervate", title = "Druid · Innervate", class = "DRUID", spell = 29166,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Restore mana to a living friendly mouseover, then friendly target, otherwise yourself. No form is cancelled." },
+    DirectSpell("DRUID", "druidInnervate", 29166, "Innervate", "Innervate"),
     { key = "druidRebirth", name = "FS Rebirth", title = "Druid · Rebirth", class = "DRUID", spell = 20484,
         conditions = "[@mouseover,help,dead][help,dead]",
         help = "Battle-resurrect a dead friendly mouseover, otherwise your dead friendly target. Reagents and form rules still apply." },
-    { key = "druidRejuvenation", name = "FS Rejuvenation", title = "Druid · Rejuvenation", class = "DRUID", spell = 774,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Heal a living friendly mouseover over time, then friendly target, otherwise yourself. No form is cancelled." },
+    DirectSpell("DRUID", "druidRejuvenation", 774, "Rejuvenation", "Rejuvenation"),
     { key = "druidRoots", name = "FS Roots", title = "Druid · Entangling Roots", class = "DRUID", spell = 339,
         conditions = "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]",
         help = "Root a living enemy focus, then enemy mouseover, then enemy target. Damage and native creature/location rules can limit the root; no form is cancelled." },
-    { key = "druidTouch", name = "FS Healing Touch", title = "Druid · Healing Touch", class = "DRUID", spell = 5185,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Leveling: heal a living friendly mouseover, then friendly target, otherwise yourself. Leave any form that blocks healing yourself; this macro does not cancel forms." },
-    { key = "druidMark", name = "FS Mark Wild", title = "Druid · Mark of the Wild", class = "DRUID", spell = 1126,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Leveling: buff a living friendly mouseover, then friendly target, otherwise yourself. Uses your highest learned rank; no form is cancelled." },
+    DirectSpell("DRUID", "druidTouch", 5185, "Healing Touch", "Healing Touch"),
+    DirectSpell("DRUID", "druidMark", 1126, "Mark of the Wild", "Mark Wild"),
+    DirectSpell("DRUID", "druidThorns", 467, "Thorns", "Thorns"),
     { key = "druidHibernate", name = "FS Hibernate", title = "Druid · Hibernate", class = "DRUID", spell = 2637, stopattack = true,
         conditions = "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]",
         help = "PvP / control: stop auto-attacking and Hibernate a living enemy focus, then enemy mouseover, then enemy target. Requires an eligible Beast or Dragonkin; damage can break it. No form is cancelled." },
@@ -65,12 +71,8 @@ Macros.recipes = {
     { key = "mageBlink", name = "FS Blink", title = "Mage · Blink", class = "MAGE", spell = 1953, stopcasting = true,
         conditions = "[@player]",
         help = "Stop your current cast and attempt Blink immediately. Terrain, cooldown and native movement restrictions still apply." },
-    { key = "mageCurse", name = "FS Remove Curse", title = "Mage · Remove Lesser Curse", class = "MAGE", spell = 475,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Remove a curse from a living friendly mouseover, then friendly target, otherwise yourself. The spell determines which effects can be removed." },
-    { key = "mageIntellect", name = "FS Intellect", title = "Mage · Arcane Intellect", class = "MAGE", spell = 1459,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Leveling: buff a living friendly mouseover, then friendly target, otherwise yourself, while keeping your selected target." },
+    DirectSpell("MAGE", "mageCurse", 475, "Remove Lesser Curse", "Remove Curse"),
+    DirectSpell("MAGE", "mageIntellect", 1459, "Arcane Intellect", "Intellect"),
     { key = "mageMissiles", name = "FS Missiles", title = "Mage · Arcane Missiles", class = "MAGE", spell = 5143,
         conditions = "[nochanneling,harm,nodead]",
         help = "Leveling: channel Arcane Missiles at your living enemy target without restarting any channel already in progress. Repeated presses wait until that channel ends." },
@@ -80,27 +82,25 @@ Macros.recipes = {
     { key = "paladinJustice", name = "FS Justice", title = "Paladin · Hammer of Justice", class = "PALADIN", spell = 853, stopcasting = true,
         conditions = "[harm,nodead]",
         help = "Stop your current cast and stun your living enemy target immediately. Range and immunity rules still apply." },
-    { key = "paladinFreedom", name = "FS Freedom", title = "Paladin · Blessing of Freedom", class = "PALADIN", spell = 1044,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Free a living friendly mouseover from movement effects, then friendly target, otherwise yourself." },
-    { key = "paladinFlash", name = "FS Flash Light", title = "Paladin · Flash of Light", class = "PALADIN", spell = 19750,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Heal a living friendly mouseover, then friendly target, otherwise yourself, without changing your selected target." },
-    { key = "paladinProtection", name = "FS Protection", title = "Paladin · Blessing of Protection", class = "PALADIN", spell = 1022,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Protect a living friendly mouseover, then friendly target, otherwise yourself. This can prevent physical attacks by the recipient; Forbearance and native restrictions apply." },
-    { key = "paladinMight", name = "FS Might", title = "Paladin · Blessing of Might", class = "PALADIN", spell = 19740,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Leveling: buff a living friendly mouseover, then friendly target, otherwise yourself. Native blessing replacement and duration rules apply." },
-    { key = "paladinHolyLight", name = "FS Holy Light", title = "Paladin · Holy Light", class = "PALADIN", spell = 635,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Leveling: heal a living friendly mouseover, then friendly target, otherwise yourself. Uses your highest learned rank, with its normal mana cost and cast time." },
+    DirectSpell("PALADIN", "paladinFreedom", 1044, "Blessing of Freedom", "Freedom"),
+    DirectSpell("PALADIN", "paladinFlash", 19750, "Flash of Light", "Flash Light"),
+    DirectSpell("PALADIN", "paladinProtection", 1022, "Blessing of Protection", "Protection", "Can prevent physical attacks and cause Forbearance."),
+    DirectSpell("PALADIN", "paladinMight", 19740, "Blessing of Might", "Might"),
+    DirectSpell("PALADIN", "paladinSacrifice", 6940, "Blessing of Sacrifice", "Bless Sac", "Requires another eligible ally."),
+    DirectSpell("PALADIN", "paladinWisdom", 19742, "Blessing of Wisdom", "Wisdom"),
+    DirectSpell("PALADIN", "paladinKings", 20217, "Blessing of Kings", "Kings"),
+    DirectSpell("PALADIN", "paladinHolyLight", 635, "Holy Light", "Holy Light"),
+    DirectSpell("PALADIN", "paladinHands", 633, "Lay on Hands", "Lay on Hands"),
     { key = "paladinRepentance", name = "FS Repentance", title = "Paladin · Repentance", class = "PALADIN", spell = 20066,
         conditions = "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]",
         help = "PvP / control: Repentance a living enemy focus, then enemy mouseover, then enemy target. Requires the learned talent and an eligible creature type; damage can break it." },
-    { key = "priestShield", name = "FS Shield", title = "Priest · Power Word: Shield", class = "PRIEST", spell = 17,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Shield a living friendly mouseover, then friendly target, otherwise yourself. Weakened Soul and other spell rules still apply." },
+    DirectSpell("PRIEST", "priestShield", 17, "Power Word: Shield", "Shield", "Weakened Soul still applies."),
+    DirectSpell("PRIEST", "priestInfusion", 10060, "Power Infusion", "Power Infuse"),
+    DirectSpell("PRIEST", "priestLevitate", 1706, "Levitate", "Levitate"),
+    DirectSpell("PRIEST", "priestFearWard", 6346, "Fear Ward", "Fear Ward"),
+    DirectSpell("PRIEST", "priestFortitude", 1243, "Power Word: Fortitude", "Fortitude"),
+    DirectSpell("PRIEST", "priestSpirit", 14752, "Divine Spirit", "Divine Spirit"),
+    DirectSpell("PRIEST", "priestShadowProtection", 976, "Shadow Protection", "Shadow Prot"),
     { key = "priestDispel", name = "FS Dispel", title = "Priest · Dispel Magic", class = "PRIEST", spell = 527,
         conditions = "[@mouseover,help,nodead][@mouseover,harm,nodead][help,nodead][harm,nodead][@player]",
         help = "Dispel a living friendly or enemy mouseover, then your living target, otherwise yourself. The spell decides which magic can be removed." },
@@ -110,9 +110,8 @@ Macros.recipes = {
     { key = "priestShackle", name = "FS Shackle", title = "Priest · Shackle Undead", class = "PRIEST", spell = 9484,
         conditions = "[@focus,harm,nodead][@mouseover,harm,nodead][harm,nodead]",
         help = "Shackle a living enemy focus, then enemy mouseover, then enemy target. Requires an eligible undead enemy; damage can break the effect." },
-    { key = "priestRenew", name = "FS Renew", title = "Priest · Renew", class = "PRIEST", spell = 139,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Leveling: heal a living friendly mouseover over time, then friendly target, otherwise yourself, without changing your selected target." },
+    DirectSpell("PRIEST", "priestRenew", 139, "Renew", "Renew"),
+    DirectSpell("PRIEST", "priestMending", 401859, "Prayer of Mending", "Mending"),
     { key = "priestPain", name = "FS Shadow Pain", title = "Priest · Shadow Word: Pain", class = "PRIEST", spell = 589,
         conditions = "[@mouseover,harm,nodead][harm,nodead]",
         help = "Leveling / multidot: apply Shadow Word: Pain to a living enemy mouseover, otherwise your enemy target. Keep your selected target; each press attempts one cast." },
@@ -143,12 +142,9 @@ Macros.recipes = {
     { key = "shamanShock", name = "FS Earth Shock", title = "Shaman · Earth Shock", class = "SHAMAN", spell = 8042, stopcasting = true,
         conditions = "[@mouseover,harm,nodead][harm,nodead]",
         help = "Stop your current cast and Earth Shock a living enemy mouseover, otherwise your enemy target. Uses the highest learned rank." },
-    { key = "shamanChainHeal", name = "FS Chain Heal", title = "Shaman · Chain Heal", class = "SHAMAN", spell = 1064,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Chain Heal a living friendly mouseover, then friendly target, otherwise yourself, while keeping your selected target." },
-    { key = "shamanWave", name = "FS Healing Wave", title = "Shaman · Healing Wave", class = "SHAMAN", spell = 331,
-        conditions = "[@mouseover,help,nodead][help,nodead][@player]",
-        help = "Heal a living friendly mouseover, then friendly target, otherwise yourself, without changing your selected target." },
+    DirectSpell("SHAMAN", "shamanChainHeal", 1064, "Chain Heal", "Chain Heal"),
+    DirectSpell("SHAMAN", "shamanWave", 331, "Healing Wave", "Healing Wave"),
+    DirectSpell("SHAMAN", "shamanRiptide", 408521, "Riptide", "Riptide"),
     { key = "shamanPurge", name = "FS Purge", title = "Shaman · Purge", class = "SHAMAN", spell = 370,
         conditions = "[@mouseover,harm,nodead][@focus,harm,nodead][harm,nodead]",
         help = "Purge a living enemy mouseover, then enemy focus, then enemy target. Only effects permitted by the native spell can be removed." },
@@ -293,23 +289,47 @@ local function ReadResult(fn, ...)
     if ok and Suite.IsReadable(value) then return value end
 end
 
+-- Only recognize the same targeting order as BuffCast. Leave explicit
+-- ranks, extra commands and alternative conditions to the native macro.
+function Macros:BuffMacro(body, names)
+    local cast = body:gsub("\r\n", "\n"):match("^%s*(.-)%s*$")
+    cast = cast:gsub("^#showtooltip[^\n]*\n", "")
+    local cancel
+    cast, cancel = cast:gsub("^/cancelform\n", "")
+    local options, name = cast:match("^/cast%s+(%[.-%])%s+([^\n]+)$")
+    if not options then return end
+    options = options:gsub("%[@target,help,nodead%]", "[help,nodead]")
+    local standard = "[@mouseover,help,nodead][help,nodead]"
+    if options ~= standard and options ~= standard .. "[@player]" then return end
+    return names[name], cancel == 1
+end
+
+function Macros:BuffSpellName(id)
+    return SpellName(id)
+end
+
 function Macros:BuffCast(root)
     if InCombatLockdown() then return end
     local unit = ReadResult(SecureCmdOptionParse, "[@mouseover,help,nodead] mouseover; [@target,help,nodead] target")
     if unit ~= "mouseover" and unit ~= "target" then return end
     local level = ReadResult(UnitLevel, unit)
+    if not Number(level) or level < 1 or level % 1 ~= 0 then return end
+    return self:HighestBuffRank(root, level + 10), unit
+end
+
+function Macros:HighestBuffRank(root, maxLevel)
     local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
-    if not Number(level) or level < 1 or level % 1 ~= 0 or not Number(bank) or not C_SpellBook then return end
+    if not Number(bank) or not C_SpellBook then return end
     local ranks, series = Suite.MissingBuffs:RankIndex()
     local base = ranks[root]
     if not base then return end
     local best
     for id in pairs(series[base.series]) do
         local row = ranks[id]
-        if row.rank and row.level <= level + 10 and (not best or row.rank > ranks[best].rank)
+        if row.rank and (not maxLevel or row.level <= maxLevel) and (not best or row.rank > ranks[best].rank)
             and ReadResult(C_SpellBook.IsSpellKnown, id, bank) == true then best = id end
     end
-    return best, unit
+    return best
 end
 
 local function PrepareBuff(button, mouseButton)
@@ -465,6 +485,7 @@ function Macros:Generate(entry, snapshot, currentItem)
             if not ValidBody(body) then return nil, "This spell name exceeds the game's macro text limit.", true end
             return body, recipe.help, false, true
         end
+        if recipe.cancelForm then body = body .. "\n/cancelform" end
         if recipe.stopcasting then body = body .. "\n/stopcasting" end
         if recipe.stopattack then body = body .. "\n/stopattack" end
         if recipe.petattack then body = body .. "\n/petattack " .. conditions end
@@ -573,6 +594,22 @@ local function ReadMacro(index)
     if not ok or not Suite.IsReadable(name) or not Suite.IsReadable(body) then return nil, nil, false end
     if name ~= nil and (not Text(name) or not Text(body)) then return nil, nil, false end
     return name, body, true
+end
+
+-- Resolved tooltip actions can expose a spell ID instead of a macro
+-- index. A shared name cannot uniquely identify which body would run.
+function Macros:BuffMacroIndices()
+    local indices = {}
+    local ok, general, character = pcall(GetNumMacros)
+    if not ok or not Number(general) or not Number(character) then return indices end
+    local limit = Limit()
+    for i = 1, general + character do
+        local index = i <= general and i or limit + i - general
+        local name = ReadMacro(index)
+        if not name then return {} end
+        if indices[name] == nil then indices[name] = index else indices[name] = false end
+    end
+    return indices
 end
 
 function Macros:SyncGeneral()
@@ -1007,7 +1044,11 @@ function Macros:QueueUsed(delay)
     self:WatchEditor()
     if EditorOpen() then return end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
-    self.useTimer = C_Timer.NewTimer(delay, function() self.useTimer = nil; self:CheckUsed() end)
+    if delay == 0.15 then
+        self.useTimer = Suite.Inventory:QueueRead(function(pass) self.useTimer = nil; self:CheckUsed(pass) end)
+    else
+        self.useTimer = C_Timer.NewTimer(delay, function() self.useTimer = nil; self:CheckUsed() end)
+    end
 end
 function Macros:FinishUsed()
     if self.useTimer then self.useTimer:Cancel(); self.useTimer = nil end
@@ -1015,12 +1056,12 @@ function Macros:FinishUsed()
     self.used, self.useWaiting, self.useBagWaiting = nil, nil, nil
     if self.useEvents then self.useEvents:UnregisterAllEvents() end
 end
-function Macros:CheckUsed()
+function Macros:CheckUsed(pass)
     if not self.used or InCombatLockdown() then return end
     self:WatchEditor()
     if EditorOpen() then return end
     self.useChecks = (self.useChecks or 0) + 1
-    local snapshot = Items:Scan()
+    local snapshot = Items:Scan(pass)
     if self.visible then self.snapshot = snapshot end
     self.useWaiting = {}
     self.useBagWaiting = snapshot.incomplete == true

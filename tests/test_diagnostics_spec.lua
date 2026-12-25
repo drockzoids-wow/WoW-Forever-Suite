@@ -225,6 +225,8 @@ CreateFrame = function()
     return watcher
 end
 local bankEvents = captured.events
+local priorTaxi = UnitOnTaxi
+UnitOnTaxi = function() return false end
 memory("watch")
 local watchLog = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
 equal(fake.WorldMap.Render, render, "background watch leaves module methods in place")
@@ -234,6 +236,8 @@ equal(watchLog.build, "71346", "watch records the client build")
 equal(watchLog.interface, 16001, "watch records the client interface")
 equal(watchLog.samples[1].suiteKiB, 4096, "watch starts with an immediate baseline")
 equal(watchLog.samples[1].map, true, "watch captures window visibility")
+equal(watchLog.samples[1].onTaxi, false, "watch distinguishes grounded from unknown")
+UnitOnTaxi = function() return true end
 memory("watch")
 equal(WoWForeverSuiteTestDiagnosticsDB.memoryWatch, watchLog, "repeat start leaves the ongoing capture intact")
 watcher.callback(watcher, "ITEM_DATA_LOAD_RESULT", 12345)
@@ -241,6 +245,8 @@ watcher.callback(watcher, "ITEM_DATA_LOAD_RESULT", 67890)
 now, reported = 105, 8192
 ticker.callback()
 equal(watchLog.samples[2].seconds, 5, "samples use time since the baseline")
+equal(watchLog.samples[2].onTaxi, true, "watch identifies flight samples")
+UnitOnTaxi = function() return { secret = true } end
 equal(watchLog.samples[2].events.ITEM_DATA_LOAD_RESULT, 2, "watch counts item data events without storing arguments")
 equal(watchLog.samples[2].events[12345], nil, "item IDs are excluded from the recorded event counts")
 equal(watchLog.riseKiB, 4096, "watch bookmarks the largest positive jump")
@@ -248,6 +254,8 @@ equal(watchLog.riseSample, 2, "jump bookmark points to its context row")
 now, reported = 110, 9216
 ticker.callback()
 equal(watchLog.samples[3].events, nil, "event counts reset between samples")
+equal(watchLog.samples[3].onTaxi, nil, "watch omits unreadable taxi state")
+UnitOnTaxi = priorTaxi
 equal(watchLog.peakSample, 3, "watch bookmarks the peak independently of the largest jump")
 for index = 3, 720 do
     now = 100 + 5 * index
@@ -264,6 +272,45 @@ equal(WoWForeverSuiteTestDiagnosticsDB.memoryWatch.status, "stopped", "manual st
 memory("watch"); watcher.callback(watcher, "PLAYER_LOGOUT")
 equal(WoWForeverSuiteTestDiagnosticsDB.memoryWatch.status, "logout", "reload or logout finalizes a partial session")
 equal(WoWForeverSuiteTestDiagnosticsDB.events, bankEvents, "watch lifecycle retains the existing bank report")
+combat = true
+memory("profile")
+equal(fake.WorldMap.Render, render, "profiling cannot start in combat")
+combat = false
+memory("profile")
+local unavailable = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
+VerifyReturns(fake.WorldMap:Render(pin))
+memory("watch stop")
+equal(unavailable.samples[2].modules.Items[1], 1, "count calls even without heap access")
+equal(unavailable.samples[2].modules.Items[3], nil, "unknown heap changes are omitted")
+equal(fake.WorldMap.Render, render, "manual stop removes wrappers")
+collectgarbage = function() return heap end
+memory("profile")
+local profile = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
+local wrapped = fake.Items.Update
+memory("idle")
+equal(fake.Items.Update, wrapped, "short captures cannot stack profiling wrappers")
+VerifyReturns(fake.WorldMap:Render(pin))
+ticker.callback()
+local span = profile.samples[2].modules
+equal(span.WorldMap[1], 2, "module interval counts nested calls")
+equal(span.WorldMap[2], 2, "module interval counts valid heap measurements")
+equal(span.WorldMap[3], 55, "module change excludes nested item work")
+equal(span.Items[3], 15, "nested item work has its own attribution")
+memory("watch status")
+equal(OutputContains("WorldMap · +55.0 KiB · 2 sampled calls"), true, "profile status ranks measured modules")
+combat = true
+VerifyReturns(fake.WorldMap:Render(pin))
+ticker.callback()
+equal(profile.samples[3].modules, nil, "combat bypasses profiling and idle rows have no module payload")
+combat = false
+VerifyReturns(fake.WorldMap:Render(pin))
+watcher.callback(watcher, "PLAYER_LOGOUT")
+equal(profile.samples[4].modules.WorldMap[3], 55, "partial interval is independent at logout")
+equal(profile.methods[1].delta, 110, "session totals include both measured intervals")
+equal(profile.methods[1][1].calls, 2, "individual method calls survive logout")
+equal(fake.Items.Update, update, "logout restores nested methods")
+equal(fake.WorldMap.Render, render, "logout restores parent methods")
+equal(WoWForeverSuiteTestDiagnosticsDB.events, bankEvents, "profiling preserves bank records")
 GetTime, C_Timer, WorldMapFrame, GetBuildInfo = oldClock, oldTimer, oldMap, oldBuild
 C_AddOns, collectgarbage, gcinfo, InCombatLockdown = oldAddOns, oldGC, oldGCInfo, oldCombat
 UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = oldUpdateMemory, oldGetMemory

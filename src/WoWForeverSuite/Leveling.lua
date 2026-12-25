@@ -591,7 +591,8 @@ function Leveling:OnEvent(event, value, ...)
     elseif event == "PLAYER_DEAD" then Suite.Journey:Death(self); self:Render()
     elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then Suite.Journey:SyncDeath(self)
     elseif event == "CHAT_MSG_LOOT" then Suite.Journey:Loot(self, value, select(10, ...)); self:Render()
-    elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then Suite.Journey:ResolveItem(self, value); self:Render()
+    elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
+        if Suite.Journey:ResolveItem(self, value) then self:Render() end
     elseif event == "UPDATE_FACTION" or event == "FACTION_STANDING_CHANGED" then
         if self.journeyRuntime then
             self.journeyRuntime.reputationDirty = true

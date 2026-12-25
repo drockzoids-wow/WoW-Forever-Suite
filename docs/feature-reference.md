@@ -434,6 +434,12 @@ Drop near the other meter's edge to snap: side-by-side windows match height; sta
 
 ## Camping bar
 
+Open `/wfs camping` outside combat and click **Test notification**. The bag icon glows like an Overpower proc. Drag the icon or text to save an independent location. The sample stays visible while you drag. Ctrl-right-click the sample to return to automatic placement. You can try it without the buff or with warnings off.
+
+Turn on **Sleeping bag warnings** in Camping for a five-second reminder that gently bounces and fades in and out when Well-Rested has 30, 15 or 5 minutes left and when it expires. Automatic placement puts it above Buff Reminders, or below when space is tight. Live warnings let clicks pass through and work away from camp even if both bars are off.
+
+If you carry a **Cozy Sleeping Bag**, click its icon to place it at your feet. The bar recognizes the bag by item ID in any language.
+
 Open **Camping** or `/wfs camping` and enable **Camping bar**. The compact slate and teal bar appears while **Campfire Nearby** is active, including when you have no camp objects. Click its pose button to rest; the arrow chooses **Sit, Kneel, Sleep or Lie down** and remembers your preference. Choosing a pose alone does not perform it. Blizzard's [beta notes](https://us.forums.blizzard.com/en/wow/t/wow-forever-beta-development-notes-%E2%80%93-updated-october-1/2360696) confirm these resting poses qualify for camp buffs.
 
 Finished objects in your carried bags are discovered from their item-use action and English nearby-campfire requirement text, including Lodestone and newly added objects. Recipes, ingredients and unrelated consumables are excluded. Duplicate stacks share one button with a combined count; additional objects wrap to another row. Native tooltips, placement rules, profession requirements and shared cooldowns apply. The bar does not place anything automatically or create General macros. Object discovery currently requires English tooltips.
