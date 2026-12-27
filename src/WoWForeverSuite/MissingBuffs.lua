@@ -95,7 +95,25 @@ function Buffs:Unit(unit, includeHidden)
         party = unit == "player" or Call(UnitInParty, unit) == true, visible = visible }
 end
 
-function Buffs:Roster(includeHidden)
+-- Only share within one synchronous refresh. Keep hidden providers separate
+-- from the visible recipients used to choose clickable actions.
+function Buffs:Roster(includeHidden, context)
+    if context then
+        if not context.all then context.all = self:Roster(true)
+        elseif Suite.CountActivity then Suite.CountActivity("buffRosterReuse") end
+        if includeHidden then return context.all end
+        local visible = context.all
+        for index, member in ipairs(context.all) do
+            if member.visible == false then
+                if visible == context.all then
+                    visible = {}
+                    for i = 1, index - 1 do visible[i] = context.all[i] end
+                end
+            elseif visible ~= context.all then visible[#visible + 1] = member end
+        end
+        return visible, visible ~= context.all
+    end
+    if Suite.CountActivity then Suite.CountActivity("buffRosterBuild") end
     local list, seen, hidden = {}, {}, false
     local player = self:Unit("player")
     if not player then return list end
@@ -124,6 +142,7 @@ end
 
 function Buffs:Auras(unit)
     if InCombatLockdown() or not C_UnitAuras or type(C_UnitAuras.GetAuraDataByIndex) ~= "function" then return end
+    if Suite.CountActivity then Suite.CountActivity("buffAuraScan") end
     local present = { names = {}, ids = {}, records = {} }
     for index = 1, 255 do
         if C_Secrets and type(C_Secrets.ShouldUnitAuraIndexBeSecret) == "function"
@@ -132,6 +151,7 @@ function Buffs:Auras(unit)
         if not ok or not Suite.IsReadable(aura) then return end
         if aura == nil then return present end
         if not Read(aura, "table") or not Text(aura.name) or not ID(aura.spellId) then return end
+        if Suite.CountActivity then Suite.CountActivity("buffAuraInspected") end
         present.names[aura.name], present.ids[aura.spellId] = true, aura.name
         if Suite.CombatBuffs then Suite.CombatBuffs:Observe(unit, aura) end
         if Suite.db.missingBuffExpiry then present.records[#present.records + 1] = Suite.BuffReminders:AuraRecord(aura) end
@@ -143,6 +163,8 @@ function Buffs:Spell(id)
     if not ID(id) or not C_Spell then return end
     local info = Call(C_Spell.GetSpellInfo, id)
     if not Read(info, "table") or not Text(info.name) or not ID(info.iconID) then
+        self.pendingSpells = self.pendingSpells or {}
+        self.pendingSpells[id] = true
         if not self.requested[id] and type(C_Spell.RequestLoadSpellData) == "function" then
             self.requested[id] = true; pcall(C_Spell.RequestLoadSpellData, id)
         end
@@ -152,6 +174,7 @@ function Buffs:Spell(id)
 end
 
 function Buffs:Learned()
+    if Suite.CountActivity then Suite.CountActivity("spellBookScan") end
     local book, byName = C_SpellBook, {}
     local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
     local spellType = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
@@ -267,7 +290,18 @@ function Buffs:AddRootAuras(family, root, index)
     end
 end
 
-function Buffs:Families(class, learned)
+function Buffs:Families(class, learned, context)
+    if context and context.class == class and context.learned == learned then
+        if Suite.CountActivity then Suite.CountActivity("buffFamiliesReuse") end
+        return context.families
+    end
+    local cache = context and context.familyCache
+    if cache and cache.learned == learned and cache.class == class then
+        if Suite.CountActivity then Suite.CountActivity("buffFamilyCacheHit") end
+        context.class, context.learned, context.families = class, learned, cache.families
+        return cache.families
+    end
+    if Suite.CountActivity then Suite.CountActivity("buffFamiliesBuild") end
     local families = {}
     for _, catalog in ipairs(Suite.BuffCatalog) do
         if catalog.class == class and (not catalog.extra or Suite.db.missingBuffCombat) then
@@ -299,6 +333,8 @@ function Buffs:Families(class, learned)
         for _, family in ipairs(self:TrackingFamilies(learned)) do families[#families + 1] = family end
     end
     Suite.BuffReminders:AppendCustom(families, learned)
+    if context then context.class, context.learned, context.families = class, learned, families end
+    if cache then cache.class, cache.learned, cache.families = class, learned, families end
     return families
 end
 
@@ -317,10 +353,14 @@ function Buffs:PartyOnly(catalog,root)
     return catalog.party == true
 end
 function Buffs:Recipient(family,class)
-    family.recipients = family.recipients or {}
-    if family.recipients[class] then return family.recipients[class] end
-    local result={key=family.key,catalog=family.catalog,names={},ids={},choices={}}
     if family.catalog.custom or family.catalog.tracking then return family end
+    family.recipients = family.recipients or {}
+    if family.recipients[class] then
+        if Suite.CountActivity then Suite.CountActivity("buffRecipientReuse") end
+        return family.recipients[class]
+    end
+    if Suite.CountActivity then Suite.CountActivity("buffRecipientBuild") end
+    local result={key=family.key,catalog=family.catalog,names={},ids={},choices={}}
     for index,root in ipairs(family.catalog.roots) do
         if self:Relevant(family.catalog,class,root) then
             self:AddRootAuras(result, root, index)
@@ -423,23 +463,76 @@ function Buffs:PoisonChoices(pass)
     return choices
 end
 
-function Buffs:Collect()
+function Buffs:Collect(context, trigger)
+    if Suite.CountActivity then Suite.CountActivity("buffCollect") end
     if not Enabled() or not self:Context() then return {} end
     local entries = {}
-    local roster, hiddenMembers = self:Roster()
+    context = context or {}
+    if Suite.CountActivity then Suite.CountActivity(trigger or "buffCollectDirect") end
+    local roster, hiddenMembers = self:Roster(false, context)
     local player = roster[1]
     if not player then return entries end
     if self.bookDirty then self.learned, self.learnedComplete = self:Learned(); self.bookDirty = false end
-    local families = self:Families(player.class, self.learned or {})
+    local families = self:Families(player.class, self.learned or {}, context)
     local fishing = self:FishingPoleEquipped()
     self.weaponBuffAvailable, self.poisonOptionsAvailable = false, false
     for _, family in ipairs(families) do
         if family.catalog.weapon and #family.choices > 0 then self.weaponBuffAvailable = true end
     end
     local scanGroup, auras = false, { player = self:Auras("player") }
+    context.completePlayer = auras.player ~= nil
+    -- Compare public membership only. Durations still refresh on every aura notification.
+    if Suite.CountActivity and auras.player then
+        local previous, current = self.profileAuraIDs, auras.player.ids
+        if previous then
+            local same = true
+            for id, name in pairs(current) do if previous[id] ~= name then same = false; break end end
+            if same then for id in pairs(previous) do if not current[id] then same = false; break end end end
+            Suite.CountActivity(same and "buffPlayerAuraSetSame" or "buffPlayerAuraSetChanged")
+        end
+        self.profileAuraIDs = current
+    end
     for _, family in ipairs(families) do if family.spell and family.catalog.group and Suite.db.missingBuffOutgoing then scanGroup = true end end
-    if scanGroup and hiddenMembers then Suite.BuffReminders:Due(1) end
-    if scanGroup then for index = 2, #roster do auras[roster[index].unit] = self:Auras(roster[index].unit) end end
+    if scanGroup and hiddenMembers then Suite.BuffReminders:Due(1, "Hidden") end
+    local previous = self.groupAuras
+    self.groupAuras = nil
+    if previous and Suite.CountActivity and not context.dirtyUnits then
+        Suite.CountActivity(hiddenMembers and "buffAuraResetHidden" or "buffAuraResetFull")
+    end
+    if scanGroup and #roster > 1 then
+        local now = Call(GetTime)
+        local cache = Number(now) and not hiddenMembers and context.refreshGroup and {} or nil
+        local dirty = cache and context.dirtyUnits
+        local reused = 0
+        for index = 2, #roster do
+            local member = roster[index]
+            local unit = member.unit
+            local old = dirty and not dirty[unit] and previous and previous[unit]
+            if old and old.guid == member.guid and now >= old.at and now - old.at < 0.95
+                and (not old.expiry or old.expiry > now) then
+                auras[unit], cache[unit] = old.data, old
+                reused = reused + 1
+            else
+                local data = self:Auras(unit)
+                auras[unit] = data
+                if Suite.CountActivity and dirty then
+                    Suite.CountActivity(dirty[unit] and "buffAuraDirty" or not old and "buffAuraCold"
+                        or old.guid ~= member.guid and "buffAuraIdentity" or "buffAuraExpired")
+                end
+                if not data then context.uncertain = true end
+                if cache and data then
+                    local expiry
+                    for _, aura in ipairs(data.records or {}) do
+                        if aura.expiry and aura.expiry > 0 then expiry = math.min(expiry or math.huge, aura.expiry) end
+                    end
+                    cache[unit] = { guid = member.guid, at = now, data = data, expiry = expiry }
+                end
+            end
+        end
+        self.groupAuras = cache
+        if Suite.CountActivity then Suite.CountActivity(reused > 0 and "buffGroupTargeted" or "buffGroupFull") end
+        if Suite.CountWork and reused > 0 then Suite.CountWork("buffMemberReuse", reused) end
+    end
     for _, family in ipairs(families) do
         local personalFamily = self:Recipient(family,player.class)
         local spell, catalog = personalFamily.spell, family.catalog
@@ -452,11 +545,12 @@ function Buffs:Collect()
                 else present = self:Weapon(16, Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand, true) end
             end
             if (personal and Suite.db.missingBuffClass or not personal and Suite.db.missingBuffSelf) and present == false then
-                personalEntry = { kind = "self", family = personalFamily, spell = spell, unit = "player", guid = player.guid, names = { player.name }, remaining = remaining }
+                context.playerNames = context.playerNames or { player.name }
+                personalEntry = { kind = "self", family = personalFamily, spell = spell, unit = "player", guid = player.guid, names = context.playerNames, remaining = remaining }
                 entries[#entries + 1] = personalEntry
             end
         end
-        if not catalog.combatOnly and catalog.group and Suite.db.missingBuffOutgoing and #family.choices > 0 then
+        if #roster > 1 and not catalog.combatOnly and catalog.group and Suite.db.missingBuffOutgoing and #family.choices > 0 then
             local buckets,ordered={},{}
             for index=2,#roster do
                 local member=roster[index]
@@ -470,8 +564,14 @@ function Buffs:Collect()
                     -- Movement need not fire an aura/roster event. Keep checking
                     -- while an eligible group member needs this buff, even if
                     -- every recipient is currently out of range and the bar hides.
-                    Suite.BuffReminders:Due(1)
+                    Suite.BuffReminders:Due(1, "Outgoing")
                     local range=C_Spell and Call(C_Spell.IsSpellInRange,action.id,member.unit)
+                    if context.refreshGroup then
+                        if Read(range, "boolean") then
+                            member.ranges = member.ranges or {}
+                            member.ranges[action.id] = range
+                        else context.uncertain = true end
+                    end
                     if range == true then
                         local bucket=buckets[action.id]
                         if not bucket then
@@ -513,14 +613,16 @@ function Buffs:Collect()
     end
     if Suite.db.missingBuffIncoming and auras.player then
         local seen = {}
-        local incomingFamilies = {}
+        local incomingFamilies = context.familyCache and context.familyCache.providers or {}
         for _, family in ipairs(families) do
             if #family.choices > 0 then seen[family.key] = true end
         end
-        local providers = self:Roster(true)
+        local providers = self:Roster(true, context)
         for index = 2, #providers do
             local provider = providers[index]
-            if not incomingFamilies[provider.class] then incomingFamilies[provider.class] = self:Families(provider.class, {}) end
+            if not incomingFamilies[provider.class] then
+                incomingFamilies[provider.class] = self:Families(provider.class, {})
+            elseif Suite.CountActivity then Suite.CountActivity("buffProviderFamilyHit") end
             for _, family in ipairs(incomingFamilies[provider.class]) do
                 local catalog = family.catalog
                 local recipient=self:Recipient(family,player.class)
@@ -540,8 +642,10 @@ function Buffs:Collect()
                     if spell then
                         -- Keep the deadline alive even beyond visibility, so
                         -- approaching providers need no aura/roster event.
-                        Suite.BuffReminders:Due(1)
-                        if provider.visible and self:ProviderInRange(provider.unit) then
+                        Suite.BuffReminders:Due(1, "Incoming")
+                        local nearby = provider.visible and self:ProviderInRange(provider.unit)
+                        if context.refreshGroup then provider.nearby = nearby end
+                        if nearby then
                             entries[#entries+1]={kind="incoming",spell=spell,names={provider.name},family=recipient,passive=true,remaining=remaining}
                             seen[family.key]=true
                         end
@@ -895,53 +999,112 @@ local function SpellMacro(body)
     return id or name
 end
 
-function Buffs:BuildBindingLabels()
-    local labels = { spell = {}, macroSpell = {}, macroKey = {}, item = {}, [16] = {}, [17] = {} }
-    if type(GetActionInfo) ~= "function" then return labels end
-    Suite.ActionBars:VisitButtons(function(button)
-        if not Suite.IsReadable(button) or not button or Call(button.IsVisible,button) ~= true then return end
-        if button.IsForbidden and Call(button.IsForbidden,button) ~= false then return end
-        local slot=button.action
-        if not ID(slot) then return end
-        local ok,kind,id,subtype=pcall(GetActionInfo,slot)
-        if not ok or not Read(kind,"string") then return end
-        local actionSlot, peacefulOnly = slot, false
-        if kind == "macro" or C_ActionBar and Call(C_ActionBar.IsMacroActionWithShowTooltip, slot) == true then
-            -- An explicit #showtooltip can make a macro action report the displayed spell or item ID.
-            local body
-            if kind == "macro" and Suite.IsReadable(subtype) and subtype ~= "spell" and subtype ~= "item" then
-                body = MacroBody(id)
-            end
-            if not body then
-                local name = C_ActionBar and Call(C_ActionBar.GetActionText, slot)
-                body = MacroBody(Text(name) and Call(GetMacroIndexByName, name))
-            end
-            if not body then return end
-            local sameTooltip
-            id, kind, sameTooltip, peacefulOnly = CoatingMacro(body)
-            actionSlot = sameTooltip and slot or nil
-            if not id then id, kind = SpellMacro(body), "macroSpell" end
+local function ReadBinding(button, slot)
+    if Call(button.IsVisible, button) ~= true then return end
+    local ok,kind,id,subtype=pcall(GetActionInfo,slot)
+    if not ok or not Read(kind,"string") then return end
+    local actionSlot, peacefulOnly = slot, false
+    if kind == "macro" or C_ActionBar and Call(C_ActionBar.IsMacroActionWithShowTooltip, slot) == true then
+        -- An explicit #showtooltip can make a macro action report the displayed spell or item ID.
+        local body
+        if kind == "macro" and Suite.IsReadable(subtype) and subtype ~= "spell" and subtype ~= "item" then
+            body = MacroBody(id)
         end
-        if not kind or not labels[kind] or not (ID(id) or kind == "macroSpell" and Text(id)) then return end
-        local command=button.bindingAction
-        local key=Text(command) and Call(GetBindingKey,command)
-        if not Text(key) then
-            local name=Call(button.GetName,button)
-            if Text(name) then
-                command="CLICK "..name..":LeftButton"
-                key=Call(GetBindingKey,command)
-            end
+        if not body then
+            local name = C_ActionBar and Call(C_ActionBar.GetActionText, slot)
+            body = MacroBody(Text(name) and Call(GetMacroIndexByName, name))
         end
-        local label
-        if Text(key) and (type(GetBindingAction) ~= "function" or Call(GetBindingAction,key,true) == command) then
-            label = Suite.Keybinds:Shorten(key)
+        if not body then return end
+        local sameTooltip
+        id, kind, sameTooltip, peacefulOnly = CoatingMacro(body)
+        actionSlot = sameTooltip and slot or nil
+        if not id then id, kind = SpellMacro(body), "macroSpell" end
+    end
+    if not kind or not (kind == "spell" or kind == "item" or kind == "macroSpell" or kind == 16 or kind == 17) or not (ID(id) or kind == "macroSpell" and Text(id)) then return end
+    local command=button.bindingAction
+    local key=Text(command) and Call(GetBindingKey,command)
+    if not Text(key) then
+        local name=Call(button.GetName,button)
+        if Text(name) then
+            command="CLICK "..name..":LeftButton"
+            key=Call(GetBindingKey,command)
         end
-        local previous = labels[kind][id]
-        if not previous or not previous.label and label then
-            labels[kind][id] = { slot = actionSlot, label = label, peacefulOnly = peacefulOnly }
+    end
+    local label
+    if Text(key) and (type(GetBindingAction) ~= "function" or Call(GetBindingAction,key,true) == command) then
+        label = Suite.Keybinds:Shorten(key)
+    end
+    return kind, id, actionSlot, label, peacefulOnly
+end
+
+local function IndexBindings(records)
+    local labels = { spell = {}, macroSpell = {}, macroKey = {}, item = {}, [16] = {}, [17] = {}, records = records }
+    for _, record in ipairs(records) do
+        if record.kind then
+            local entries = labels[record.kind]
+            local previous = entries[record.id]
+            if not previous or not previous.label and record.label then entries[record.id] = record end
         end
-    end)
+    end
     return labels
+end
+
+function Buffs:BuildBindingLabels()
+    if Suite.CountActivity then Suite.CountActivity("bindingScan") end
+    -- A combat entry may keep the peaceful records for restoration. Never
+    -- overwrite those records while building the separate combat index.
+    local previous = self.bindingLabels
+    local reuse = previous and previous.records
+    local records = {}
+    if type(GetActionInfo) ~= "function" then return IndexBindings(records) end
+    Suite.ActionBars:VisitButtons(function(button)
+        if not Suite.IsReadable(button) or not button then return end
+        if button.IsForbidden and Call(button.IsForbidden,button) ~= false then return end
+        local slot = button.action
+        if not ID(slot) then return end
+        local kind, id, action, label, peacefulOnly = ReadBinding(button, slot)
+        local i = #records + 1
+        local record = reuse and reuse[i]
+        if record and record.button == button and record.source == slot and record.kind == kind
+            and record.id == id and record.slot == action and record.label == label and record.peacefulOnly == peacefulOnly then
+            if Suite.CountActivity then Suite.CountActivity("bindingRecordReuse") end
+        else
+            record = { button = button, source = slot, kind = kind, id = id,
+                slot = action, label = label, peacefulOnly = peacefulOnly }
+        end
+        records[i] = record
+    end)
+    return IndexBindings(records)
+end
+
+-- Retain the original button order so removing a winning shortcut exposes
+-- the next visible copy. Only changed slots need native action/macro reads.
+function Buffs:PatchBindings(slots)
+    local records = self.bindingLabels and self.bindingLabels.records
+    if not records or not slots or type(GetActionInfo) ~= "function" then return end
+    local changed = false
+    for index, record in ipairs(records) do
+        local slot, button = record.source, record.button
+        if slots[slot] then
+            if button.IsForbidden and Call(button.IsForbidden, button) ~= false then return end
+            local current = button.action
+            if not ID(current) or current ~= slot then return end
+            slots[slot] = "seen"
+            if Suite.CountActivity then Suite.CountActivity("bindingSlotRead") end
+            local kind, id, action, label, peacefulOnly = ReadBinding(button, slot)
+            if kind ~= record.kind or id ~= record.id or action ~= record.slot or label ~= record.label
+                or peacefulOnly ~= record.peacefulOnly then
+                -- Full scans share unchanged records with the previous index.
+                records[index] = { button = button, source = slot, kind = kind, id = id,
+                    slot = action, label = label, peacefulOnly = peacefulOnly }
+                changed = true
+            end
+        end
+    end
+    for _, seen in pairs(slots) do if seen ~= "seen" then return end end
+    if Suite.CountActivity then Suite.CountActivity(changed and "bindingPatch" or "bindingUnchanged") end
+    if not changed then return self.bindingLabels end
+    return IndexBindings(records)
 end
 
 function Buffs:BindingLabel(owner, anchor)
@@ -997,14 +1160,24 @@ function Buffs:UpdateButtonBinding(button)
     self:Hotkey(button, ReminderAction(button.entry))
 end
 
-function Buffs:UpdateButtonCooldown(button, cooldownEvent, rebind)
+function Buffs:UpdateButtonCooldown(button, cooldownEvent, rebind, batch)
     local spellID, itemID, hand = ReminderAction(button.entry)
+    if batch and batch.bagOnly and spellID and not itemID then
+        if Suite.CountActivity then Suite.CountActivity("cooldownBagSpellSkip") end
+        return
+    end
+    if Suite.CountActivity and (itemID or spellID) then Suite.CountActivity(itemID and "cooldownItemTarget" or "cooldownSpellTarget") end
     local _, slot = self:ActionBinding(spellID, itemID, hand)
-    Timers:UpdateCooldown(button, spellID, nil, cooldownEvent, rebind, slot, true, itemID)
+    Timers:UpdateCooldown(button, spellID, nil, cooldownEvent, rebind, slot, true, itemID, batch)
 end
 
-function Buffs:RefreshBindingLabels()
-    self.bindingLabels=self:BuildBindingLabels()
+function Buffs:RefreshBindingLabels(saved)
+    self.bindingSlots = nil
+    if self.bindingTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelBuff") end
+        self.bindingTimer:Cancel(); self.bindingTimer = nil
+    end
+    self.bindingLabels = saved or self:BuildBindingLabels()
     if self.bar and not InCombatLockdown() then
         for _, button in ipairs(self.buttons) do self:UpdateButtonBinding(button) end
     end
@@ -1016,6 +1189,7 @@ function Buffs:RefreshBindingLabels()
 end
 
 function Buffs:Button(index)
+    if Suite.CountActivity then Suite.CountActivity(self.buttons[index] and "buffButtonReuse" or "buffButtonCreate") end
     if self.buttons[index] then return self.buttons[index] end
     local button = CreateFrame("Button", nil, self.bar, "SecureActionButtonTemplate,BackdropTemplate")
     self.buttons[index] = button
@@ -1030,6 +1204,7 @@ function Buffs:Button(index)
     button:SetScript("OnHide", function() HideTooltip(button) end)
     button:SetScript("PreClick", function(_, mouseButton)
         if InCombatLockdown() or mouseButton ~= "LeftButton" then return end
+        self.presentCount = nil
         local entry = button.entry
         if not Enabled() or not self:Context() or not entry then button:SetAttribute("type1", nil); self:Queue(); return end
         if (entry.slot or entry.family and entry.family.catalog.weapon) and self:FishingPoleEquipped() then
@@ -1164,9 +1339,10 @@ function Buffs:LayoutEntries(entries, size)
     return offsets, rows, columns
 end
 
-function Buffs:UpdateCooldowns(cooldownEvent, rebind)
+function Buffs:UpdateCooldowns(cooldownEvent, rebind, bagOnly)
     if InCombatLockdown() then return end
-    for _, button in ipairs(self.buttons) do self:UpdateButtonCooldown(button, cooldownEvent, rebind) end
+    local batch = (#self.buttons > 1 or bagOnly) and { bagOnly = bagOnly } or nil
+    for _, button in ipairs(self.buttons) do self:UpdateButtonCooldown(button, cooldownEvent, rebind, batch) end
 end
 
 function Buffs:UpdateExpiry()
@@ -1185,6 +1361,7 @@ function Buffs:UpdateExpiry()
         if due and (not nextUpdate or due < nextUpdate) then nextUpdate = due end
     end
     if nextUpdate and C_Timer and C_Timer.NewTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerStartBuff") end
         self.expiryTimer = C_Timer.NewTimer(nextUpdate, function()
             self.expiryTimer = nil
             self:UpdateExpiry()
@@ -1193,24 +1370,184 @@ function Buffs:UpdateExpiry()
     if expired then self:Queue() end
 end
 
-function Buffs:Refresh(pass)
+local function NeedsSupplies()
+    if Suite.BuffReminders:UsesCoatings() then return true end
+    if not Suite.db.missingBuffClass then return false end
+    local class = Class("player")
+    return not class or class == "ROGUE"
+end
+
+-- A bag-only notification cannot change an aura. Keep the existing timers,
+-- bindings and notices if all potentially relevant supply rows are identical.
+local function SameSupplies(old, current)
+    if not old or not current or old.incomplete or current.incomplete
+        or old.carriedIncomplete or current.carriedIncomplete or not old.byID or not current.byID
+        or next(old.pendingByID or {}) or next(current.pendingByID or {}) then return false end
+    local function Matches(a, b)
+        for id, item in pairs(a.byID) do
+            if (item.family or item.class == 0 and item.subclass == 6) and b.byID[id] ~= item then return false end
+        end
+        return true
+    end
+    return Matches(old, current) and Matches(current, old)
+end
+
+-- Cache only readable uncoated weapons. Active or unknown enchant timing
+-- always takes the normal refresh path, including a renewal of the same oil.
+local function PlainWeapon(self, slot, hand)
+    if type(GetInventoryItemID) ~= "function" then return end
+    local ok, id = pcall(GetInventoryItemID, "player", slot)
+    if not ok or not Suite.IsReadable(id) then return end
+    if id == nil then return 0 end
+    if not ID(id) or self:Weapon(slot, hand) ~= false then return end
+    if Suite.BuffReminders:UsesCoatings() then
+        local getter = C_PaperDollInfo and C_PaperDollInfo.GetTemporaryEnchantmentInfo
+        if type(getter) ~= "function" then return end
+        local success, info = pcall(getter, slot)
+        if not success or not Suite.IsReadable(info) or info ~= nil then return end
+    end
+    return id
+end
+
+function Buffs:SameWeapons(capture)
+    local hands = Enum and Enum.WeaponSlot
+    local main = PlainWeapon(self, 16, hands and hands.MainHand)
+    local off = PlainWeapon(self, 17, hands and hands.OffHand)
+    if capture then
+        self.weaponSnapshot, self.offSnapshot = main, off
+    else
+        return main ~= nil and off ~= nil and main == self.weaponSnapshot and off == self.offSnapshot
+    end
+end
+
+-- Probe only the public roster and the range decisions made on the last
+-- complete pass. A pending event, uncertain result or approaching warning
+-- always wins. Never extend the original validation horizon on a hit.
+function Buffs:StableRanges()
+    local previous, native = self.rangeState, Suite.CombatBuffs
+    if not previous or self.timer or self.bindingTimer or self.bookDirty or self.descriptorsDirty
+        or self.cancelMove or self.itemsDirty and NeedsSupplies() or InCombatLockdown()
+        or native and (native.metadataDirty or native.layoutPending or native.suspended)
+        or not self:Context() then return false end
+    local now = Call(GetTime)
+    if not Number(now) or now < previous.at or now - previous.at >= 5
+        or previous.warning and now + 1 >= previous.warning then return false end
+    local current = self:Roster(true)
+    if #current ~= #previous.all then return false end
+    for i, member in ipairs(current) do
+        local old = previous.all[i]
+        if old.unit ~= member.unit or old.guid ~= member.guid or old.level ~= member.level
+            or old.name ~= member.name or old.class ~= member.class or old.party ~= member.party
+            or old.visible ~= member.visible then return false end
+        if old.nearby ~= nil and member.visible and self:ProviderInRange(member.unit) ~= old.nearby then return false end
+        if old.ranges then
+            for id, expected in pairs(old.ranges) do
+                local actual = C_Spell and Call(C_Spell.IsSpellInRange, id, member.unit)
+                if not Read(actual, "boolean") or actual ~= expected then return false end
+            end
+        end
+    end
+    return true
+end
+
+function Buffs:Refresh(pass, suppliesOnly, reuseDescriptors, trigger, dirtyUnits)
+    if suppliesOnly and pass and Enabled() and not InCombatLockdown() and not self.bookDirty and self.itemsDirty then
+        local previous = self.items
+        self.items, self.itemsDirty = Suite.MacroItems:Scan(pass), false
+        local native = Suite.CombatBuffs
+        if SameSupplies(previous, self.items) and not self.bindingTimer and not self.cancelMove
+            and not (native and (native.metadataDirty or native.layoutPending or native.suspended)) then
+            if Suite.CountWork then Suite.CountWork("buffUnchangedSupplies") end
+            return
+        end
+    end
+    self.rangeState = nil
     self:Cancel()
     if InCombatLockdown() then Suite.AfterCombat("missingBuffs", function() self:Apply() end); return end
-    if Enabled() and not self.bindingLabels then self:RefreshBindingLabels() end
-    Suite.BuffReminders.nextDue = nil
-    Suite.BuffReminders:Prepare(pass)
+    if Enabled() and (not self.bindingLabels or self.bindingTimer) then self:RefreshBindingLabels() end
+    Suite.BuffReminders.nextDue, Suite.BuffReminders.timedDue, Suite.BuffReminders.dueReason = nil, nil, nil
+    local reuse = (suppliesOnly or reuseDescriptors) and not self.bookDirty and not self.descriptorsDirty
+    local reusableFamilies = reuse
+    local context = {}
+    if self.flagsPending and reuse then
+        local native = Suite.CombatBuffs
+        reuse = native and native.SameRecipients and native:SameRecipients(context)
+        if Suite.CountActivity then Suite.CountActivity(reuse and "buffFlagStable" or "buffInvalidate_UNIT_FLAGS") end
+    end
+    self.descriptorsDirty, self.flagsPending = nil, nil
+    self.soloChecked, self.weaponSnapshot, self.offSnapshot = nil, nil, nil
+    -- Keep class/recipient descriptors separate from live membership,
+    -- actions and durations. New choices and tracking events mark these dirty.
+    local nowCache, cache = Call(GetTime), self.familyCache
+    if not reusableFamilies or not cache or not Number(nowCache) or nowCache < cache.at or nowCache - cache.at >= 5 then
+        cache = Number(nowCache) and { at = nowCache, providers = {} } or nil
+        if Suite.CountActivity then Suite.CountActivity("buffFamilyCacheReset") end
+    end
+    self.familyCache, context.familyCache = cache, cache
+    Suite.BuffReminders:Prepare(pass, reuse, context)
     if self.bar and self.cancelMove then self:StopMoving(self.bar) end
     if not Enabled() or not self:Context() then
         self:SyncImbueAnchor()
         if self.bar then self:StopMoving(self.bar); self.bar:Hide() end
-        self.entries, self.normalOrder = {}, nil
+        self.entries, self.normalOrder, self.presentCount = {}, nil, nil
         if Enabled() and Suite.CombatBuffs then Suite.CombatBuffs:Place() end
         if not Enabled() then self.notices = {} end
         return
     end
-    local collected = self:Collect(); self.entries = collected
+    context.refreshGroup, context.dirtyUnits = true, reuse and dirtyUnits
+    local collected = self:Collect(context, trigger)
+    local stamp = Call(GetTime)
+    if context.completePlayer and not context.uncertain and context.all and #context.all > 1 and Number(stamp) then
+        local timed = Suite.BuffReminders.timedDue
+        self.rangeState = { at = stamp, all = context.all, warning = timed and stamp + timed }
+    end
+    if context.completePlayer and (self.weaponBuffAvailable or NeedsSupplies() or Suite.db.missingBuffWeapons) then
+        self:SameWeapons(true)
+    end
+    if context.completePlayer and context.all and #context.all == 1 then self.soloChecked = context.all[1] end
+    if Suite.CountActivity and self.entries and #self.entries == #collected then
+        local same = true
+        for i, entry in ipairs(collected) do
+            local old = self.entries[i]
+            if old.kind ~= entry.kind or old.guid ~= entry.guid or old.slot ~= entry.slot
+                or (old.spell and old.spell.id) ~= (entry.spell and entry.spell.id) then same = false; break end
+        end
+        if same then Suite.CountActivity("buffSameActions") end
+    end
+    self.entries = collected
     local entries, notices = self:Route(collected)
     self:Notify(notices)
+    -- Reuse the secure setup only for identical routed actions. Replace all
+    -- tooltip/recipient data and recompute absolute warning times on every hit.
+    local stable = reusableFamilies and self.presentCount == #entries and self.bar and self.bar:IsShown()
+        and not self.bar.moving and not (self.preview and self.preview:IsShown())
+        and not (Suite.CombatBuffs and Suite.CombatBuffs.previewActive)
+    self.presentCount = nil
+    if stable then
+        for i, entry in ipairs(entries) do
+            local button = self.buttons[i]
+            local old = button and button.entry
+            if not old or not button:IsShown() or entry.slot or entry.item or old.slot or old.item
+                or not entry.family or not old.family or not entry.spell or not old.spell
+                or old.kind ~= entry.kind or old.guid ~= entry.guid or old.unit ~= entry.unit
+                or old.passive ~= entry.passive or old.family.key ~= entry.family.key
+                or old.spell.id ~= entry.spell.id or old.spell.icon ~= entry.spell.icon then
+                stable = false; break
+            end
+        end
+    end
+    if stable then
+        for index, entry in ipairs(entries) do
+            entry.expires = Number(stamp) and Number(entry.remaining) and entry.remaining > 0 and stamp + entry.remaining or nil
+            self.buttons[index].entry = entry
+        end
+        self.presentCount = #entries
+        if Suite.CountActivity then Suite.CountActivity("buffPresentationSkip") end
+        self:UpdateCooldowns(false, true)
+        self:UpdateExpiry()
+        Suite.BuffReminders:PlaceCombat(); Suite.BuffReminders:Schedule(); return
+    end
+    if Suite.CountActivity then Suite.CountActivity("buffPresentationBuild") end
     if #entries == 0 then
         self.normalOrder = nil
         self:SyncImbueAnchor()
@@ -1257,6 +1594,7 @@ function Buffs:Refresh(pass)
     end
     if self.preview and self.preview:IsShown() or Suite.CombatBuffs and Suite.CombatBuffs.previewActive then self.bar:Hide()
     else self.bar:Show() end
+    self.presentCount = #entries
     self:SyncImbueAnchor(self.bar:IsShown() and imbueButton)
     self:UpdateCooldowns(false, true)
     self:UpdateExpiry()
@@ -1265,27 +1603,115 @@ end
 
 function Buffs:Cancel()
     Suite.BuffReminders:Cancel()
+    local shared = self.work and self.work.shared
     self.work = nil
-    if self.timer then self.timer:Cancel(); self.timer = nil end
-    if self.expiryTimer then self.expiryTimer:Cancel(); self.expiryTimer = nil end
+    if self.timer then
+        if Suite.CountActivity then Suite.CountActivity(shared and "buffSharedCancel" or "timerCancelBuff") end
+        self.timer:Cancel(); self.timer = nil
+    end
+    if self.expiryTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelBuff") end
+        self.expiryTimer:Cancel(); self.expiryTimer = nil
+    end
 end
-function Buffs:Queue()
+-- A solo flag notification has no party range or provider changes to resolve.
+-- Never consume an aura, deadline, binding or combat recovery refresh here.
+function Buffs:StableSoloFlags()
+    local last, native = self.soloChecked, Suite.CombatBuffs
+    if not last or InCombatLockdown() or self.bookDirty or self.descriptorsDirty or self.bindingTimer
+        or self.cancelMove or self.itemsDirty and NeedsSupplies()
+        or native and (native.metadataDirty or native.layoutPending or native.suspended)
+        or Call(GetNumGroupMembers) ~= 0 or not self:Context() then return false end
+    local player = self:Unit("player")
+    return player and player.guid == last.guid and player.class == last.class
+        and player.level == last.level and player.name == last.name and player.visible == last.visible
+end
+
+function Buffs:Queue(suppliesOnly, auraOnly, trigger, unit, flagsOnly)
+    if self.work then
+        self.work.flagsOnly = self.work.flagsOnly and flagsOnly
+        if unit and Suite.CountActivity then Suite.CountActivity(flagsOnly and "buffMergedFlags" or "buffMergedAura") end
+        if not unit then self.work.dirtyUnits = nil
+        elseif self.work.dirtyUnits then self.work.dirtyUnits[unit] = true end
+    end
+    if not suppliesOnly and not auraOnly then self.descriptorsDirty = true end
+    if self.work and Suite.CountActivity and (self.work.trigger == "buffCollectExit" or trigger == "buffCollectExit") then
+        Suite.CountActivity("buffExitMerged")
+    end
+    if self.work and suppliesOnly and not self.work.shared and self.itemsDirty and NeedsSupplies() then
+        -- Merge a bag notification into a pending aura refresh without losing
+        -- the full refresh or starting a second inventory walk.
+        suppliesOnly = self.work.suppliesOnly
+        trigger = self.work.trigger or trigger
+        if Suite.CountActivity then Suite.CountActivity("timerCancelBuff") end
+        self.timer:Cancel()
+        self.timer, self.work = nil, nil
+    end
+    if self.work and Suite.CountActivity then Suite.CountActivity("buffQueueMerged") end
+    if self.work and not suppliesOnly then self.work.suppliesOnly = false end
     if not Enabled() or InCombatLockdown() or self.timer then return end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then self:Refresh(); return end
-    local work = {}; self.work = work
+    local work = { flagsOnly = flagsOnly, suppliesOnly = suppliesOnly, trigger = trigger, dirtyUnits = unit and { [unit] = true } }
+    self.work = work
     local function Refresh(pass)
         if self.work ~= work then return end
         self.timer, self.work = nil, nil
-        if Enabled() and not InCombatLockdown() then self:Refresh(pass) end
+        if Enabled() and not InCombatLockdown() then
+            if work.flagsOnly and self:StableRanges() then
+                self.flagsPending = nil
+                if Suite.CountActivity then Suite.CountActivity("buffGroupFlagsSkip") end
+                return
+            end
+            self:Refresh(pass, work.suppliesOnly, true, work.trigger, work.dirtyUnits)
+        end
     end
-    if self.itemsDirty then self.timer = Suite.Inventory:QueueRead(Refresh)
-    else self.timer = C_Timer.NewTimer(0.15, function() Refresh() end) end
+    if self.itemsDirty and NeedsSupplies() then work.shared = true; self.timer = Suite.Inventory:QueueRead(Refresh)
+    else
+        if Suite.CountActivity then Suite.CountActivity("timerStartBuff") end
+        self.timer = C_Timer.NewTimer(0.15, function() Refresh() end)
+    end
 end
+function Buffs:BindingChanged(batch, slot)
+    if batch and C_Timer and C_Timer.NewTimer then
+        if not self.bindingTimer then self.bindingSlots = {} end
+        if not ID(slot) then self.bindingSlots = nil
+        elseif self.bindingSlots then self.bindingSlots[slot] = true end
+        if self.bindingTimer then
+            if Suite.CountActivity then Suite.CountActivity("bindingMerged") end
+            return
+        end
+        local timer
+        if Suite.CountActivity then Suite.CountActivity("timerStartBuff") end
+        timer = C_Timer.NewTimer(0.05, function()
+            if self.bindingTimer ~= timer then return end
+            self.bindingTimer = nil
+            local slots = self.bindingSlots
+            self.bindingSlots = nil
+            if Enabled() then self:BindingChanged(false, slots) end
+        end)
+        self.bindingTimer = timer
+        return
+    end
+    local patched = slot and self:PatchBindings(slot)
+    if patched and patched == self.bindingLabels then return end
+    self:RefreshBindingLabels(patched)
+    -- The swipe already tracks spell, item and action slot. A new key
+    -- label alone doesn't change the underlying cooldown.
+    self:UpdateCooldowns(false, false)
+    Suite.BuffReminders:UpdateCombatCooldowns(false, false)
+end
+
 function Buffs:Apply()
+    self.groupAuras, self.rangeState, self.familyCache, self.presentCount = nil, nil, nil, nil
     self:Cancel(); Suite.pending.missingBuffs = nil
+    self.peaceBindings, self.descriptorsDirty = nil, true
     if self.events then self.events:UnregisterAllEvents() end
     if not Enabled() then
-        self.bindingLabels=nil
+        if self.bindingTimer then
+            if Suite.CountActivity then Suite.CountActivity("timerCancelBuff") end
+            self.bindingTimer:Cancel(); self.bindingTimer = nil
+        end
+        self.bindingLabels, self.bindingSlots = nil, nil
         self:SetPreview(false)
         Suite.AfterCombat("missingBuffs", function() self:Refresh() end); return
     end
@@ -1294,11 +1720,26 @@ function Buffs:Apply()
         if not self.events then
             self.events = CreateFrame("Frame")
             self.events:SetScript("OnEvent", function(_, event, unit)
+                if Suite.CountActivity then Suite.CountActivity("dispatchBuffs") end
+                if event == "SPELL_DATA_LOAD_RESULT" then
+                    if ID(unit) and not (self.pendingSpells and self.pendingSpells[unit])
+                        and self.learnedComplete and not self.bookDirty then
+                        if Suite.CountActivity then Suite.CountActivity("spellLoadIgnored") end
+                        return
+                    end
+                    if ID(unit) and self.pendingSpells then self.pendingSpells[unit] = nil end
+                    if Suite.CountActivity then Suite.CountActivity("spellLoadRefresh") end
+                end
                 if event == "ITEM_DATA_LOAD_RESULT" then
                     local items = self.items
-                    if not ID(unit) or (items and not items.incomplete and not items.carriedIncomplete
-                        and items.carriedByID and not items.carriedByID[unit]
-                        and not (items.pendingByID and items.pendingByID[unit])) then return end
+                    local needed = ID(unit) and items and (items.unknownSlot or items.pendingByID and items.pendingByID[unit])
+                    if Suite.CountItemLoad then Suite.CountItemLoad("Buffs", needed) end
+                    if not needed then return end
+                end
+                if event == "BAG_UPDATE_DELAYED" and not NeedsSupplies() then
+                    self.itemsDirty = true
+                    if Suite.CountWork then Suite.CountWork("buffBagSkips") end
+                    return
                 end
                 if event == "UNIT_AURA" or event == "UNIT_FLAGS" or event == "UNIT_CONNECTION"
                     or event == "UNIT_LEVEL" or event == "UNIT_INVENTORY_CHANGED" then
@@ -1306,23 +1747,80 @@ function Buffs:Apply()
                 end
                 if event == "UPDATE_BINDINGS" or event == "UPDATE_MACROS" or event == "ACTIONBAR_SLOT_CHANGED" or event == "ACTIONBAR_PAGE_CHANGED"
                     or event == "UPDATE_SHAPESHIFT_FORM" or event == "UPDATE_BONUS_ACTIONBAR" then
-                    self:RefreshBindingLabels()
-                    self:UpdateCooldowns(false, true)
-                    Suite.BuffReminders:UpdateCombatCooldowns(false, true)
+                    self.peaceBindings = nil
+                    if Suite.CountActivity then Suite.CountActivity("binding_" .. event) end
+                    self:BindingChanged(event == "ACTIONBAR_SLOT_CHANGED" or event == "UPDATE_MACROS",
+                        event == "ACTIONBAR_SLOT_CHANGED" and ID(unit) and unit or nil)
                     return
                 elseif event == "PLAYER_REGEN_DISABLED" then
+                    self.groupAuras, self.rangeState, self.familyCache, self.presentCount = nil, nil, nil, nil
+                    self.soloChecked, self.weaponSnapshot, self.offSnapshot = nil, nil, nil
                     self:Cancel(); self:SetPreview(false)
+                    -- Preserve the last non-combat index only when no binding
+                    -- event is pending. Still resolve combat-specific shortcuts.
+                    self.peaceBindings = not self.bindingTimer and self.bindingLabels or nil
                     self:RefreshBindingLabels()
                     if self.bar and self.bar.moving then self.cancelMove = true end
                 end
+                -- Only the player's equipment can change our weapon actions.
+                -- Leave actual weapon, coating, poison and enchant notifications live.
+                if event == "UNIT_INVENTORY_CHANGED" then
+                    if unit ~= "player" then
+                        if Suite.CountActivity then Suite.CountActivity("buffInventoryPartySkip") end
+                        return
+                    end
+                    if self.weaponBuffAvailable == false and not self.poisonOptionsAvailable
+                        and not self.bookDirty and not self.descriptorsDirty and not NeedsSupplies()
+                        and not Suite.db.missingBuffWeapons then
+                        if Suite.CountActivity then Suite.CountActivity("buffInventoryInactiveSkip") end
+                        return
+                    end
+                    if not InCombatLockdown() and self.weaponSnapshot and not self.bookDirty and not self.descriptorsDirty
+                        and not self.itemsDirty and self:SameWeapons() then
+                        if Suite.CountActivity then Suite.CountActivity("buffInventorySame") end
+                        return
+                    end
+                    if Suite.CountActivity then Suite.CountActivity("buffInventoryRefresh") end
+                end
                 Suite.BuffReminders:OnEvent(event)
                 if event == "PLAYER_REGEN_DISABLED" then return
-                elseif Suite.BuffReminders:IsCooldownEvent(event) then self:UpdateCooldowns(true)
-                elseif event == "PLAYER_REGEN_ENABLED" then self:RefreshBindingLabels(); self:Refresh()
+                elseif Suite.BuffReminders:IsCooldownEvent(event) then self:UpdateCooldowns(true, false, event == "BAG_UPDATE_COOLDOWN")
+                elseif event == "PLAYER_REGEN_ENABLED" then
+                    if Suite.CountActivity and self.peaceBindings then Suite.CountActivity("bindingReuse") end
+                    self:RefreshBindingLabels(self.peaceBindings)
+                    self.peaceBindings = nil
+                    if (self.itemsDirty and NeedsSupplies() or self.work or self.flagsPending) and not InCombatLockdown() then
+                        -- Join pending flags, aura and inventory work without exposing stale actions.
+                        if self.bar then self.bar:Hide() end
+                        if Suite.CountActivity then Suite.CountActivity("buffExitDeferred") end
+                        self:Queue(false, true, "buffCollectExit")
+                    else
+                        if Suite.CountActivity then Suite.CountActivity("buffExitImmediate") end
+                        self:Refresh({}, false, true, "buffCollectExit")
+                    end
                 else
                     if event == "SPELLS_CHANGED" or event == "SKILL_LINES_CHANGED" or event == "SPELL_DATA_LOAD_RESULT" or event == "PLAYER_ENTERING_WORLD" then self.bookDirty = true end
                     if event == "BAG_UPDATE_DELAYED" or event == "ITEM_DATA_LOAD_RESULT" or event == "PLAYER_ENTERING_WORLD" then self.itemsDirty = true end
-                    self:Queue()
+                    if Suite.CountWork and self.itemsDirty and NeedsSupplies() then Suite.CountWork("buffTrigger_" .. event) end
+                    if self.bookDirty then self.peaceBindings = nil end
+                    local liveOnly = event == "UNIT_AURA" or event == "UNIT_INVENTORY_CHANGED"
+                        or event == "WEAPON_ENCHANT_CHANGED" or event == "WEAPON_SLOT_CHANGED"
+                        or event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_UPDATE_RESTING"
+                    if Suite.CountActivity then Suite.CountActivity("buffRequest_" .. event) end
+                    if event == "UNIT_FLAGS" then
+                        if unit == "player" and self:StableSoloFlags() then
+                            if Suite.CountActivity then
+                                Suite.CountActivity("buffFlagStable")
+                                Suite.CountActivity(self.work and "buffFlagMerged" or "buffFlagCollectSkip")
+                            end
+                            return
+                        end
+                        self.flagsPending, liveOnly = true, true
+                    elseif Suite.CountActivity and not liveOnly and event ~= "BAG_UPDATE_DELAYED" and event ~= "ITEM_DATA_LOAD_RESULT" then
+                        Suite.CountActivity("buffInvalidate_" .. event)
+                    end
+                    self:Queue(event == "BAG_UPDATE_DELAYED" or event == "ITEM_DATA_LOAD_RESULT", liveOnly,
+                        Suite.CountActivity and ("buffCollect_" .. event), (event == "UNIT_AURA" or event == "UNIT_FLAGS") and unit, event == "UNIT_FLAGS")
                 end
             end)
         end

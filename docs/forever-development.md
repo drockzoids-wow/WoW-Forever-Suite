@@ -1,5 +1,162 @@
 # WoW Forever addon development reference
 
+## Fourteenth baseline and 1.0.45 release preparation
+
+The development run on build 71619, Interface 16001 saved 599 samples over 2,993 seconds, including 46 combat entries and exits. Five-player dungeon context appeared in 589 samples, including context carried forward during combat. Median Suite memory was 36.72 MiB and peak was 61.06 MiB. Median growth was 0.23 MiB in 253 sustained combat intervals, 2.43 MiB in seven exit intervals with loot and 3.45 MiB across four paired windows. Differences in duration, encounter mix and small loot samples limit generalization.
+
+Range checks handled 209 of 268 deadlines without full collections. Full deadline collections fell from 1,142 to 59. The largest rise was 13.63 MiB during 513 item load events. Watch tooltip metadata lookups and retained item button records in later testing. The release excludes both temporary modules and the diagnostic SavedVariables declaration. Keep the release checks and restore instrumentation only for the next development cycle.
+
+## Thirteenth baseline and profiler revision 14
+
+Run 13 was primarily a dungeon session on build 71619, Interface 16001. The 719 samples spanned 3,601 seconds and 51 combat entries and exits. Median Suite memory was 40.48 MiB, peak 85.36 MiB and ending memory 33.73 MiB. Five-minute lows rose from 20.48 to 28.68 MiB over the twelve complete buckets. Estimated profiler sample storage was 3.07 MiB.
+
+Median growth was 0.27 MiB in 276 sustained combat intervals, 4.68 MiB in nine exit intervals with loot and 7.00 MiB over six matched ten-second windows. The 19 peaceful loot intervals had median growth of 4.32 MiB. Use the same Auto Open loot-close proxy and exclude additional transitions and loot from the second interval of a pair. Compare dungeon workload separately from solo questing.
+
+Missing Buffs recorded 1,952 collections, 1,926 unchanged action identities, 1,142 timer-triggered collections, 6,751 aura scans and 47,238 recipient builds. The nine exit intervals with loot contained 56 collections and 236 aura scans. The largest single rise (12.14 MiB) coincided with 464 item loading events. Timing alone cannot assign those bytes to an event handler. Equipment Sets recorded 12,275 refreshes.
+
+Revision 14 retains prior counters and separates range probes from full deadline refreshes. Compare the sum of both against previous timer-triggered collections. The existing family and recipient counters include reuse within a single refresh. Check buffFamilyCacheHit and buffProviderFamilyHit alongside those totals. Load counters record per-listener decisions, so several modules may handle or ignore one event. Names ending in Info distinguish GET_ITEM_INFO_RECEIVED. Instance category and group size come from out-of-combat samples. Combat rows mark the last public context as cached. No unit, spell or item identifiers are added to the log.
+
+## Twelfth baseline and profiler revision 13
+
+Build 71619 produced 720 samples over 3,601 seconds. Median Suite memory was 36.81 MiB and peak was 67.01 MiB. Median growth was 0.62 MiB across 118 sustained combat intervals and 1.90 MiB across 16 combat exits with loot. The 12 matched ten-second windows grew by a median 2.69 MiB. Compare matched windows directly. Five-minute lows rose from about 21.1 to 30.2 MiB, with an estimated 2.74 MiB of retained profiler samples. This alone cannot establish a leak.
+
+WorldMapFrame accounted for 59,141 of 59,636 window applications and 770,943 of 806,377 child examinations. Inventory logged 86 bank scans alongside 82 Offline Bank captures. Bag Space recorded 6,446 lock resets and 530 cursor resets. Auto Open recorded 244 blocked attempts, including 132 at mail and 75 at the bank. Combat produced 8,265 quest movement notifications. Item button records rose from 13 to 412 and then stabilized.
+
+Revision 13 splits out HeaderRects, ScanBank, OfflineBank.Scan, Auras, Items.GetInfo and BagSpace.Snapshot. Nested signed heap spans are deducted from parents. Compare module totals and call rates alongside positive changes and heap drops. A smaller parent span alone cannot demonstrate savings. Item owner categories infer the interface from public widget methods. Hook estimates and pool sizes describe retained counts, not byte sizes. Samples include no contact names, item links or recipient identifiers. Combat continues to use aggregate activity counters only.
+
+## Eleventh baseline and profiler revision 12
+
+Run eleven on build 71619 captured 429 samples over 2,140 seconds, 45 combat entries and 45 exits. Median Suite memory was 38.76 MiB, peak 61.35 MiB and ending value 27.66 MiB. The 148 sustained combat intervals had median growth 0.60 MiB. The 24 combat exits with loot had median growth 2.16 MiB. Only five loot intervals included low-space scans, so report those separately.
+
+Windows.ApplyRecord recorded 34,025 calls and 29.36 MiB of cumulative positive shared heap changes. Header geometry was computed before 621 cached results. The 9.36 MiB maximum interval coincided with 114 header cache hits. The data does not identify the triggering window. Target Threat replaced 1,357 pending callbacks. Another 2,263 replacements lacked a named group.
+
+R12 uses fixed window names or Other. Compare windowHook, windowMerged, windowHiddenSkip, windowEarlySkip, windowGeometry and windowApply activity by window with windowChildren work counts. Header cache hits still measure geometry matches after a scan. Match bagSpaceSlotReads and bagSpaceSlotSkips to activation frequency, and compare autoMixedTargeted with broad scans. Examine questEvent counts and expected five-second periodic rediscovery. The new saved size fields count Suite tables and controls outside combat only. Method spans remain disabled in combat and measure changes in the shared Lua heap outside combat.
+
+## Tenth baseline and profiler revision 11
+
+Build 71619 produced 502 samples over 2,505 seconds with 56 combat entries and 56 exits. Median Suite memory was 37.41 MiB, peak 59.35 MiB and ending value 28.98 MiB. The five-minute lows started at 20.51 MiB and the last partial bucket reached 26.89 MiB. Estimated sample storage was 1.98 MiB. A peak followed by a large drop cannot establish a leak.
+
+Median growth was 0.64 MiB across 119 uninterrupted combat intervals. The 39 exit intervals with loot had median 2.56 MiB and maximum 4.90 MiB. They included 176 buff collections, 165 matching action lists, 52 full Auto Open walks and 36 targeted walks. Compare r11 using the same five-second boundaries and Auto Open loot triggers. No mailbox or entry sample was available in run ten.
+
+Revision 11 preserves r10 fields. Buff aura-set equality compares public names and IDs outside combat only and excludes duration changes. A matching cooldown source says nothing about a change to native timing. Deferred queue and replacement counts cover Suite.AfterCombat with fixed group names. Release counts also include direct pending work, and item deferrals have separate counters. Auto Open sequence counters report consecutive completed scan decisions, with repeat timing buckets below half a second and through one second. Cache and widget counts are sampled outside combat. Per-method deltas still measure shared heap movement and bypass combat.
+
+## Legacy Points experiment
+
+The cached 71542 Blizzard_LegacySystem source in `.cache/bank-71542` uses GetCategoryList, GetCategoryNumAchievements and GetAchievementInfo for challenges. Blizzard_LegacyAchievementOverrides and SharedTraitsDocumentation identify C_Traits.GetTraitCurrencyForAchievement with Constants.LegacyConsts.LEGACY_POINTS_TRAIT_CURRENCY_ID as the reward lookup. Ordinary achievement score is unrelated. The test guide follows available next links once per ID. It excludes completed account achievements even when the native UI shows a personal replay. Check that distinction on alts and Hardcore before considering release.
+
+For a checklist each criterion has equal weight, including fractional progress for readable counters. A binary unfinished criterion alone supplies no distance estimate. English class and crafting descriptions allow live level and skill instead. Other locales and different wording may yield only native objectives. Verify labels, completion flags, quantities and reward amounts on the running build. No guide data is persisted.
+
+Reference material includes [Blizzard's Legacy overview](https://worldofwarcraft.blizzard.com/en-us/news/24307383), [Method's challenge list](https://www.method.gg/wow-forever/the-fastest-way-to-get-legacy-points-in-wow-forever), [Blizzard's dungeon locations](https://worldofwarcraft.blizzard.com/en-us/news/24301455), [leveling areas](https://mmorpg.science/guides/world-of-warcraft-forever-leveling-zones-40-to-60/) and [dungeon set progression](https://www.warcrafttavern.com/forever/guides/dungeon-set-2-quests/).
+
+Before packaging remove TestLegacyGuide.lua and its entry in both TOCs, alongside the existing diagnostics cleanup. Retain the release guard. The guide spec runs only when the development file is loaded.
+
+## Ninth baseline and profiler revision 10
+
+Run nine on build 71619 had 541 samples over about 45 minutes. Median Suite memory was 24.47 MiB and peak was 43.62 MiB. No combat activity or transitions were recorded. Keep run eight as the combat comparator. The largest rises coincided with mailbox opening (6.07 MiB) and world entry (6.04 MiB). These intervals include other work and cannot establish ownership.
+
+Across 34 peaceful loot intervals, median growth was 1.24 MiB and maximum 2.89 MiB. They contained 70 loot closures, 68 buff preparations, 36 full Auto Open walks and 17 targeted walks. The whole run had 345 uncached supply tooltip reads. Compare normalized rates and five-minute lows alongside profiler storage.
+
+Revision 10 adds live combatEntries and combatExits even for fights between ticks. The world_ method counters cover instrumented out-of-combat calls from the entry signal until the next sample, including unrelated calls in that window. Deferred and released work count requests and executions separately. Mail method spans use the existing nested heap accounting. Activity keys include buffFlagStable, buffInvalidate_ event reasons, buffSignatureReuse, autoIndexRetained, autoCloseOverlap, autoWakeMerged, autoFull and autoPromote reasons, supplyMiss reasons, mapStatsWrite, mapCoordWrite, levelTextWrite and itemLabelCreated. Multiple miss reasons can apply to one read. Compare widget counts separately from labels because empty and non-gear buttons no longer need a font string.
+
+## Eighth baseline and profiler revision 9
+
+Run eight used build 71619, Interface 16001 and profiler r8. Over 3,099 seconds it recorded 621 samples, 174 uninterrupted combat intervals, 133 transitions and 313 peaceful intervals. Median 33.15 MiB, peak 53.66 MiB, largest rise 7.26 MiB. The median five-second combat rise was 0.65 MiB, 90th percentile 0.71 and maximum 0.87. Mean operation counts per uninterrupted interval were 40.37 cooldown checks, 6.65 meter session reads and 2.92 proc evaluations. Native meter reads showed little correlation with positive combat growth. Every combat cooldown pass averaged four native targets.
+
+Twenty-one of 22 rises over 3 MiB coincided with delayed bag updates. Median exit change was 1.59 MiB without bag updates and 3.01 MiB with them. There were 33 exits in each group. MissingBuffs.Collect, QuestItem.Find, AutoOpen.Run, MacroItems.Scan and CombatBuffs.Prepare showed cumulative positive shared-heap observations of 42.46, 34.17, 31.12, 28.60 and 24.95 MiB. These observations exclude spans ending on a lower heap and cannot establish retained cost or measure combat allocations.
+
+The four successive quarter minima were 19.96, 21.81, 23.43 and 25.28 MiB. Sample storage was estimated at 1.82 MiB. Revision 9 retains the r8 counters, method data and estimates. Compare the new lowsKiB array (minimum Suite KiB per elapsed five-minute bucket) with sample sizes records. Each sizes record is taken out of combat at baseline, roughly once per minute when possible and at manual stop or logout if peaceful. It includes sampleKiB, cache and request counts, pooled frames and quest candidates. Counts do not measure bytes. No native combat state, unit or item identifiers are persisted by these counters. A minute with no peaceful sample can have no size reading. A low may occur between collections.
+
+New activity keys use the existing combat and peace buckets.
+
+- dispatchBuffs, dispatchProc, dispatchQuest, dispatchInventory, dispatchAutoOpen and dispatchPlates track module calls. Existing meterTrigger_EVENT records meter dispatch. plateHealth, platePower, plateAura and plateVisibility cover nameplate work. timerStart and timerCancel suffixes Buff, Reminder, Proc and Meter cover the selected workers, excluding shared inventory jobs.
+- cooldownNativeWrite, cooldownValueWrite, cooldownValueUnchanged and cooldownNonAdjacent distinguish widget writes and reuse. Only readable duration handles are shared, within one synchronous pass and matching spell, slot, item and GCD policy. The scratch batch is cleared before reuse. Do not compare opaque native results across notifications.
+- buffCollect_EVENT records the originating queued event. Direct, Exit and Deadline paths have separate keys. buffSameActions compares ordered kind, GUID, slot and spell identity only. It never suppresses a live check. buffRosterBuild/Reuse, buffFamiliesBuild/Reuse, buffRecipientBuild/Reuse, buffDescriptorBuild, buffAuraScan, buffAuraInspected, buffUnrelatedAura, buffCombatAuraScan and buffFallbackFamily help explain work. buffButton, buffWidget and plate creation/reuse counters track pool activity.
+- inventoryLootBurst records the single permitted extension of a queued read. autoBagChanged, autoChangedBagPass, autoSlotRead, autoSlotSkip and autoSlotChanged count notifications, targeted passes, visited or skipped slots and changed item IDs. autoRepeatScan and supplyRepeatScan count scans within a second of a previous profiled scan. supplySlotRead, supplyTooltipDirect/NoLink/Changed/Uncached/Pending and supplyOtherReuse explain supply probes. Pending may overlap another reason.
+- questMovement, questIndexBuild, questIndexReuse, questIdentityRead, questInfoRead and questUnchanged track discovery, validation and display writes. The local build 71542 QuestLogDocumentation lists GetQuestIDForLogIndex as optional-result. Missing APIs use GetInfo and identity mismatches force rediscovery.
+
+## Sixth and seventh baselines, profiler revision 8
+
+Both saved traces used build 71619 and Interface 16001. Run six retained the older method list. It had 574 samples, 94 uninterrupted combat intervals, median 36.24 MiB, peak 60.07 MiB and worst combat rise 3.90 MiB. Run seven included binding patches and talent snapshots. Its 499 samples over 2,492 seconds included 57 uninterrupted combat intervals and 40 transitions. Median 32.50 MiB, peak 52.68 MiB, median combat rise 0.66 MiB, worst combat rise 0.88 MiB and largest overall rise 5.43 MiB. There were no full binding scans in uninterrupted combat. Mean counts per five-second combat interval were 47.16 cooldown checks, 11.26 meter session reads, 5.63 meter refreshes and 2.44 proc paints.
+
+The largest rise coincided with world entry and 4,430 item lookups. Median combat exit change with a delayed bag event was 3.40 MiB across eight exits versus 1.81 MiB across twelve without one. The largest exit had four inventory and four supply walks. TalentPlanner.Snapshot had 20 measured calls and 6.97 MiB of cumulative signed shared heap change. These are workload observations. They do not establish retained memory or exact attribution.
+
+The local 71542 DamageMeterDocumentation.lua lists a DamageMeterType as the first combat-session update argument. Use only recognized readable metric types. Ignore the session ID payload and fall back to a full pass for missing, unknown or restricted metrics. Verify selective refreshes on the running build.
+
+Revision 8 adds profilerRevision and sampleEstimateKiB to memoryWatch. The latter is an approximate running size of the retained sample tables, assuming 64 bytes per table, 16 per array entry and 32 per keyed field. It excludes session totals, strings, closures, spare capacity and temporary allocations. Do not subtract it as an exact memory correction. Existing signed delta fields and interval triples stay unchanged. Each method also accumulates positiveKiB and positiveSamples for positive exclusive changes where the observed heap did not fall. heapDrops and dropDelta track spans where the end heap was lower. A single collection can affect multiple nested spans, and collections can occur without a visible drop.
+
+Additional fixed operation names in activity.combat and activity.peace include the following.
+
+- talentTrigger_EVENT, talentSnapshot, talentNodeRead, talentHiddenSkip and talentTreeReuse distinguish event volume from actual tree walks.
+- itemWorldEntry, itemEmptySkip, itemSameSlot, itemLinkReuse, itemLinkMiss, itemMissingLink, itemFrom* and itemLookup* separate trigger, cache and widget type.
+- inventoryBatch, inventoryJoined, inventorySharedPass, inventoryMerged, buffQueueMerged, buffExitDeferred and buffExitImmediate track shared and deferred work.
+- meterTrigger_EVENT, meterRead_METRIC, meterMerged, meterMetricSkip, meterSingleFormat and meterPairFormat separate native reads from scheduled work and formatting.
+- cooldownBagPass, cooldownFullPass, cooldownNativeSkip, cooldownBagSpellSkip and cooldownItemTarget, cooldownSpellTarget and cooldownNativeTarget distinguish event routing and recipients. Existing cooldown_EVENT names count notifications.
+- supplyNoSpellSkip, supplyNoSpellInvalidation, supplyConfirmedInvalidation and supplyUnconfirmedInvalidation identify cache classifications. bindingRecordReuse and buffPeaceVisibilitySkip count avoided work.
+
+## Fifth profile and combat event comparison
+
+Build 71619 / Interface 16001, 448 samples in 2,239 seconds. Median 32.82 MiB, peak 62.52 MiB, largest rise 6.96 MiB outside combat. Only 13 intervals had combat at both ends, with a median rise of 0.79 MiB per five seconds and one large collection. In those 13 intervals, mean counts per interval were 8.38 full binding scans, 101.85 cooldown checks, 54.08 proc paints and 24.31 meter duration reads. Combat activity totals including transitions were 137, 1,620, 807 and 360 respectively. The six larger positive rises averaged 15.5 scans versus 1.2 in the six smaller rises. This is a small correlation sample. No combat heap attribution is available.
+
+Use the existing activity.combat and activity.peace tables in samples and session totals. New columns are absent from earlier traces. Counts use operation names only. Check the following alongside the old totals.
+
+- Compare binding_EVENTNAME, bindingMerged, bindingSlotRead, bindingPatch and bindingUnchanged with bindingScan. Slot reads count targeted button checks.
+- Compare cooldown_EVENTNAME, cooldownPass, cooldownMerged, cooldownIdentitySkip and cooldownReuse with cooldownCheck. cooldownActionRead, cooldownSpellRead and cooldownItemRead count individual native cooldown queries, including fallback probes. A pass can also come from a binding change.
+- Compare procEventSkip, procLoadIgnored, procRetrySkip, procFollowup and procCooldownRead with procPaint and procRedraw. procCooldownRead counts spell flag probes.
+- Compare spellLoadIgnored, spellLoadRefresh, spellBookScan and talentSpellLoad with spell load events. New peaceful method measurements cover MissingBuffs.Learned and PatchBindings, BuffSettings.Learned and Refresh, and TalentPlanner.Refresh and Snapshot. Nested heap changes move from the caller into the new method totals.
+- Both auto and supply prefixes have LoadSkip, ItemInvalidation and TooltipInvalidation counts per cache entry. The original peaceful work counters remain available.
+- Compare meterDurationReuse, meterDurationSkip and meterDurationFormat with meterDurationRead. Only public live readings can supply another window or a scheduled redraw. Restricted values go directly to native formatting.
+
+## Combat activity comparison
+
+Fourth baseline on build 71619 / Interface 16001 ran for 1,242 seconds with 250 samples, 55 combat-only intervals, 41 transitions and 153 peaceful intervals. Median 34.56 MiB, peak 60.97 MiB, largest rise 6.89 MiB. Combat-only median rise was 0.81 MiB per five seconds with a maximum of 1.80 MiB. The trace recorded 3,904 damage meter session notifications, 13 delayed bag events and no open-bag or bank samples. Notifications cannot establish how many native reads were performed.
+
+The development profiler retains all prior fields. Session and interval `activity` tables contain `combat` and `peace` operation counts at the instant of each call, so a transition sample may contain both. Missing keys in a new profile represent zero observations. Older profiles lack this field entirely. The method heap wrappers continue to bypass combat. Activity counts use fixed names only and never inspect meter values, native aura visibility or protected data. Counts measure frequency, not allocated bytes.
+
+- Compare `meterSchedule`, `meterRefresh`, `meterRead`, `meterReuse`, `meterDetailRead` and `meterDurationRead` with session events. Matching live and historic sessions share snapshots only within the same refresh. Visible amounts still go to the native widgets.
+- Compare `bindingScan` and `bindingReuse`, `buffCollect`, `buffPrepare`, `buffDescriptorReuse`, `buffCombat`, `buffVisibility` and `buffRange`. The latter counts spell range calls in native and fallback combat reminders. Group membership and identity notifications still take effect immediately.
+- Compare `cooldownCheck`, `cooldownReuse`, `countdownWrite`, `procPaint`, `procRedraw` (icon or name changes) and `procMerged` with combat duration. Map counts distinguish `mapDraw`, `mapHide` and `mapReuse`. Existing out-of-combat counters add `autoCursorSkips`, `autoUnlockSkips` and `autoUnlockTargets`.
+
+Local API substitutes verified one native fetch per identical pair of meter windows per refresh and one native duration query for three identical recipient swipes. In-game timing and memory effects are pending.
+
+## December 25 combat and loot profiling
+
+The third build 71619 / Interface 16001 run lasted 1,523 seconds with 306 samples, 131 in combat, 117 delayed bag events and no recorded bank or flight samples. Peak 75.64 MiB, median 41.48 MiB, largest five-second rise 12.52 MiB. All 18 increases of at least 5 MiB coincided with bag activity. Compare 166 supply walks, 125 full builds, 41 incremental builds, 455 reused rows, 8,399 reads and 29 shared results against a similar combat and looting session.
+
+The development profile adds Auto Open full/targeted walks, confirmed skips, resets and invalidations, supply tooltip and cache activity, skipped buff work, bag refreshes, skipped slots and trigger counts. Triggers count notifications before coalescing. Out-of-combat counters exclude combat work. The three memory summaries (`combat`, `transition`, `peace`) use differences between consecutive Suite samples. A combat edge in the event log or changed combat state marks a transition. Positive KiB sums rises only. Net KiB includes declines. Neither attributes in-combat growth to a specific module. The per-method wrappers still bypass combat.
+
+Scheduled item data is invalidated by matching item ID or tooltip token, world/level/context changes, and current link or count checks. A missing use spell is rechecked even without an event. A synchronous batch can share pending results, while only complete snapshots are retained for subsequent row reuse. Item Levels uses bag IDs when provided, retains discovery and rechecks equipment levels within affected bags.
+
+Offline Lua substitute measurements with collection paused on the same 100-pass fixture showed supply tooltip checks falling from 50 to 10 and temporary allocation from about 3,897 to 3,560 KiB. In a separate alternating combat/loot fixture with 100 unchanged occupied slots across 100 cycles, clearing Auto Open on every cycle took 10,000 tooltip probes versus 100 with preservation. Both modes still read the 10,000 slots. This is an ideal reuse case, not a client memory forecast.
+
+## December 25 Crimson Silk Vest shortage
+
+The step used Inventory:Summary across characters. Four Fine Thread on another character turned 38 usable into 42 recorded, enough to mark 21 vests ready when only 19 were possible. In the cached 71542 UI, GetCraftableCount uses ProfessionsUtil.GetReagentQuantityInPossession, which calls ItemUtil.GetCraftingReagentCount for items. Use that helper for the player's own profession steps and refresh on delayed bag changes even without recording. Missing or unreadable counts stay unknown. No saved data changes.
+
+## December 25 inventory burst follow-up
+
+The second 71619 / 16001 capture ended on reload at 2,179 seconds (437 samples). It contained 326 delayed bag events, 38,527 item data notifications and 214,252 item button updates. Between 17:11 and 17:36, Suite memory rose from 31.11 to 99.28 MiB, then dropped to 26.90 MiB after five seconds. Item Levels, supply checks and Windows measured +24.61, +14.20 and +5.51 MiB of shared heap change in the rising interval. The first capture had only 83 delayed bag events in an hour. Compare similar bursts and work per bag event.
+
+The development profile stores out-of-combat work totals in `memoryWatch.counters` and interval counts in `samples[i].counters`. Absent keys mean no observations. Older profiles lack these counters.
+
+- `itemCacheHits` counts reused metadata. `itemDuplicates` counts the subset that also skipped rendering. `itemLookups` counts uncached resolution attempts including empty buttons. Full and targeted refreshes count scheduled passes separately from native callbacks.
+- `supplySlotScans` counts live slot walks. Full and incremental builds distinguish whether any confirmed supply rows were reused. `supplySharedHits` bypasses a walk entirely within one batch. `supplySnapshotHits` reuses prior sorted results after validation.
+- `sharedSlotReads` and `sharedSlotHits` cover only batches with multiple consumers. Inventory, bank and low-space counters count scans. Header and window counters distinguish applied geometry from unchanged geometry. Native children are still checked for interactive regions.
+
+The same standalone 100-pass supply fixture used below measured 5,297 KiB before this follow-up and 3,897 KiB after it, with 10,000 live slot reads in each run. Confirm gains on the client.
+
+## December 25 memory comparison
+
+The pre-change build 71619 trace (Interface 16001, 721 samples over 3,604 seconds) started at 31.73 MiB, peaked at 104.83 MiB and ended at 28.04 MiB. At 45:48–45:58 the Suite rose from 64.85 to 104.83 MiB and fell to 27.25 MiB ten seconds later. Compare bursts and post-collection lows as well as peaks. Method deltas measure shared Lua heap changes outside combat and cannot establish retained ownership.
+
+| Local workload against 1.0.44, 100 iterations each | Before | After |
+| --- | ---: | ---: |
+| Auto Open slot reads, 100 occupied slots, nine targeted retries per full pass | 10,000 | 1,090 |
+| Auto Open tooltip reads in the same run | 10,000 | 190 |
+| Scheduled supply tooltip reads, 10 foods among 100 slots every 250 ms | 1,000 | 50 |
+| Moving quest log row reads, two candidates among 25 quests | 2,500 | 430 |
+
+Standalone Lua 5.5 with API substitutes and collection paused showed approximately 91%, 64% and 54% less temporary allocation for those three workloads respectively. These figures include mock API allocations. Actual client memory savings remain unmeasured. The development profiler and its sampling interval are unchanged.
+
 ## December 25 project link
 
 Support uses a reusable Suite dialog with a selected CurseForge URL. It closes on navigation, settings hide or combat entry. No saved preference or browser launch is involved. The public CurseForge description keeps its linked 240 × 80 Support Drockzoids image after the release notes. Keep that web artwork outside the addon.
@@ -70,7 +227,9 @@ When a confirmed taxi has no booking, show flight status immediately. Sample at 
 
 The orange yardage measures horizontal distance from UnitPosition to the final flight strip endpoint in the same world. A one-yard tolerance handles independent rounding of catalog and strip lengths. Refresh this label every 0.1 seconds during a timed flight. Leave route-based ETA and checkpoint checks at 0.5 seconds and unbooked route matching at two seconds. Switch endpoints immediately on early landing. Direct distance can increase as the taxi banks away from its destination.
 
-The shared transport bar is 400 UI units wide. Flight labels have separate 142 / 84 / 142 unit columns. Multiply the unrounded remaining seconds by the speed used for the itinerary or sampled leg, then round to the nearest yard. The estimate follows the route through connections and uses the same corrections as the countdown. The existing transport poll drives both values. No extra position reads or saved fields are needed.
+Flight mode measures the current destination and reserves two equal columns sized for the wider of five-digit yardage and a two-digit minute countdown. The wider row determines the width with 10 units of padding per side. The saved center and polling intervals stay unchanged.
+
+All modes use the same 46-unit panel with a 13-unit Suite heading. Paired values use 15-unit bold type and sit at 25% and 75% of the full inset track width, independent of progress. A single centered label uses the full available width for unknown status or missing distance. The 19-unit fill starts five units inside the frame. Fixed end caps preserve the curved corners and shadow. Run `node scripts/render-travel-bar.cjs` to regenerate Media/TravelBar.tga. The upper section holds the frame and the last 20 pixels hold the fill gradient.
 
 Build 71542 FlightMap_FlightPointPinMixin calls TakeTaxiNode with slotIndex. Map GetNumRoutes and TaxiGetNodeSlot through C_TaxiMap.GetAllTaxiNodes. The vehicle leave, possess and gamepad controls call TaxiRequestEarlyLanding. Use secure post-hooks and wait for UnitOnTaxi before rendering. The active character record holds the start time, speed and ordered legs to support UI reloads. Never estimate a partial itinerary.
 
@@ -86,7 +245,11 @@ BoatTimer.lua shares the display, scheduler and route calibration across boats a
 
 ## Boat estimates
 
-BoatTimer.lua adapts ship stops, waits, server departure timestamps and loop periods from [DockWatch 3.1.5](https://www.curseforge.com/wow/addons/dockwatch/files/10468472) DockWatchPaths.lua under MIT, with notice in the module. Use fallbackLoop where provided. The circuit runs Auberdine → Menethil → Southshore → Auberdine. Compare UnitPosition in world yards within the same instance ID. The 24-yard radius is provisional because recorded stops are aboard ships. Estimates can drift after restarts or between layers. A local correction shifts all stops on the route and expires on reload.
+Auberdine also uses provisional 16-yard-wide strips along each pier beyond an 8-yard shared junction. The local axes originate near world 1 (6500, 794), following cached ClassicDB z2815 patrol 38997 and the three recorded berth directions. Sign objects 176364 and 176365 corroborate the fork near (6509, 799). Match the branch before looking for the nearest stop, since near the junction the nearest ship may serve a different pier. The layout still needs a live Forever walk-through.
+
+Boats, zeppelins and trams share the flight timer’s two-row layout. Measure the heading and reserve equal halves for the widest of “Arrives”, “Departs” and the clock. Switching between arrival and departure keeps the same width.
+
+BoatTimer.lua adapts ship stops, waits, server departure timestamps and loop periods from [DockWatch 3.1.5](https://www.curseforge.com/wow/addons/dockwatch/files/10468472) DockWatchPaths.lua under MIT, with notice in the module. Use fallbackLoop where provided. The circuit runs Auberdine → Menethil → Southshore → Auberdine. Compare UnitPosition in world yards within the same instance ID. Use a 40-yard boat radius around recorded ship stops. Zeppelin and tram detection remain separate. Estimates can drift after restarts or between layers. A local correction shifts all stops on the route and expires on reload.
 
 ## 1.0.43 release review
 

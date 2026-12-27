@@ -373,11 +373,13 @@ local function NumberArgument(value, compact, rate)
     return rate and "%.1f" or "%.0f", value
 end
 local function DisplayNumber(font, value, compact, rate)
+    if Suite.CountActivity then Suite.CountActivity("meterSingleFormat") end
     local format, argument = NumberArgument(value, compact, rate)
     if not format then font:SetText(""); return end
     font:SetFormattedText(format .. (rate and "/s" or ""), argument)
 end
 local function DisplayTotalAndRate(font, total, rate, compact, percentage, ratePrimary)
+    if Suite.CountActivity then Suite.CountActivity("meterPairFormat") end
     local totalFormat, totalArgument = NumberArgument(total, compact, ratePrimary == true)
     if not totalFormat then font:SetText(""); return end
     local rateFormat, rateArgument = NumberArgument(rate, compact, ratePrimary ~= true)
@@ -394,7 +396,7 @@ end
 Meters.ui = { palette = palette, text = Font, rowFont = RowFont, backdrop = Backdrop, number = DisplayNumber,
     pair = DisplayTotalAndRate, barColor = BarColor }
 
-function Meters:RefreshWindow(window)
+function Meters:RefreshWindow(window, pass)
     if not self:IsWindowShown(window.index) then return end
     -- Frames may exist before usable screen geometry. Only a completed layout prepares the viewport.
     if not window.layoutReady or not Number(window.visibleRows) or window.visibleRows < 0 then
@@ -421,11 +423,32 @@ function Meters:RefreshWindow(window)
     if self.preview then
         available, session = true, self:TestSession(metric)
     else
-        available, reason = self:Available()
+        if pass and pass.available ~= nil then
+            available, reason = pass.available, pass.reason
+        else
+            available, reason = self:Available()
+            if pass then pass.available, pass.reason = available, reason end
+        end
         local metricType = available and Enum.DamageMeterType[metric.key]
         if Number(metricType) then
-            if window.fightID then session = C_DamageMeter.GetCombatSessionFromID(window.fightID, metricType)
-            else session = C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType[settings.session], metricType) end
+            -- Public selection keys only. Never retain native results across refreshes.
+            local key = window.fightID or settings.session
+            local sessions = pass and pass[key]
+            if sessions and sessions[metricType] then
+                session = sessions[metricType]
+                if Suite.CountActivity then Suite.CountActivity("meterReuse") end
+            else
+                if Suite.CountActivity then
+                    Suite.CountActivity("meterRead")
+                    Suite.CountActivity("meterRead_" .. metric.key)
+                end
+                if window.fightID then session = C_DamageMeter.GetCombatSessionFromID(window.fightID, metricType)
+                else session = C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType[settings.session], metricType) end
+                if pass and Read(session, "table") then
+                    if not sessions then sessions = {}; pass[key] = sessions end
+                    sessions[metricType] = session
+                end
+            end
         end
     end
     window.reset:SetEnabled(self.preview or available and type(C_DamageMeter.ResetAllCombatSessions) == "function")
@@ -454,10 +477,21 @@ function Meters:RefreshWindow(window)
     end
     window.more:SetShown(not settings.minimized and count > window.offset + window.visibleRows)
     window.empty:SetShown(not settings.minimized)
-    self:RefreshDuration(window, session, metric)
+    self:RefreshDuration(window, session, metric, pass)
 end
 
-function Meters:Refresh()
+-- Total and rate views depend on the same native activity. Only narrow
+-- recognized, public event types. Never retain native sessions between ticks.
+local related = { DamageDone = "Dps", Dps = "DamageDone", HealingDone = "Hps", Hps = "HealingDone" }
+local function MetricForEvent(value)
+    if not Number(value) or not Enum or not Enum.DamageMeterType then return end
+    for _, metric in ipairs(metrics) do
+        local id = Enum.DamageMeterType[metric.key]
+        if Number(id) and id == value then return metric.key end
+    end
+end
+
+function Meters:Refresh(scheduled, dirty)
     if not self:IsActive() then return end
     if self.layoutPending and not InCombatLockdown() then self:Layout() end
     if not self.preview then
@@ -466,25 +500,57 @@ function Meters:Refresh()
             if self:IsWindowShown(window.index) and window.fightID then self:ReadHistory(); break end
         end
     end
-    for _, window in ipairs(self.windows) do self:RefreshWindow(window) end
+    if Suite.CountActivity then Suite.CountActivity("meterRefresh") end
+    local pass = (#self.windows > 1 or scheduled) and { scheduled = scheduled } or nil
+    for _, window in ipairs(self.windows) do
+        local settings = Suite.db.meterWindows[window.index]
+        if not dirty or dirty[settings.metric] or window.fightID or not window.layoutReady then
+            self:RefreshWindow(window, pass)
+        elseif Suite.CountActivity and self:IsWindowShown(window.index) then
+            Suite.CountActivity("meterMetricSkip")
+        end
+    end
     self:RefreshDetails()
     self:UpdateClock()
 end
 
-function Meters:Schedule()
-    if self.preview or not Suite.db.damageMeters or self.timer or not C_Timer or not C_Timer.NewTimer then return end
+function Meters:Schedule(metric)
+    if Suite.CountActivity then Suite.CountActivity("meterSchedule") end
+    if self.preview or not Suite.db.damageMeters or not C_Timer or not C_Timer.NewTimer then return end
+    if self.timer then
+        if Suite.CountActivity then Suite.CountActivity("meterMerged") end
+        if not metric then self.dirtyMetrics = nil
+        elseif self.dirtyMetrics then
+            self.dirtyMetrics[metric] = true
+            if related[metric] then self.dirtyMetrics[related[metric]] = true end
+        end
+        return
+    end
     local visible = false
     for _, window in ipairs(self.windows) do if self:IsWindowShown(window.index) then visible = true; break end end
     if not visible then return end
+    if metric then
+        self.dirtyMetrics = { [metric] = true }
+        if related[metric] then self.dirtyMetrics[related[metric]] = true end
+    end
+    if Suite.CountActivity then Suite.CountActivity("timerStartMeter") end
     self.timer = C_Timer.NewTimer(REFRESH_INTERVAL, function()
-        self.timer = nil
-        if Suite.db.damageMeters then self:Refresh() end
+        local dirty = self.dirtyMetrics
+        self.timer, self.dirtyMetrics = nil, nil
+        if Suite.db.damageMeters then self:Refresh(true, dirty) end
     end)
 end
 
 function Meters:CancelTimer()
-    if self.timer then self.timer:Cancel(); self.timer = nil end
-    if self.clockTimer then self.clockTimer:Cancel(); self.clockTimer = nil end
+    self.dirtyMetrics = nil
+    if self.timer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelMeter") end
+        self.timer:Cancel(); self.timer = nil
+    end
+    if self.clockTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelMeter") end
+        self.clockTimer:Cancel(); self.clockTimer = nil
+    end
 end
 
 function Meters:DockVisible()
@@ -1193,6 +1259,11 @@ function Meters:Apply()
         if not self.events then
             self.events = CreateFrame("Frame")
             self.events:SetScript("OnEvent", function(_, event, name)
+                if Suite.CountActivity then Suite.CountActivity("meterTrigger_" .. event) end
+                if event == "DAMAGE_METER_RESET" or event == "DAMAGE_METER_CURRENT_SESSION_UPDATED"
+                    or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+                    for _, window in ipairs(self.windows) do window.durationClock = nil end
+                end
                 self:UpdateVisibility()
                 self:UpdateClock()
                 if event == "PLAYER_REGEN_DISABLED" then
@@ -1210,6 +1281,8 @@ function Meters:Apply()
                     self:CloseDetails(); self:CloseMenus()
                     for _, window in ipairs(self.windows) do window.fightID = nil; window.offset = 0 end
                     self:Schedule()
+                elseif event == "DAMAGE_METER_COMBAT_SESSION_UPDATED" then
+                    self:Schedule(MetricForEvent(name))
                 elseif event == "DAMAGE_METER_CURRENT_SESSION_UPDATED" then
                     if self.details and self.details.selection and self.details.selection.session == "Current" and not self.details.selection.fightID then
                         self.details.offset = 0

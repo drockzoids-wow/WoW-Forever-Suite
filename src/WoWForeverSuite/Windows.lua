@@ -24,6 +24,9 @@ for index = 1, 13 do
     isBagName[name] = true
 end
 
+local profileNames = { WoWForeverSuiteBankView = true }
+for _, name in ipairs(Windows.names) do profileNames[name] = true end
+
 local function CanTouch(frame)
     return not InCombatLockdown() and not (frame.IsForbidden and frame:IsForbidden())
 end
@@ -95,8 +98,8 @@ local function AddRect(rects, left, bottom, right, top)
     end
 end
 
-local function Subtract(rects, block)
-    local result = {}
+local function Subtract(rects, block, result)
+    for i = #result, 1, -1 do result[i] = nil end
     for _, rect in ipairs(rects) do
         local left, right = math.max(rect.left, block.left), math.min(rect.right, block.right)
         local bottom, top = math.max(rect.bottom, block.bottom), math.min(rect.top, block.top)
@@ -112,9 +115,9 @@ local function Subtract(rects, block)
     return result
 end
 
-local function Overlaps(rects, block)
+local function Overlaps(rects, left, bottom, right, top)
     for _, rect in ipairs(rects) do
-        if block.left < rect.right and block.right > rect.left and block.bottom < rect.top and block.top > rect.bottom then return true end
+        if left < rect.right and right > rect.left and bottom < rect.top and top > rect.bottom then return true end
     end
     return false
 end
@@ -182,12 +185,45 @@ function Windows:HeaderRects(record)
     local originalRects = rects
     record.headerWatched = record.headerWatched or {}
     record.headerLevel = frame:GetFrameLevel() + 1
-    record.bagTitleRouters = {}
+    record.bagTitleRouters = record.bagTitleRouters or {}
+    for i = #record.bagTitleRouters, 1, -1 do record.bagTitleRouters[i] = nil end
+    local scratch, block = record.headerScratch or {}, record.headerBlock or {}
+    record.headerBlock = block
+    local visits = 0
 
-    local function WatchChild(child)
-        if record.headerWatched[child] then return end
-        record.headerWatched[child] = true
-        local function Refresh() self:Schedule(record) end
+    local map = record.name == "WorldMapFrame"
+    if map then record.mapLayout = (record.mapLayout or 0) + 1 end
+    local function WatchChild(child, x, y, scale)
+        local state = record.headerWatched[child]
+        if state then
+            if map then state.x, state.y, state.scale, state.layout = x, y, scale, record.mapLayout end
+            return
+        end
+        state = map and { x = x, y = y, scale = scale, layout = record.mapLayout } or true
+        record.headerWatched[child] = state
+        if map then
+            local kind = child:GetObjectType()
+            kind = Suite.IsReadable(kind) and (kind == "Button" or kind == "Frame" or kind == "CheckButton") and kind or "Other"
+            local function Notify(operation)
+                if Suite.CountActivity then Suite.CountActivity("mapChild_" .. kind .. "_" .. operation) end
+                local stable
+                if operation == "Point" and state.layout == record.mapLayout and not record.queued
+                    and record.wasVisible and not InCombatLockdown()
+                    and not (child.IsForbidden and child:IsForbidden()) then
+                    local left, bottom = child:GetRect()
+                    local current = child:GetEffectiveScale()
+                    stable = ReadableNumber(left) and left == state.x and ReadableNumber(bottom) and bottom == state.y
+                        and ReadableNumber(current) and current == state.scale
+                end
+                self:Schedule(record, "Child", operation, stable)
+            end
+            child:HookScript("OnShow", function() Notify("Show") end)
+            child:HookScript("OnHide", function() Notify("Hide") end)
+            child:HookScript("OnSizeChanged", function() Notify("Size") end)
+            hooksecurefunc(child, "SetPoint", function() Notify("Point") end)
+            return
+        end
+        local function Refresh() self:Schedule(record, "Child") end
         child:HookScript("OnShow", Refresh)
         child:HookScript("OnHide", Refresh)
         child:HookScript("OnSizeChanged", Refresh)
@@ -196,7 +232,12 @@ function Windows:HeaderRects(record)
 
     local function ExcludeChildren(parent, depth)
         if not parent.GetChildren then return true end
+        if parent.GetNumChildren then
+            local n = parent:GetNumChildren()
+            if ReadableNumber(n) and n == 0 then return true end
+        end
         for _, child in ipairs({ parent:GetChildren() }) do
+            visits = visits + 1
             if Suite.IsReadable(child) and child ~= frame.suiteDragHeader and not (record.owned and record.owned[child])
                 and not (child.IsForbidden and child:IsForbidden()) then
                 local visible = child:IsVisible()
@@ -207,12 +248,9 @@ function Windows:HeaderRects(record)
                     and ReadableNumber(childHeight) and ReadableNumber(scale)
                 if known then
                     local ratio = scale / frameScale
-                    local bounds = {
-                        left = left * ratio - frameLeft, right = (left + childWidth) * ratio - frameLeft,
-                        bottom = bottom * ratio - frameTop, top = (bottom + childHeight) * ratio - frameTop,
-                    }
-                    if Overlaps(originalRects, bounds) then
-                        WatchChild(child)
+                    if Overlaps(originalRects, left * ratio - frameLeft, bottom * ratio - frameTop,
+                        (left + childWidth) * ratio - frameLeft, (bottom + childHeight) * ratio - frameTop) then
+                        WatchChild(child, left, bottom, scale)
                         if visible then
                             local level = child:GetFrameLevel()
                             if ReadableNumber(level) then record.headerLevel = math.max(record.headerLevel, level + 1) end
@@ -228,21 +266,21 @@ function Windows:HeaderRects(record)
                     if not ReadableNumber(insetLeft) or not ReadableNumber(insetRight)
                         or not ReadableNumber(insetTop) or not ReadableNumber(insetBottom) then return false end
                     local ratio = scale / frameScale
-                    local block = {
-                        left = (left + insetLeft) * ratio - frameLeft - 2,
-                        right = (left + childWidth - insetRight) * ratio - frameLeft + 2,
-                        bottom = (bottom + insetBottom) * ratio - frameTop - 2,
-                        top = (bottom + childHeight - insetTop) * ratio - frameTop + 2,
-                    }
-                    if Overlaps(originalRects, block) then WatchChild(child) end
+                    local x1, x2 = (left + insetLeft) * ratio - frameLeft - 2, (left + childWidth - insetRight) * ratio - frameLeft + 2
+                    local y1, y2 = (bottom + insetBottom) * ratio - frameTop - 2, (bottom + childHeight - insetTop) * ratio - frameTop + 2
+                    local overlaps = Overlaps(originalRects, x1, y1, x2, y2)
+                    if overlaps then WatchChild(child, left, bottom, scale) end
                     -- Blizzard routes the entire bag title to its portrait menu.
                     -- Share that surface by distinguishing a click from a drag.
                     local route = child.routeToSibling
                     local bagTitle = record.name:match("^ContainerFrame") and Suite.IsReadable(route) and route == "PortraitButton"
                     if visible and bagTitle then
                         record.bagTitleRouters[#record.bagTitleRouters + 1] = child
-                    elseif visible then
-                        rects = Subtract(rects, block)
+                    elseif visible and overlaps then
+                        block.left, block.right, block.bottom, block.top = x1, x2, y1, y2
+                        local prior = rects
+                        rects = Subtract(prior, block, scratch)
+                        scratch = prior ~= originalRects and prior or {}
                     end
                 elseif visible and (not Suite.IsReadable(left) or not Suite.IsReadable(bottom)
                     or not Suite.IsReadable(childWidth) or not Suite.IsReadable(childHeight) or not Suite.IsReadable(scale)) then
@@ -250,7 +288,15 @@ function Windows:HeaderRects(record)
                     local kind = child:GetObjectType()
                     if Suite.IsReadable(kind) and controlTypes[kind] then return false end
                 end
-                if visible then
+                -- Map pins and tiles are clipped to the scrolling viewport.
+                -- Its own controls still participate when it reaches the title.
+                local canvas = map and known and Suite.IsReadable(frame.ScrollContainer)
+                    and child == frame.ScrollContainer and scale > 0
+                    and (bottom + childHeight) * scale / frameScale <= frameTop - 34
+                if canvas then
+                    WatchChild(child, left, bottom, scale)
+                    if Suite.CountWork then Suite.CountWork("mapCanvasSkipped") end
+                elseif visible then
                     if depth < 12 and not ExcludeChildren(child, depth + 1) then return false end
                 end
             end
@@ -258,7 +304,10 @@ function Windows:HeaderRects(record)
         return true
     end
     -- Leave an uncertain or restricted header alone rather than covering an unknown control.
-    if not ExcludeChildren(frame, 0) then return {} end
+    local known = ExcludeChildren(frame, 0)
+    record.headerScratch = scratch
+    if Suite.CountWork then Suite.CountWork("windowChildren_" .. record.profileName, visits) end
+    if not known then return {} end
     table.sort(rects, function(a, b)
         return (a.right - a.left) * (a.top - a.bottom) > (b.right - b.left) * (b.top - b.bottom)
     end)
@@ -266,7 +315,25 @@ function Windows:HeaderRects(record)
 end
 
 function Windows:LayoutHeader(record)
+    if Suite.CountActivity then Suite.CountActivity("windowGeometry_" .. record.profileName) end
     local rects = self:HeaderRects(record)
+    -- Keep discovering native controls, even when the outer size is unchanged.
+    local previous = record.headerRects
+    if previous and #previous == #rects then
+        local same = true
+        for i, rect in ipairs(rects) do
+            local old = previous[i]
+            if old.left ~= rect.left or old.right ~= rect.right or old.top ~= rect.top or old.bottom ~= rect.bottom then
+                same = false
+                break
+            end
+        end
+        if same then
+            if Suite.CountWork then Suite.CountWork("headerCacheHits") end
+            return
+        end
+    end
+    if Suite.CountWork then Suite.CountWork("headerLayouts") end
     record.owned = record.owned or {}
     for index, rect in ipairs(rects) do
         local handle = record.handles[index]
@@ -364,10 +431,23 @@ function Windows:ApplySavedPosition(record, saved)
     if not ReadableNumber(ratio) or ratio <= 0 then record.applying = false; return false end
     local limitX = math.max(0, (width - frameWidth * ratio) / 2)
     local limitY = math.max(0, (height - frameHeight * ratio) / 2)
-    frame:ClearAllPoints()
-    frame:SetPoint("CENTER", UIParent, "CENTER",
-        math.max(-limitX, math.min(limitX, saved.x * width)) / ratio,
-        math.max(-limitY, math.min(limitY, saved.y * height)) / ratio)
+    local x = math.max(-limitX, math.min(limitX, saved.x * width)) / ratio
+    local y = math.max(-limitY, math.min(limitY, saved.y * height)) / ratio
+    local count = frame.GetPoint and frame.GetNumPoints and frame:GetNumPoints()
+    local same = false
+    if ReadableNumber(count) and count == 1 then
+        local point, parent, relative, dx, dy = frame:GetPoint(1)
+        same = Suite.IsReadable(point) and Suite.IsReadable(parent) and Suite.IsReadable(relative)
+            and point == "CENTER" and parent == UIParent and relative == "CENTER"
+            and ReadableNumber(dx) and ReadableNumber(dy) and math.abs(dx - x) < 0.001 and math.abs(dy - y) < 0.001
+    end
+    if same then
+        if Suite.CountWork then Suite.CountWork("windowAnchorHits") end
+    else
+        if Suite.CountWork then Suite.CountWork("windowPlacements") end
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    end
     record.applying = false
     record.wasApplied = true
     if isBagName[record.name] then self.bagsHeld = true end
@@ -456,6 +536,8 @@ end
 
 function Windows:ApplyRecord(record)
     local frame = record.frame
+    record.profileName = record.profileName or (profileNames[record.name] and record.name or "Other")
+    if Suite.CountActivity then Suite.CountActivity("windowApply_" .. record.profileName) end
     if frame.IsForbidden and frame:IsForbidden() then return end
     if InCombatLockdown() then
         record.queued = true
@@ -472,10 +554,30 @@ function Windows:ApplyRecord(record)
         record.wasApplied = false
     end
     local visible = Suite.db.windowTools and frame:IsShown()
+    if not Suite.IsReadable(visible) then return end
+    if record.name == "WorldMapFrame" and Suite.CountActivity then
+        Suite.CountActivity(visible and "mapApplyVisible" or "mapApplyHidden")
+    end
     if not visible then
         for _, handle in ipairs(record.handles) do self:HideHint(handle) end
     end
-    if visible and not record.dragging then self:LayoutHeader(record) end
+    record.headerTime = nil
+    if visible and not record.dragging then
+        self:LayoutHeader(record)
+        if frame.GetNumChildren and GetTime then
+            local now, n, scale = GetTime(), frame:GetNumChildren(), frame:GetEffectiveScale()
+            local left, bottom, width, height = frame:GetRect()
+            local level, strata = frame:GetFrameLevel(), frame:GetFrameStrata()
+            if ReadableNumber(now) and ReadableNumber(n) and ReadableNumber(scale) and ReadableNumber(level)
+                and ReadableNumber(left) and ReadableNumber(bottom) and ReadableNumber(width) and ReadableNumber(height)
+                and Suite.IsReadable(strata) and type(strata) == "string" then
+                record.headerTime, record.children, record.headerScale = now, n, scale
+                record.left, record.bottom, record.width, record.height = left, bottom, width, height
+                record.level, record.strata = level, strata
+            end
+        end
+    end
+    record.wasVisible = visible
     for index, handle in ipairs(record.handles) do
         handle:SetShown(visible and index <= #(record.headerRects or {}))
         if visible then
@@ -552,9 +654,65 @@ function Windows:Flush()
 end
 Windows.flush = function() Windows:Flush() end
 
-function Windows:Schedule(record)
-    if not Suite.db.windowTools or record.applying or record.queued or record.dragging
-        or (record.frame.IsForbidden and record.frame:IsForbidden()) then return end
+-- Coalesce parent anchor/scale hooks and bursts of map child anchors. Recheck once after a quiet burst
+-- so a native descendant added without a hook cannot stay undiscovered.
+local function SameHeader(record)
+    local frame = record.frame
+    if not record.headerTime or not GetTime or not frame.GetNumChildren then return false end
+    local now = GetTime()
+    if not ReadableNumber(now) or now < record.headerTime or now - record.headerTime > 0.2 then return false end
+    local left, bottom, width, height = frame:GetRect()
+    local n, scale = frame:GetNumChildren(), frame:GetEffectiveScale()
+    local level, strata = frame:GetFrameLevel(), frame:GetFrameStrata()
+    return ReadableNumber(left) and left == record.left and ReadableNumber(bottom) and bottom == record.bottom
+        and ReadableNumber(width) and width == record.width and ReadableNumber(height) and height == record.height
+        and ReadableNumber(n) and n == record.children and ReadableNumber(scale) and scale == record.headerScale
+        and ReadableNumber(level) and level == record.level and Suite.IsReadable(strata) and strata == record.strata
+end
+
+function Windows:Schedule(record, reason, operation, stable)
+    local frame = record.frame
+    if not Suite.db.windowTools or record.applying or record.dragging
+        or (frame.IsForbidden and frame:IsForbidden()) then return end
+    if Suite.CountActivity then
+        Suite.CountActivity("windowHook" .. (reason or "Discovery") .. "_" .. record.profileName)
+        if record.queued then Suite.CountActivity("windowMerged_" .. record.profileName) end
+    end
+    if record.queued then return end
+    local mapChild = record.name == "WorldMapFrame" and reason == "Child"
+    if mapChild and record.wasVisible == false and not record.cancelDrag then
+        if Suite.CountActivity then Suite.CountActivity("mapHiddenChildSkip") end
+        return
+    end
+    if (reason == "Point" or reason == "Scale" or mapChild and stable)
+        and not InCombatLockdown() and not record.cancelDrag then
+        local shown = frame:IsShown()
+        if Suite.IsReadable(shown) and shown == false and record.wasVisible == false
+            and (record.name == "WorldMapFrame" or not record.wasApplied and not self.positions[record.name]) then
+            if Suite.CountActivity then Suite.CountActivity("windowHiddenSkip_" .. record.profileName) end
+            return
+        end
+        if Suite.IsReadable(shown) and shown == true and not isBagName[record.name]
+            and SameHeader(record) and C_Timer and C_Timer.NewTimer then
+            if Suite.CountActivity then Suite.CountActivity("windowEarlySkip_" .. record.profileName) end
+            if not record.headerTimer then
+                record.headerTimer = C_Timer.NewTimer(0.2, function()
+                    record.headerTimer = nil
+                    self:Schedule(record, "Verify")
+                end)
+            end
+            return
+        end
+    end
+    if record.name == "WorldMapFrame" and Suite.CountActivity and record.headerTime then
+        Suite.CountActivity("mapInvalidate_" .. (operation or reason or "Discovery"))
+        local now = GetTime()
+        if ReadableNumber(now) then
+            local age = now - record.headerTime
+            Suite.CountActivity(age < 0.2 and "mapCacheShort" or age < 1 and "mapCacheMedium" or "mapCacheLong")
+        end
+    end
+    if record.headerTimer then record.headerTimer:Cancel(); record.headerTimer = nil end
     record.queued = true
     self:QueueWork()
 end
@@ -633,6 +791,7 @@ function Windows:Track(name, frame)
     end
     if #record.originalPoints == 0 then return end
     self.tracked[name] = record
+    record.profileName = profileNames[name] and name or "Other"
     record.dragStart = function()
         self:HideHint()
         record.titleClick = nil
@@ -681,16 +840,16 @@ function Windows:Track(name, frame)
         end
     end
 
-    frame:HookScript("OnShow", function() self:PlaceWindow(name, frame); self:Schedule(record) end)
+    frame:HookScript("OnShow", function() self:PlaceWindow(name, frame); self:Schedule(record, "Show") end)
     frame:HookScript("OnHide", function()
         record.titleClick = nil
         self:StopDrag(record, true)
-        self:Schedule(record)
+        self:Schedule(record, "Hide")
     end)
-    frame:HookScript("OnSizeChanged", function() self:PlaceWindow(name, frame); self:Schedule(record) end)
+    frame:HookScript("OnSizeChanged", function() self:PlaceWindow(name, frame); self:Schedule(record, "Size") end)
     frame:HookScript("OnMouseUp", ResetClick)
-    hooksecurefunc(frame, "SetPoint", function() self:PlaceWindow(name, frame); self:Schedule(record) end)
-    hooksecurefunc(frame, "SetScale", function() self:PlaceWindow(name, frame); self:Schedule(record) end)
+    hooksecurefunc(frame, "SetPoint", function() self:PlaceWindow(name, frame); self:Schedule(record, "Point") end)
+    hooksecurefunc(frame, "SetScale", function() self:PlaceWindow(name, frame); self:Schedule(record, "Scale") end)
     self:ApplyRecord(record)
 end
 
@@ -787,6 +946,7 @@ function Windows:Apply()
     self:CancelTimer()
     self.discoverPending = Suite.db.windowTools or nil
     for _, record in pairs(self.tracked) do
+        if record.headerTimer then record.headerTimer:Cancel(); record.headerTimer = nil end
         self:StopDrag(record, true)
         record.queued = true
     end

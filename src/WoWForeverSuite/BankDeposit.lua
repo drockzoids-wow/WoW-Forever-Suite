@@ -203,6 +203,9 @@ function Deposit:OnBankLayout()
     end)
 end
 function Deposit:OnEvent(event)
+    if event == "ITEM_DATA_LOAD_RESULT" and Suite.CountItemLoad then
+        Suite.CountItemLoad("BankDeposit", self.job and self.job.loading)
+    end
     if event == "BANKFRAME_CLOSED" or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_LOGOUT" then
         if self.layoutTimer then self.layoutTimer:Cancel(); self.layoutTimer = nil end
         if event ~= "PLAYER_REGEN_DISABLED" then self.bankOpen = nil end

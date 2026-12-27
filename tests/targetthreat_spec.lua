@@ -198,6 +198,11 @@ owner.buffPreference = false; owner:UpdateSystemSettingBuffsOnTop(); Flush()
 equal(feature.square.point[1], "TOPRIGHT", "combat aura changes do not reanchor")
 equal(feature.square:IsShown(), false, "square hides while its old position would overlap moved auras")
 equal(type(Suite.pending.targetThreatLayout), "function", "combat layout waits in core queue")
+do
+    local pending = Suite.pending.targetThreatLayout
+    for i = 1, 10 do feature:Prepare() end
+    equal(Suite.pending.targetThreatLayout, pending, "threat layout bursts keep one callback")
+end
 LeaveCombat(); equal(feature.square.point[1], "BOTTOMLEFT", "combat exit applies current aura-side preference")
 equal(feature.square:IsShown(), true, "square returns after its safe layout")
 SetCombat(true); feature.square.protected = true; exists = false; feature:Update()

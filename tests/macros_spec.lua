@@ -98,6 +98,136 @@ equal(food.created, false, "starter recipes create nothing")
 equal(food.combat, false, "combat supplies require an explicit choice")
 local snapshot = supplies:Scan()
 do
+    local before, previousClock = bags, GetTime
+    local getter, tooltip = C_Container.GetContainerItemInfo, C_TooltipInfo.GetBagItem
+    local cached = C_Item.IsItemDataCachedByID
+    C_Item.IsItemDataCachedByID = function() return true end
+    local now, calls, quantity = 100, 0, 1
+    GetTime = function() return now end
+    bags = { 100 }
+    C_Container.GetContainerItemInfo = function()
+        return {itemID=100,stackCount=quantity,hyperlink="item:100"}
+    end
+    C_TooltipInfo.GetBagItem = function(...)
+        calls = calls + 1
+        local data = tooltip(...)
+        data.dataInstanceID = 812
+        return data
+    end
+    supplies:Scan({})
+    quantity = 3
+    local second = supplies:Scan({})
+    equal(calls, 1, "scheduled supply checks reuse confirmed recovery descriptions")
+    equal(second.byID[100].count, 3, "description reuse still reads current quantities")
+    equal(second.byID[100].health, 2600, "cached food retains the parsed recovery amount")
+    equal(second.best.food.id, 100, "cached food remains eligible for selection")
+    local stable = supplies:Scan({})
+    equal(stable, second, "identical complete supply results retain sorted rankings")
+    equal(stable.byID[100], second.byID[100], "unchanged supplies reuse their confirmed row")
+    bags = {100, 100}
+    local split = supplies:Scan({})
+    equal(split.byID[100].count, 6, "additional stacks update the aggregate")
+    equal(second.byID[100].count, 3, "new totals never change an earlier snapshot")
+    bags = {100}
+    equal(supplies:Scan({}).carriedByID[100].count, 3, "removed stacks leave no cached quantity")
+    now = 106
+    supplies:Scan({})
+    equal(calls, 1, "elapsed time alone does not expire a confirmed description")
+    supplies:Scan()
+    equal(calls, 2, "direct supply checks always read the tooltip")
+    supplies:Invalidate("ITEM_DATA_LOAD_RESULT", 101)
+    supplies:Scan({})
+    equal(calls, 2, "manual checks and unrelated notifications preserve the scheduled cache")
+    supplies:Invalidate("ITEM_DATA_LOAD_RESULT", 100, true)
+    supplies:Scan({})
+    equal(calls, 2, "a duplicate load preserves a confirmed supply description")
+    C_Item.IsItemDataCachedByID = cached
+    supplies:Invalidate("ITEM_DATA_LOAD_RESULT", 100)
+    supplies:Scan({})
+    equal(calls, 3, "matching metadata retires the cached row")
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    supplies:Scan({})
+    equal(calls, 4, "world changes clear the supply cache")
+    supplies:Invalidate("TOOLTIP_DATA_UPDATE", 812)
+    supplies:Scan({})
+    equal(calls, 5, "native tooltip tokens invalidate the matching description")
+    data[100].noUse = true
+    C_Item.IsItemDataCachedByID = function() return true end
+    supplies:Invalidate("ITEM_DATA_LOAD_RESULT", 100)
+    equal(supplies:Scan({}).best.food, nil, "a missing use spell retires an earlier result")
+    local inactive = supplies.descriptions[100]
+    supplies:Invalidate("ITEM_DATA_LOAD_RESULT", 100, true)
+    equal(supplies.descriptions[100], inactive, "successful duplicate preserves a loaded no-use row")
+    C_Item.IsItemDataCachedByID = cached
+    equal(supplies:Scan({}).best.food, nil, "an unchanged inactive row remains excluded")
+    data[100].noUse = nil
+    equal(supplies:Scan({}).best.food.id, 100, "a newly available use spell is checked even without an event")
+    local old = data[100]
+    data[100] = { name="Other use", class=4, sub=1 }
+    C_Item.IsItemDataCachedByID = function() return true end
+    C_TooltipInfo.GetBagItem = function()
+        calls = calls + 1
+        return { id=100, dataInstanceID=913, lines={{leftText="Other use"},{leftText="Use: Test."}} }
+    end
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    local start = calls
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,1,"populated token-backed non-consumables reuse their description")
+    supplies:Invalidate("TOOLTIP_DATA_UPDATE",913)
+    supplies:Scan({})
+    equal(calls-start,2,"matching tooltip events recheck non-consumables")
+    data[100].class, data[100].sub = 0, 3
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,3,"a loaded non-recovery consumable reuses a matching populated tooltip")
+    data[100].sub = 5
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,5,"food with no recovery text stays retryable")
+    data[100].sub = 1
+    C_TooltipInfo.GetBagItem = function()
+        calls = calls + 1
+        return { id=100, dataInstanceID=914, lines={{leftText="Speed"},{leftText="Use: Increases movement speed by 50%."}} }
+    end
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,6,"a loaded token-backed speed potion reuses its alternate classification")
+    supplies:Invalidate("TOOLTIP_DATA_UPDATE",914); supplies:Scan({})
+    equal(calls-start,7,"new tooltip data rechecks the alternate potion effect")
+    C_TooltipInfo.GetBagItem = function()
+        calls = calls + 1
+        return { id=100, dataInstanceID=915, lines={{leftText="Protection"},{leftText="Use: Absorbs 100 fire damage."}} }
+    end
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,8,"confirmed absorption potions avoid repeat reads")
+    C_TooltipInfo.GetBagItem = function()
+        calls = calls + 1
+        return { id=100, dataInstanceID=916, lines={{leftText="Defense"},{leftText="Use: Increases armor by 150."}} }
+    end
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,9,"quantified armor potions reuse a confirmed alternate effect")
+    local use = "Use: Increases swim speed by 100% for 20 sec."
+    C_TooltipInfo.GetBagItem = function()
+        calls = calls + 1
+        return { id=100, dataInstanceID=917, lines={{leftText="Swimming"},{leftText=use}} }
+    end
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,10,"confirmed swim speed uses are cacheable")
+    use = use .. " Restores"
+    supplies:Invalidate("TOOLTIP_DATA_UPDATE",917)
+    supplies:Scan({}); supplies:Scan({})
+    equal(calls-start,12,"partial restoration text still retries despite the speed effect")
+    equal(next(supplies.scanCounts),nil,"temporary quantity storage retains no item keys")
+    equal(#supplies.scanIDs,0,"temporary order storage is cleared")
+    supplies:Invalidate("PLAYER_ENTERING_WORLD")
+    C_Item.IsItemDataCachedByID, data[100] = cached, old
+    C_Container.GetContainerItemInfo, C_TooltipInfo.GetBagItem = getter, tooltip
+    bags, GetTime = before, previousClock
+end
+do
     local items={
         {id=91001,name="Heavy Armor Kit",class=0,subclass=6,flags={}},
         {id=91002,name="Unrecognized Enhancement",class=0,subclass=6,flags={}},

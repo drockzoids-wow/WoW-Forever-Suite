@@ -286,7 +286,14 @@ function Skin:Header(header, owner, pass, collapsed)
     end
 end
 function Skin:Restore()
-    if InCombatLockdown() then Suite.AfterCombat("questTrackerSkin", function() self:Apply() end); return end
+    if InCombatLockdown() then
+        if Suite.pending.questTrackerSkin then
+            if Suite.CountActivity then Suite.CountActivity("skinMerge_questTrackerSkin") end
+            return
+        end
+        Suite.AfterCombat("questTrackerSkin", function() self:Apply() end)
+        return
+    end
     for _, panel in pairs(self.panels) do
         for _, texture in ipairs(panel.textures) do texture:Hide() end
     end
@@ -304,6 +311,10 @@ function Skin:Refresh()
     self:Cancel()
     if not Enabled() then return end
     if InCombatLockdown() then
+        if Suite.pending.questTrackerSkin then
+            if Suite.CountActivity then Suite.CountActivity("skinMerge_questTrackerSkin") end
+            return
+        end
         Suite.AfterCombat("questTrackerSkin", function() self:Apply() end)
         return
     end

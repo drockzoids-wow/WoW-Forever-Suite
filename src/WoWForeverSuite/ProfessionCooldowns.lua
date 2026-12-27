@@ -204,7 +204,7 @@ end
 function Cooldowns:QueueCapture(recipe, checkSkills)
     self.recipe = recipe or self.recipe
     self.checkSkills = checkSkills or self.checkSkills
-    if self.captureTimer then return end
+    if self.captureTimer or Suite.pending.professionCooldownCapture then return end
     self.captureTimer = C_Timer.NewTimer(0.5, function()
         self.captureTimer = nil
         Suite.AfterCombat("professionCooldownCapture", function()

@@ -677,6 +677,10 @@ function Skin:Refresh()
     self:ValuesSetting()
     if InCombatLockdown() then
         self:CombatValues()
+        if Suite.pending.hudSkin then
+            if Suite.CountActivity then Suite.CountActivity("skinMerge_hudSkin") end
+            return
+        end
         Suite.AfterCombat("hudSkin", function() self:Apply() end)
         return
     end

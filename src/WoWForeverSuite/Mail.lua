@@ -350,13 +350,13 @@ function Mail:SeedRecordedCharacters()
     local entries = Suite.IsReadable(inventory) and type(inventory) == "table" and inventory.characters
     local region = Region()
     if not region or not Suite.IsReadable(entries) or type(entries) ~= "table" then return end
+    local contacts = self:Database()
     for guid, entry in pairs(entries) do
         if String(guid, 128) and Suite.IsReadable(entry) and type(entry) == "table"
             and Suite.IsReadable(entry.region) and entry.region == region then
             local name = Name(entry.fullName) or Name(entry.name, true)
             local ruleset = ObservedRuleset(entry)
             -- Seed once; removed contacts stay removed until that character is logged in again.
-            local contacts = self:Database()
             local key = name and Key(region, name, ruleset, guid)
             local removed = key and self.removed[key]
             local oldRemoved = name and self.removed[Key(region, name, ruleset)]
@@ -377,6 +377,7 @@ function Mail:SeedRecordedCharacters()
             end
         end
     end
+    return true
 end
 
 local AUTOCOMPLETE_LIMIT = 32
@@ -442,6 +443,7 @@ function Mail:ResolveRecordedNames()
         end
         if unique and not self.nameAttempts[contact.key] then
             self.nameAttempts[contact.key] = true
+            if Suite.CountActivity then Suite.CountActivity("mailAccountLookup") end
             local name = AccountName(entry.name, accountFlag, bnetFlag, sameRealmPriority)
             if name then
                 for _, other in ipairs(recorded) do
@@ -514,6 +516,7 @@ function Mail:ReadGuild()
     for index, id in pairs(members) do
         if Number(index, 1, 10000) and index == math.floor(index)
             and (Number(id, 1, math.huge) or String(id, 128)) then
+            if Suite.CountActivity then Suite.CountActivity("mailGuildMember") end
             local loaded, info = pcall(C_Club.GetMemberInfo, club, id)
             if loaded and Suite.IsReadable(info) and type(info) == "table"
                 and Suite.IsReadable(info.isSelf) and info.isSelf == false then
@@ -895,7 +898,7 @@ end
 
 function Mail:Create()
     if InCombatLockdown() or not Accessible(MailFrame) then return end
-    self:OpenBook(MailFrame)
+    self:OpenBook(MailFrame, nil, true)
 end
 
 function Mail:Refresh()
@@ -904,7 +907,7 @@ function Mail:Refresh()
     if self.groupEditor and Shown(self.groupEditor.frame) then self:RefreshGroups() end
 end
 
-function Mail:SelectEditorTab(tab)
+function Mail:SelectEditorTab(tab, deferContacts)
     if InCombatLockdown() or not self.book or (tab ~= "contacts" and tab ~= "groups" and tab ~= "preferences") then return end
     if tab == "groups" and not self.groupEditor then self:OpenGroups(); return end
     local book = self.book
@@ -921,7 +924,7 @@ function Mail:SelectEditorTab(tab)
         Suite.Theme:StyleAction(button, nil, id == tab)
     end
     if book.preferences then book.preferences:SetShown(tab == "preferences") end
-    if tab == "contacts" then self:RefreshBook() elseif tab == "groups" then self:RefreshGroups() end
+    if tab == "contacts" and not deferContacts then self:RefreshBook() elseif tab == "groups" then self:RefreshGroups() end
 end
 
 local function PagedList(parent, x, y, width, count, callback)
@@ -1148,6 +1151,7 @@ function Mail:RefreshGroups()
 end
 
 function Mail:EndVisit()
+    self.recipientsReady = nil
     self.visit, self.sendPending, self.pendingRecipient, self.lastRecipient = nil, nil, nil, nil
     self.selected, self.autoSubject = nil, nil
     self.nameAttempts, self.guildEntries, self.guildLoaded, self.guildRequested = nil, nil, nil, nil
@@ -1174,7 +1178,11 @@ function Mail:BeginVisit()
         self.guildRequested = true
         pcall(C_GuildInfo.GuildRoster)
     end
-    self:SeedRecordedCharacters(); self:ResolveRecordedNames()
+    if newVisit or not self.recipientsReady then
+        self.recipientsReady = self:SeedRecordedCharacters()
+        self:ResolveRecordedNames()
+    elseif not self.nameAttempts then self:ResolveRecordedNames()
+    elseif Suite.CountActivity then Suite.CountActivity("mailSeedReuse") end
     if not self.guildLoaded then self:ReadGuild(); self.guildLoaded = true end
     if not self.frame or not Shown(self.frame) and not self.dismissed then self:Create() end
     if not self.frame or self.dismissed then return end
@@ -1355,6 +1363,7 @@ function Mail:Apply()
                 self.events = CreateFrame("Frame")
                 self.events:SetScript("OnEvent", function(_, event, level)
                     if not self.active then return end
+                    if Suite.CountActivity then Suite.CountActivity("mailEvent_" .. event) end
                     if event == "MAIL_CLOSED" then self:EndVisit()
                     elseif event == "PLAYER_REGEN_DISABLED" then
                         self:Cancel()
@@ -1366,7 +1375,7 @@ function Mail:Apply()
                             or event == "GAME_RULES_CHANGED" or event == "ADDON_LOADED" then self.guildLoaded = nil end
                         if event == "UNIT_NAME_UPDATE" and (not Suite.IsReadable(level) or level ~= "player") then return end
                         if event == "ADDON_LOADED" or event == "PLAYER_ENTERING_WORLD" or event == "MAIL_SHOW"
-                            or event == "UNIT_NAME_UPDATE" or event == "GAME_RULES_CHANGED" then self.nameAttempts = nil end
+                            or event == "UNIT_NAME_UPDATE" or event == "GAME_RULES_CHANGED" then self.nameAttempts, self.recipientsReady = nil, nil end
                         if event == "PLAYER_ENTERING_WORLD" or event == "MAIL_SHOW" or event == "UNIT_NAME_UPDATE"
                             or event == "GAME_RULES_CHANGED" then self:RecordPlayer()
                         elseif event == "PLAYER_LEVEL_UP" then self:RecordPlayer(level) end
@@ -1740,7 +1749,21 @@ function Mail:RefreshBook()
     self.page = book.page
     self:RefreshDirectoryGroups()
     local selected
-    local selectable = book.unassigned and self:List(true, "", nil, true) or self:ContactList("all", "", nil, true)
+    -- Selection must survive filters. The visible list is authoritative
+    -- only when it already contains every eligible contact in this refresh.
+    local selectable
+    if not book.entry then
+        selectable = {}
+        if Suite.CountActivity then Suite.CountActivity("contactsNoSelection") end
+    elseif search == "" and not book.groupFilter and (book.unassigned or
+        (book.tab or "all") == "all" and not (Suite.db.mailHelper and self.visit and Shown(SendMailFrame))) then
+        selectable = entries
+        if Suite.CountActivity then Suite.CountActivity("contactsListHit") end
+    else
+        if Suite.CountActivity then Suite.CountActivity(search ~= "" and "contactsSearch" or
+            book.groupFilter and "contactsGroup" or "contactsScope") end
+        selectable = book.unassigned and self:List(true, "", nil, true) or self:ContactList("all", "", nil, true)
+    end
     for _, entry in ipairs(selectable) do
         if book.entry and entry.key == book.entry.key then selected = entry; break end
     end
@@ -1813,10 +1836,11 @@ function Mail:ToggleBook(anchor)
     return self:OpenBook(anchor)
 end
 
-function Mail:OpenBook(anchor, tab)
+function Mail:OpenBook(anchor, tab, prepared)
     if InCombatLockdown() then Suite.Print("Open Contacts after combat."); return end
     local wasShown = self.book and Shown(self.book.frame)
     if not self.book then
+        if Suite.CountActivity then Suite.CountActivity("mailCreateUI") end
         local window = CreateFrame("Frame", "WoWForeverSuiteContactBook", UIParent, "BackdropTemplate")
         local frame = CreateFrame("Frame", nil, window)
         local book = { frame = window, content = frame, rows = {}, page = 1, tab = "all" }; self.book = book
@@ -2016,7 +2040,15 @@ function Mail:OpenBook(anchor, tab)
         book.rulesetButton = Add(preferences, "", 18, -268, 300, function() self:ChooseContactRuleset() end)
         book.rulesetHint = Text(preferences, 11, colors.muted)
         book.rulesetHint:SetPoint("TOPLEFT", 18, -306); book.rulesetHint:SetSize(704, 60); book.rulesetHint:SetWordWrap(true)
-        book.events = CreateFrame("Frame"); book.events:SetScript("OnEvent", function() self:RefreshBookRoster() end)
+        book.events = CreateFrame("Frame"); book.events:SetScript("OnEvent", function()
+            -- The active Send Mail listener handles these same events.
+            if self.active and Suite.db.mailHelper and Shown(MailFrame) and Shown(SendMailFrame)
+                and book.mailbox and not self.dismissed then
+                if Suite.CountActivity then Suite.CountActivity("mailRosterMerged") end
+                return
+            end
+            self:RefreshBookRoster()
+        end)
         window:SetScript("OnHide", function()
             if book.mailbox and Suite.db.mailHelper and self.visit and Shown(MailFrame) and Shown(SendMailFrame)
                 and not InCombatLockdown() and not self.choosingRecipient then self.dismissed = true end
@@ -2048,10 +2080,11 @@ function Mail:OpenBook(anchor, tab)
     end
     self.dismissed = nil
     book.frame:Show(); book.frame:Raise()
-    if tab ~= "groups" or self.groupEditor then self:SelectEditorTab(tab or "contacts") else book.content:Hide() end
+    if tab ~= "groups" or self.groupEditor then self:SelectEditorTab(tab or "contacts", true) else book.content:Hide() end
     for _, event in ipairs({ "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE", "CLUB_ADDED", "CLUB_REMOVED",
         "CLUB_STREAMS_LOADED", "CLUB_MEMBERS_UPDATED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED",
         "CLUB_MEMBER_UPDATED", "PLAYER_ENTERING_WORLD", "GAME_RULES_CHANGED" }) do book.events:RegisterEvent(event) end
     if not self.visit and C_GuildInfo and type(C_GuildInfo.GuildRoster) == "function" then pcall(C_GuildInfo.GuildRoster) end
-    self:SeedRecordedCharacters(); self:ReadGuild(); self:RefreshBook()
+    -- BeginVisit already discovered recipients and will refresh once the book is shown.
+    if not prepared then self:SeedRecordedCharacters(); self:ReadGuild(); self:RefreshBook() end
 end

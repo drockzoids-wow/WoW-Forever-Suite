@@ -841,12 +841,12 @@ function Macros:RandomMount(fromBinding)
     -- Selection is not proof of a successful cast; native riding/location rules apply.
     Status("Selected: " .. selected.name, false)
 end
-function Macros:Refresh(refreshItems)
+function Macros:Refresh(refreshItems, pass)
     if InCombatLockdown() then self.dirty = true; self:Notify(); return end
     self:SyncGeneral()
     self.refreshes = (self.refreshes or 0) + 1
     local includeItems = refreshItems ~= false or self.visible
-    if includeItems then self.snapshot = Items:Scan() end
+    if includeItems then self.snapshot = Items:Scan(pass) end
     if Suite.db.macroUpdates then
         for _, entry in ipairs(Suite.macroDB.entries) do
             if entry.created and self:Applicable(entry) and (refreshItems ~= false or not self:ItemRecipe(entry)) then
@@ -1014,7 +1014,12 @@ function Macros:Queue()
     self.dirty = true
     if InCombatLockdown() or self.timer or not (Suite.db.macroUpdates or self.visible) then return end
     if C_Timer and type(C_Timer.NewTimer) == "function" then
-        self.timer = C_Timer.NewTimer(0.15, function() self.timer = nil; self:Refresh(false) end)
+        local function Refresh(pass)
+            self.timer = nil
+            self:Refresh(false, pass)
+        end
+        if self.visible then self.timer = Suite.Inventory:QueueRead(Refresh)
+        else self.timer = C_Timer.NewTimer(0.15, function() Refresh() end) end
     end
 end
 function Macros:SetVisible(visible)
@@ -1061,6 +1066,7 @@ function Macros:CheckUsed(pass)
     self:WatchEditor()
     if EditorOpen() then return end
     self.useChecks = (self.useChecks or 0) + 1
+    if Suite.CountWork then Suite.CountWork("supplyMacroChecks") end
     local snapshot = Items:Scan(pass)
     if self.visible then self.snapshot = snapshot end
     self.useWaiting = {}
@@ -1132,6 +1138,7 @@ function Macros:CheckSupplies(reason, slot)
     end
     if queued then
         self.lastEvent = reason
+        if Suite.CountWork then Suite.CountWork("supplyTrigger_" .. reason) end
         self:QueueUsed(0.15)
     end
 end
@@ -1168,7 +1175,9 @@ function Macros:WatchUses()
                 if self.useTimer then self.useTimer:Cancel(); self.useTimer = nil end
                 if self.useExpiry then self.useExpiry:Cancel(); self.useExpiry = nil end
             elseif event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
-                if ItemID(id) and self.useWaiting and self.useWaiting[id] then self:QueueUsed(0.15) end
+                local needed = ItemID(id) and self.useWaiting and self.useWaiting[id]
+                if Suite.CountItemLoad then Suite.CountItemLoad(event == "ITEM_DATA_LOAD_RESULT" and "Macros" or "MacrosInfo", needed) end
+                if needed then self:QueueUsed(0.15) end
             elseif not self.useWaiting or self.useBagWaiting or event == "PLAYER_REGEN_ENABLED" then self:QueueUsed(0.15) end
         end)
     end
@@ -1252,6 +1261,8 @@ function Macros:Apply()
             if event == "PLAYER_REGEN_DISABLED" then self:Cancel(); self.dirty = true; self:Notify(); return end
             if event == "GET_ITEM_INFO_RECEIVED" then
                 if not Number(id) or not Items.requested[id] then return end
+                if self.snapshot and self.snapshot.pendingByID and not self.snapshot.unknownSlot
+                    and not self.snapshot.pendingByID[id] then return end
                 -- Keep the request marker even on failure; do not loop on failed data loads.
             end
             if event == "ADDON_LOADED" then

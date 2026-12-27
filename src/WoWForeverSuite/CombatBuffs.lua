@@ -66,6 +66,12 @@ end
 function Combat:Observe(unit, aura)
     if not Enabled() or InCombatLockdown() or not Read(unit, "string") or not Read(aura, "table")
         or not Read(aura.name, "string") or not ID(aura.spellId) then return end
+    -- Unrelated temporary effects cannot affect any prepared filter. Keep
+    -- observing all ranks of a watched name, including newly learned ranks.
+    if self.watchedNames and not self.watchedNames[aura.name] then
+        if Suite.CountActivity then Suite.CountActivity("buffUnrelatedAura") end
+        return
+    end
     local ids = self.auraIDs[aura.name] or {}; self.auraIDs[aura.name] = ids
     if not ids[aura.spellId] then ids[aura.spellId] = true; self.metadataDirty = true end
     if Number(aura.duration) and aura.duration > 0 then
@@ -74,14 +80,32 @@ function Combat:Observe(unit, aura)
     end
 end
 
-function Combat:Descriptors()
+-- Roster rows are fresh public snapshots. Compare after the event burst,
+-- outside lockdown, before reusing any prepared recipients.
+function Combat:SameRecipients(context)
+    local old = self.preparedRoster
+    if not old or not old[1] then return false end
+    local current = Suite.MissingBuffs:Roster(true, context)
+    if #current ~= #old then return false end
+    for index, member in ipairs(current) do
+        local prior = old[index]
+        if member.unit ~= prior.unit or member.guid ~= prior.guid or member.name ~= prior.name
+            or member.level ~= prior.level or member.class ~= prior.class or member.party ~= prior.party
+            or member.visible ~= prior.visible then return false end
+    end
+    return true
+end
+
+function Combat:Descriptors(context, watched)
     local buffs, descriptors = Suite.MissingBuffs, {}
-    local roster = buffs:Roster(true)
+    local roster = buffs:Roster(true, context)
+    self.preparedRoster = roster
     local player = roster[1]
     if not player then return descriptors end
     if buffs.bookDirty then buffs.learned, buffs.learnedComplete = buffs:Learned(); buffs.bookDirty = false end
-    for _, family in ipairs(buffs:Families(player.class, buffs.learned or {})) do
+    for _, family in ipairs(buffs:Families(player.class, buffs.learned or {}, context)) do
         if family.spell and not family.catalog.weapon and not family.catalog.outOfCombatOnly then
+            if Suite.CountActivity then Suite.CountActivity("buffDescriptorBuild") end
             local descriptor = { key = family.key, family = family, spell = family.spell, members = {} }
             for _, member in ipairs(roster) do
                 local personal = not family.catalog.group or family.catalog.upkeep
@@ -94,6 +118,7 @@ function Combat:Descriptors()
                 if allowed and spell and (not buffs:PartyOnly(family.catalog, spell.root or spell.id) or member.party) then
                     local seconds
                     for name in pairs(recipient.names) do
+                        if watched then watched[name] = true end
                         local duration = (self.auraDurations[member.unit] or {})[name]
                         if Number(duration) and duration > 0 then seconds = duration end
                     end
@@ -367,6 +392,7 @@ local function UpdateShortcuts(row, id)
 end
 
 local function HideRow(row)
+    row.rangeVisible = nil
     row.display:Hide()
     row.tooltip:Hide()
     if row.presence then row.presence:SetEnabled(false) end
@@ -393,7 +419,11 @@ function Combat:Build(descriptor, size, index, signature)
     -- Pool by concurrent display slot and recipient count, independent of
     -- character names, aura filters, warning time and icon size.
     local record = self.pool[index]
-    if record and record.signature == signature and record.size == size then return record end
+    if Suite.CountActivity then Suite.CountActivity(record and "buffWidgetReuse" or "buffWidgetCreate") end
+    if record and record.signature == signature and record.size == size then
+        if Suite.CountActivity then Suite.CountActivity("buffSignatureReuse") end
+        return record
+    end
     if not record then
         record = { rangeGates = {} }
         self.pool[index] = record
@@ -557,10 +587,12 @@ function Combat:SetLeadingRows(rows)
     self.leadingRows = rows
 end
 
-function Combat:Prepare()
+function Combat:Prepare(context)
     if InCombatLockdown() then return end
     if Suite.BuffSettings and Suite.BuffSettings.sliding then self.layoutPending = true; return end
+    if Suite.CountActivity then Suite.CountActivity("buffPrepare") end
     self.layoutPending, self.metadataDirty, self.suspended, self.leadingRows = nil, nil, nil, nil
+    self.watchedNames, self.preparedRoster = nil, nil
     local previousFailures = self.failed
     self.failed, self.records, self.coverage, self.order, self.count = {}, {}, {}, {}, 0
     if self.frame then self.frame:Hide() end
@@ -568,7 +600,9 @@ function Combat:Prepare()
         if C_AddOns and type(C_AddOns.LoadAddOn) == "function" then pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer") end
         if Read(CustomAuraContainerAuraProcessingPolicy, "table") and Read(AuraContainerSortMethod, "table")
             and Read(AuraContainerSortDirection, "table") then
-            local descriptors = self:Descriptors()
+            local watched = {}
+            local descriptors = self:Descriptors(context, watched)
+            self.watchedNames = watched
             if not self.frame then
                 self.origin = CreateFrame("Frame", nil, UIParent)
                 self.origin:SetSize(1, 1); self.origin:EnableMouse(false)
@@ -610,19 +644,22 @@ function Combat:UpdateBindingLabels()
     end
 end
 
-function Combat:UpdateCooldowns(cooldownEvent, rebind)
+function Combat:UpdateCooldowns(cooldownEvent, rebind, batch)
+    batch = batch or {}
     for _, key in ipairs(self.order or {}) do
         local record = self.records[key]
         for index, member in ipairs(record.descriptor.members) do
             local row = record.rangeGates[index]
             local id = member.spellID or record.descriptor.spell.id
             local _, slot = Suite.MissingBuffs:ActionBinding(id)
-            Timers:UpdateCooldown(row.cooldownPlate, id, nil, cooldownEvent, rebind, slot, true)
+            if Suite.CountActivity then Suite.CountActivity("cooldownNativeTarget") end
+            Timers:UpdateCooldown(row.cooldownPlate, id, nil, cooldownEvent, rebind, slot, true, nil, batch)
         end
     end
 end
 
 function Combat:RefreshVisibility(event)
+    if Suite.CountActivity then Suite.CountActivity("buffVisibility") end
     local inCombat = InCombatLockdown()
     if inCombat then self:SetPreview(false) end
     if not self.frame then return end
@@ -643,16 +680,31 @@ function Combat:RefreshVisibility(event)
     end
     local allowed = Enabled() and not self.suspended and (self.count or 0) > 0
         and Call(UnitIsDeadOrGhost, "player") == false
+    if not allowed then self.frame:Hide(); return end
+    local availability
     for _, key in ipairs(self.order or {}) do
         local record = self.records[key]
         for row, member in ipairs(record.descriptor.members) do
-            local visible = member.unit == "player" or Call(UnitExists, member.unit) == true
-                and Call(UnitIsConnected, member.unit) == true and Call(UnitIsVisible, member.unit) == true
-                and Call(UnitIsDeadOrGhost, member.unit) == false and Call(UnitCanAssist, "player", member.unit) == true
-                and Call(C_Spell and C_Spell.IsSpellInRange, member.spellID or record.descriptor.spell.id, member.unit) == true
+            local unit = member.unit
+            local visible = unit == "player"
+            if not visible then
+                availability = availability or {}
+                if availability[unit] == nil then
+                    availability[unit] = Call(UnitExists, unit) == true and Call(UnitIsConnected, unit) == true
+                        and Call(UnitIsVisible, unit) == true and Call(UnitIsDeadOrGhost, unit) == false
+                        and Call(UnitCanAssist, "player", unit) == true
+                end
+                if availability[unit] then
+                    if Suite.CountActivity then Suite.CountActivity("buffRange") end
+                    visible = Call(C_Spell and C_Spell.IsSpellInRange, member.spellID or record.descriptor.spell.id, unit) == true
+                end
+            end
             local gates = record.rangeGates[row]
-            gates.display:SetShown(allowed and visible)
-            gates.tooltip:SetShown(allowed and visible)
+            if gates.rangeVisible ~= visible then
+                gates.rangeVisible = visible
+                gates.display:SetShown(visible)
+                gates.tooltip:SetShown(visible)
+            end
         end
     end
     -- The host is transparent, contains no protected widgets and has no input.

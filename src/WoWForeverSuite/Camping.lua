@@ -370,7 +370,9 @@ function Camping:Apply()
                 if self.bar and self.bar.moving then self.bar.cancelMove = true end
             elseif event == "PLAYER_REGEN_ENABLED" then self:Refresh()
             elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
-                if Number(unit) and (Items.requested[unit] or (self.snapshot and self.snapshot.carried[unit])) then
+                local needed = Number(unit) and (Items.requested[unit] or self.snapshot and self.snapshot.carried[unit])
+                if Suite.CountItemLoad then Suite.CountItemLoad(event == "ITEM_DATA_LOAD_RESULT" and "Camping" or "CampingInfo", needed) end
+                if needed then
                     Items.catalog[unit] = nil
                     self:Queue(true)
                 end

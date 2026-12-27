@@ -21,6 +21,8 @@ end
 
 function Meters:RenderSourceRow(window, row, source, sourceIndex, metric, maximum, sessionTotal)
     local visible = Read(source, "table")
+    if not visible and row.cleared then return end
+    row.cleared = not visible
     row.source, row.sourceIndex = visible and source or nil, visible and sourceIndex or nil
     row:SetShown(visible)
     if not visible then
@@ -98,20 +100,48 @@ function Meters:RefreshPinnedRow(window, sources, metric, maximum, total)
     end
 end
 
-function Meters:RefreshDuration(window, session, metric)
+function Meters:RefreshDuration(window, session, metric, pass)
     local duration = Read(session, "table") and session.durationSeconds
+    local clock = window.durationClock
+    window.durationClock = nil
     if not self.preview and not window.fightID and C_DamageMeter and type(C_DamageMeter.GetSessionDurationSeconds) == "function" then
         local sessionType = Enum and Enum.DamageMeterSessionType and Enum.DamageMeterSessionType[Suite.db.meterWindows[window.index].session]
         if Number(sessionType) then
-            local live = C_DamageMeter.GetSessionDurationSeconds(sessionType)
+            -- Once a readable live label is painted, the one-second clock
+            -- owns it until its next tick. Direct refreshes still query now.
+            if pass and pass.scheduled and clock and clock == self.clockTimer
+                and window.durationSession == sessionType and window.durationMetric == metric then
+                window.durationClock = clock
+                window.metric.fullLabel = window.durationLabel
+                if Suite.CountActivity then Suite.CountActivity("meterDurationSkip") end
+                return
+            end
+            local live = pass and pass.durationType == sessionType and pass.duration
+            if Number(live) and Suite.CountActivity then Suite.CountActivity("meterDurationReuse") end
+            if not Number(live) then
+                if Suite.CountActivity then Suite.CountActivity("meterDurationRead") end
+                live = C_DamageMeter.GetSessionDurationSeconds(sessionType)
+                if pass and Number(live) then pass.durationType, pass.duration = sessionType, live end
+            end
             if not Suite.IsReadable(live) or Number(live) then duration = live end
+            if Number(live) and live >= 0 then window.durationClock, window.durationSession = self.clockTimer, sessionType end
         end
     end
     if Number(duration) and duration >= 0 then
-        window.duration:SetFormattedText("%d:%02d", math.floor(duration / 60), math.floor(duration % 60))
-        window.metric.fullLabel = metric.label .. string.format(" · %d:%02d", math.floor(duration / 60), math.floor(duration % 60))
-    elseif not Suite.IsReadable(duration) then window.duration:SetFormattedText("%.0fs", duration)
-    else window.duration:SetText("") end
+        local seconds = math.floor(duration)
+        if window.lastSecond ~= seconds or window.durationMetric ~= metric then
+            if Suite.CountActivity then Suite.CountActivity("meterDurationFormat") end
+            local minutes, rest = math.floor(seconds / 60), seconds % 60
+            window.duration:SetFormattedText("%d:%02d", minutes, rest)
+            window.durationLabel = metric.label .. string.format(" · %d:%02d", minutes, rest)
+            window.lastSecond, window.durationMetric = seconds, metric
+        end
+        window.metric.fullLabel = window.durationLabel
+    else
+        window.lastSecond = nil
+        if not Suite.IsReadable(duration) then window.duration:SetFormattedText("%.0fs", duration)
+        else window.duration:SetText("") end
+    end
 end
 
 function Meters:IsPlayerInCombat()
@@ -129,19 +159,24 @@ function Meters:UpdateClock()
         end
     end
     if not needed then
-        if self.clockTimer then self.clockTimer:Cancel(); self.clockTimer = nil end
+        if self.clockTimer then
+            if Suite.CountActivity then Suite.CountActivity("timerCancelMeter") end
+            self.clockTimer:Cancel(); self.clockTimer = nil
+        end
     elseif not self.clockTimer and C_Timer and C_Timer.NewTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerStartMeter") end
         self.clockTimer = C_Timer.NewTimer(1, function()
             self.clockTimer = nil
             if not self:IsActive() then return end
+            self:UpdateClock()
+            local pass = #self.windows > 1 and {} or nil
             for _, window in ipairs(self.windows) do
                 if window.layoutReady and self:IsWindowShown(window.index) and not window.fightID then
                     for _, metric in ipairs(self.metrics) do
-                        if metric.key == Suite.db.meterWindows[window.index].metric then self:RefreshDuration(window, nil, metric); break end
+                        if metric.key == Suite.db.meterWindows[window.index].metric then self:RefreshDuration(window, nil, metric, pass); break end
                     end
                 end
             end
-            self:UpdateClock()
         end)
     end
 end

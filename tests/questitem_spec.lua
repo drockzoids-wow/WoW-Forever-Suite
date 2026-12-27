@@ -95,6 +95,46 @@ equal(module.button.cooldown.cooldownDuration, 30, "native cooldown widget recei
 equal(#states, 0, "no combat state driver clears the prepared item action")
 equal(module.events.registered.QUEST_POI_UPDATE, nil, "unsupported optional events are skipped")
 equal(Count(), 0, "stationary helper has no idle polling timer")
+do
+    local previous, clock, now = rows, GetTime, 100
+    GetTime = function() return now end
+    rows = {}; module:Refresh()
+    speed, module.traveling = 5, true
+    module:MovingScan(); Drain()
+    equal(module.timer, nil, "an empty movement index skips redundant button work")
+    equal(module.movementIndex.ticks, 1, "empty movement advances the late-data deadline")
+    module.movementIndex.ticks = 9; Drain()
+    equal(module.timer, nil, "a movement burst cannot force early empty discovery")
+    now = 105; Drain()
+    equal(type(module.timer), "table", "empty movement still checks periodically for late item data")
+    speed = 0; module:OnEvent("PLAYER_STOPPED_MOVING"); Drain()
+    rows, GetTime = previous, clock; module:Refresh()
+end
+do
+    local original, calls = C_QuestLog.GetInfo, 0
+    C_QuestLog.GetInfo = function(i) calls = calls + 1; return original(i) end
+    rows[3] = {id=3}
+    module:Find()
+    calls = 0
+    rows[1].distance = 500
+    equal(module:Find(true).id, 200, "movement reevaluates current distance")
+    equal(calls, 2, "movement skips log rows without item candidates")
+    C_QuestLog.GetQuestIDForLogIndex = function(i) return rows[i].id end
+    module:OnEvent("PLAYER_STARTED_MOVING"); module:OnEvent("PLAYER_STOPPED_MOVING"); Drain()
+    equal(calls, 2, "validated movement candidates avoid new quest info tables")
+    calls = 0
+    module:Find()
+    equal(calls, 2, "full discovery skips info tables for rows with no special item")
+    rows[2].id = 20
+    equal(module:Find(true).questID, 20, "changed native index identity forces a complete discovery")
+    rows[2].id = 2
+    C_QuestLog.GetQuestIDForLogIndex = nil
+    rows[3] = Row(3,100,20)
+    module:OnEvent("QUEST_LOG_UPDATE"); Drain()
+    equal(module.candidate.questID, 3, "the log event discovers a newly available item")
+    rows[3], rows[1].distance, C_QuestLog.GetInfo = nil, 100, original
+    module:Refresh()
+end
 tracked = 2; equal(module:Find().id, 200, "tracked quest wins between nearby candidates")
 rows[1].inside = true; equal(module:Find().id, 100, "inside quest area takes priority over a merely nearby tracked objective")
 rows[1].inside, tracked = false, nil
@@ -188,6 +228,11 @@ module:Queue(); SetCombat(true); Drain()
 equal(type(Suite.pending.questItemRefresh), "function", "timer crossing combat defers protected refresh")
 module:OnEvent("PLAYER_REGEN_DISABLED")
 equal(Count(), 0, "combat entry cancels work")
+do
+    local before = module.traveling
+    module:OnEvent(before and "PLAYER_STOPPED_MOVING" or "PLAYER_STARTED_MOVING")
+    equal(module.traveling, before, "movement stays parked during combat")
+end
 equal(module.button:IsShown(), true, "combat events and deferred refresh leave the icon visible")
 equal(module.button:GetAttribute("type1"), "macro", "combat entry retains the secure action type")
 equal(module.button:GetAttribute("macrotext1"), "/use [nodead] item:100", "prepared item has no combat exclusion")

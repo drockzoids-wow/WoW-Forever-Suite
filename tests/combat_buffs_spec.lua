@@ -258,6 +258,15 @@ local function Aura(unit, present, remaining, permanent, spellID)
 end
 
 combat:Prepare()
+do
+    equal(combat:SameRecipients({}), true, "ordinary flags keep the prepared recipient set")
+    local previous = roster
+    roster = { previous[1] }
+    equal(combat:SameRecipients({}), false, "lost eligibility invalidates prepared recipients")
+    roster = { previous[1], setmetatable({guid="replacement"}, {__index=previous[2]}) }
+    equal(combat:SameRecipients({}), false, "a replacement in the same slot requires fresh preparation")
+    roster = previous
+end
 equal(blockedHandlers, 0, "native aura descendants never receive secret visibility scripts")
 equal(combat.count, 1, "one family slot covers all eligible members")
 equal(#containers, 4, "two members have native presence and expiry displays")
@@ -309,6 +318,38 @@ do
     SetCombat(false)
     equal(label.text,"","a different effective binding clears the label during combat")
     equal(swipe.durationObject, duration, "a missing combat aura gets the native cooldown")
+    do
+        local original, calls = C_Spell.GetSpellCooldownDuration, 0
+        C_Spell.GetSpellCooldownDuration = function(...) calls = calls + 1; return original(...) end
+        command = "ACTIONBUTTON1"
+        SetCombat(true)
+        buffs:RefreshBindingLabels()
+        Suite.ReminderTimers:UpdateCooldown(row.cooldownPlate, 1461, nil, false, false, 1, true)
+        equal(calls, 0, "changing a shortcut label leaves the bound native swipe intact")
+        command = "ACTIONBUTTON2"
+        buffs:RefreshBindingLabels()
+        SetCombat(false)
+        local batch = {}
+        for i = 1, 3 do
+            local plate = { cooldownSwipe = { SetCooldownFromDurationObject = function(self, object) self.value = object end,
+                Show = function() end } }
+            Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, batch)
+            equal(plate.cooldownSwipe.value, duration, "each reminder receives the native duration")
+        end
+        equal(calls, 1, "one synchronous group update shares the native duration read")
+        local plate = { cooldownSwipe = { SetCooldownFromDurationObject = function() end, Show = function() end } }
+        local oldBar = C_ActionBar
+        C_ActionBar = nil
+        Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, 3, true, nil, batch)
+        Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, batch)
+        equal(calls, 2, "separated recipients share a duration without conflating action slots")
+        Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, { actionOnly = true })
+        equal(calls, 2, "pure action notifications skip an already bound spell-only source")
+        Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, {})
+        equal(calls, 3, "mixed or spell notifications refresh the same source")
+        C_ActionBar = oldBar
+        C_Spell.GetSpellCooldownDuration = original
+    end
     equal(row.expiryArt.plate.bindingLabel, nil, "native expiry art has no writable shortcut")
     equal(row.expiryArt.plate.cooldownSwipe, nil, "native expiry art has no writable spell swipe")
     local oldMacro, oldMacroIndex, oldActionBar = GetMacroInfo, GetMacroIndexByName, C_ActionBar
@@ -567,7 +608,11 @@ do
         combat:Prepare()
     end
     equal(made, prepared, "new group identities reuse existing frames")
+    combat:Observe("party1", { name = "Unrelated temporary aura", spellId = 876543, duration = 20 })
+    equal(combat.metadataDirty, nil, "unrelated aura changes leave descriptors clean")
+    equal(combat.auraIDs["Unrelated temporary aura"], nil, "unrelated aura names are not retained")
     combat:Observe("party1", { name = "Intellect", spellId = 9999, duration = 20 })
+    equal(combat.metadataDirty, true, "new ranks of a watched aura still invalidate descriptors")
     combat:Prepare()
     equal(made, prepared, "new aura filters reuse existing frames")
     SetCombat(true); combat:RefreshVisibility()

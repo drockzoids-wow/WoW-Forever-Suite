@@ -372,7 +372,7 @@ function Map:LayoutStats()
     self.panel:SetWidth(Minimap:GetWidth())
 end
 
-function Map:ReadCoordinates()
+function Map:ReadCoordinates(target)
     if not C_Map or type(C_Map.GetBestMapForUnit) ~= "function" or type(C_Map.GetPlayerMapPosition) ~= "function" then return end
     local mapID = C_Map.GetBestMapForUnit("player")
     if not Number(mapID) or mapID <= 0 or mapID ~= math.floor(mapID) then return end
@@ -380,7 +380,9 @@ function Map:ReadCoordinates()
     if not Suite.IsReadable(position) or not position or type(position.GetXY) ~= "function" then return end
     local x, y = position:GetXY()
     if not Number(x) or not Number(y) or x < 0 or x > 1 or y < 0 or y > 1 or (x == 0 and y == 0) then return end
-    return { mapID = mapID, x = x, y = y }
+    target = target or {}
+    target.mapID, target.x, target.y = mapID, x, y
+    return target
 end
 
 function Map:ApplyCoordinates()
@@ -687,29 +689,56 @@ end
 
 function Map:UpdateStats()
     if not self.panel or not Suite.db.minimapStats then return end
-    local db, values = Suite.db, {}
-    local location = db.showCoordinates and self:ReadCoordinates()
-    self.coordinates.text:SetText(location and string.format("%.1f, %.1f", location.x * 100, location.y * 100) or "--, --")
+    local db, label = Suite.db, self.panel.text
+    local stats = self.statsCache
+    if not stats then stats = {}; self.statsCache = stats end
+    local location = db.showCoordinates and self:ReadCoordinates(stats)
+    local x, y = location and location.x, location and location.y
+    if not stats.coords or stats.lastX ~= x or stats.lastY ~= y then
+        local coords = location and string.format("%.1f, %.1f", x * 100, y * 100) or "--, --"
+        if Suite.CountActivity and location then Suite.CountActivity("mapCoordFormat") end
+        if stats.coords ~= coords then
+            self.coordinates.text:SetText(coords)
+            if Suite.CountActivity then Suite.CountActivity("mapCoordWrite") end
+        elseif Suite.CountActivity then Suite.CountActivity("mapCoordSkip") end
+        stats.coords, stats.lastX, stats.lastY = coords, x, y
+    elseif Suite.CountActivity then Suite.CountActivity("mapCoordSkip") end
+    local fps, home, world, clock
     if db.showFPS then
-        local fps = GetFramerate()
-        if Number(fps) then values[#values + 1] = string.format("%d |cff8ca6b3FPS|r", math.floor(fps)) end
+        local rate = GetFramerate()
+        if Number(rate) then fps = math.floor(rate) end
     end
     if db.showLatency then
-        local _, _, home, world = GetNetStats()
-        local latencies = {}
-        if Number(home) then latencies[#latencies + 1] = string.format("|cff8ca6b3H:|r %d |cff8ca6b3ms|r", home) end
-        if Number(world) then latencies[#latencies + 1] = string.format("|cff8ca6b3W:|r %d |cff8ca6b3ms|r", world) end
-        if #latencies > 0 then values[#values + 1] = table.concat(latencies, " ") end
+        local _, _, h, w = GetNetStats()
+        if Number(h) then home = h end
+        if Number(w) then world = w end
     end
     if db.showClock and not (Available(TimeManagerClockButton) and TimeManagerClockButton:IsVisible()) then
-        values[#values + 1] = date("%H:%M")
+        clock = date("%H:%M")
     end
-    local label = self.panel.text
+    local width = label.GetWidth and label:GetWidth()
+    if Number(width) and width > 0 and stats.width == width and stats.fps == fps and stats.home == home
+        and stats.world == world and stats.clock == clock then
+        if Suite.CountActivity then Suite.CountActivity("mapStatsSkip") end
+        return
+    end
+    stats.width = Number(width) and width or nil
+    stats.fps, stats.home, stats.world, stats.clock = fps, home, world, clock
+    local values = {}
+    if fps then values[1] = string.format("%d |cff8ca6b3FPS|r", fps) end
+    local latency = home and string.format("|cff8ca6b3H:|r %d |cff8ca6b3ms|r", home)
+    if world then
+        local remote = string.format("|cff8ca6b3W:|r %d |cff8ca6b3ms|r", world)
+        latency = latency and latency .. " " .. remote or remote
+    end
+    if latency then values[#values + 1] = latency end
+    if clock then values[#values + 1] = clock end
+    if Suite.CountActivity then Suite.CountActivity("mapStatsFormat"); Suite.CountActivity("mapStatsWrite") end
     label:SetText(table.concat(values, " |cff658381/|r "))
     -- Preserve home and world labels on narrow minimaps. Only abbreviate
     -- when the actual font metrics show the normal line would be clipped.
     local measured = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth()
-    local available = label.GetWidth and label:GetWidth()
+    local available = width
     if Number(measured) and Number(available) and available > 0 and measured > available then
         local compact = table.concat(values, "  "):gsub(" |cff8ca6b3ms|r", "")
         compact = compact:gsub("H:|r ", "H|r"):gsub("W:|r ", "W|r")
@@ -717,11 +746,13 @@ function Map:UpdateStats()
             compact = compact:gsub("([HW]|r%d+)(%s%s)", "%1ms%2"):gsub("([HW]|r%d+)$", "%1ms")
         end
         label:SetText(compact)
+        if Suite.CountActivity then Suite.CountActivity("mapStatsWrite") end
     end
     self.panel:SetShown(#values > 0)
 end
 
 function Map:Apply()
+    self.statsCache = nil
     self:CancelTimer()
     if not Suite.db.squareMinimap then Suite.pending.minimapZoneLayout = nil end
     Suite.AfterCombat("minimap", function()

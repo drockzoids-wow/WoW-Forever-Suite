@@ -26,7 +26,22 @@ Suite.db.transportTimers = true
 boats:Apply()
 local bar = boats.bar
 equal(bar:IsShown(), true, "Ratchet landing")
-equal(bar.title:GetText(), "Boat to Booty Bay", "outbound route")
+equal(bar.title:GetText(), "Booty Bay Boat Docks", "outbound route")
+equal(bar.width, math.ceil(bar.title:GetUnboundedStringWidth()) + 22, "compact boat timer")
+local function CheckBoarding(phase, clock, label)
+    equal(bar.phase:IsShown(), true, label .. " phase visible")
+    equal(bar.phase:GetText(), phase, label .. " phase")
+    equal(bar.time:GetText(), clock, label)
+    equal(bar.phase.point[2], -(bar.width - 10) / 4, label .. " left half")
+    equal(bar.time.point[2], (bar.width - 10) / 4, label .. " right half")
+    equal(bar.phase.width >= bar.phase:GetUnboundedStringWidth(), true, label .. " phase fits")
+end
+equal(bar.phase.fontSize, bar.time.fontSize, "phase and clock have equal emphasis")
+equal(bar.fill.texture:match("TravelBar%.tga$") ~= nil, true, "travel fill uses the shared skin")
+equal(bar.fill.height, bar.time.height, "countdown centered vertically on fill")
+equal(bar.title.point[1], "TOP", "boat route above fill")
+equal(bar.time.point[1], "BOTTOM", "boat clock inside fill")
+equal(bar.fill.width <= bar.width, true, "boat progress stays inside bar")
 do
     local parent, shift, ctrl, combat = UIParent, IsShiftKeyDown, IsControlKeyDown, InCombatLockdown
     UIParent = { GetWidth = function() return 1000 end, GetHeight = function() return 800 end }
@@ -73,19 +88,22 @@ do
     bar:OnClick("LeftButton")
     UIParent, IsShiftKeyDown, IsControlKeyDown = parent, shift, ctrl
 end
-equal(bar.time:GetText(), "Departs ~1:02", "mark arrival")
+CheckBoarding("Departs", "1:02", "mark arrival")
 now = now + 62
 boats.timer.callback()
-equal(bar.time:GetText(), "Arrives ~4:49", "after departure")
+CheckBoarding("Arrives", "4:49", "after departure")
 now = now + 288
 boats:Refresh()
-equal(bar.time:GetText(), "Arrives ~0:01", "last second")
+CheckBoarding("Arrives", "0:01", "last second")
 now = now + 1
 boats:Refresh()
-equal(bar.time:GetText(), "Departs ~1:02", "new cycle")
+CheckBoarding("Departs", "1:02", "new cycle")
 x = -973.1
 boats:Refresh()
-equal(bar:IsShown(), false, "25 yards away")
+equal(bar:IsShown(), true, "approach from 25 yards")
+x = -957.1
+boats:Refresh()
+equal(bar:IsShown(), false, "outside 40-yard boarding range")
 x, world = -998.1, 0
 boats:Refresh()
 equal(bar:IsShown(), false, "other continent")
@@ -102,7 +120,21 @@ boats:Refresh()
 equal(bar:IsShown(), false, "restricted position")
 x, y = 6405.3, 826.8
 boats:Refresh()
-equal(bar.title:GetText(), "Boat to Menethil Harbor", "circuit direction")
+equal(bar.title:GetText(), "Menethil Harbor Boat Docks", "circuit direction")
+equal(bar.title.width >= bar.title:GetUnboundedStringWidth(), true, "long boat route fits")
+for _, sample in ipairs({
+    { 6484.46, 798.79, "Menethil Harbor" }, { 6490.95, 797.05, "Menethil Harbor" },
+    { 6500, 793.81 }, { 6497, 784 }, { 6503, 795 },
+    { 6512.39, 789.73, "Rut'theran Village" }, { 6558.89, 774.93, "Rut'theran Village" },
+    { 6503.06, 806.36, "Stormwind" }, { 6510.89, 830.20, "Stormwind" },
+    { 6530, 890, "Stormwind" }, { 6547.4, 949.1, "Stormwind" },
+}) do
+    x, y = sample[1], sample[2]
+    boats:Refresh()
+    equal(bar:IsShown(), sample[3] ~= nil, "Auberdine branch or shared approach")
+    if sample[3] then equal(bar.title:GetText(), sample[3] .. " Boat Docks", "Auberdine branch destination") end
+end
+x, y = 6503.06, 806.36
 IsSwimming = function() return true end
 boats:Refresh()
 equal(bar:IsShown(), false, "swimming under dock")
@@ -133,10 +165,12 @@ boats:Refresh()
 equal(bar:IsShown(), false, "other master cannot confirm platform")
 master = 9564
 boats:Refresh()
-equal(bar.title:GetText(), "Zeppelin to Undercity", "Durotar south platform")
+equal(bar.title:GetText(), "Undercity Zeppelin Tower", "Durotar south platform")
+equal(bar.width < 240 and bar.time.point[1] == "BOTTOM", true, "compact zeppelin with centered clock")
+equal(bar.fill.width <= bar.width, true, "zeppelin progress stays inside bar")
 master = nil
 boats:Refresh(true)
-equal(bar.time:GetText(), "Departs ~1:02", "can move mouse to sync zeppelin")
+CheckBoarding("Departs", "1:02", "can move mouse to sync zeppelin")
 falling = true
 boats:Refresh()
 equal(bar:IsShown(), false, "fall clears confirmation")
@@ -155,7 +189,7 @@ boats:Refresh()
 equal(bar:IsShown(), false, "below north platform")
 z = 53.63
 boats:Refresh()
-equal(bar.title:GetText(), "Zeppelin to Grom'gol", "north platform with altitude")
+equal(bar.title:GetText(), "Grom'gol Zeppelin Tower", "north platform with altitude")
 x, y = 1342, -4646
 boats:Refresh()
 equal(bar:IsShown(), false, "between platforms")
@@ -163,15 +197,17 @@ world, x, y, z, now = 369, -20, 10, 0, 1796741760
 boats:Refresh()
 equal(bar:IsShown(), true, "shared switch includes Ironforge center platform")
 equal(bar.title:GetText(), "Stormwind tram (far side)", "prefer boarding car")
-equal(bar.time:GetText(), "Departs ~0:12", "far side dwell")
+CheckBoarding("Departs", "0:12", "far side dwell")
 now = now + 12
 boats:Refresh()
 equal(bar.title:GetText(), "Stormwind tram (portal side)", "center switches after departure")
-equal(bar.time:GetText(), "Arrives ~1:00", "next center arrival")
+equal(bar.title.width >= bar.title:GetUnboundedStringWidth(), true, "tram platform fits above countdown")
+equal(bar.time.point[1], "BOTTOM", "tram clock inside fill")
+CheckBoarding("Arrives", "1:00", "next center arrival")
 x = -59
 boats:Refresh()
 equal(bar.title:GetText(), "Stormwind tram (far side)", "outer far platform sticks to adjacent car")
-equal(bar.time:GetText(), "Arrives ~2:11", "full track cycle")
+CheckBoarding("Arrives", "2:11", "full track cycle")
 x = 16
 boats:Refresh()
 equal(bar.title:GetText(), "Stormwind tram (portal side)", "outer portal platform")
@@ -189,10 +225,10 @@ x, y, z, now = -20, 2492, -4.3, 1796741772
 boats:Refresh()
 equal(bar.title:GetText(), "Ironforge tram (far side)", "Stormwind center platform")
 boats:Refresh(true)
-equal(bar.time:GetText(), "Departs ~0:13", "sync displayed far car")
+CheckBoarding("Departs", "0:13", "sync displayed far car")
 x = 17
 boats:Refresh()
-equal(bar.time:GetText(), "Arrives ~2:11", "sync leaves portal track unchanged")
+CheckBoarding("Arrives", "2:11", "sync leaves portal track unchanged")
 falling = true
 boats:Refresh()
 equal(bar:IsShown(), false, "falling off tram platform")

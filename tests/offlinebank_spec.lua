@@ -185,7 +185,16 @@ C_Bank.BankBagTypeAndIDToInvSlot = function() return 67 end
 GetInventoryItemLink = function(_, slot) return slot == 68 and "item:600" or nil end
 GetInventoryItemTexture = function(_, slot) return slot == 68 and 6100 or nil end
 metadata[0][2].icon = 134400
-BankFrame:Show(); Fire("BANKFRAME_OPENED"); Flush()
+do
+    local shared
+    Suite.Inventory:QueueRead(function(pass) shared = pass end)
+    BankFrame:Show(); Fire("BANKFRAME_OPENED"); Flush()
+    equal(shared.personal, true, "bank view publishes personal totals before shared consumers")
+    equal(shared.account, true, "bank view publishes account totals before shared consumers")
+    local before = calls
+    shared.read(6, 1)
+    equal(calls, before, "bank consumers reuse the same native read")
+end
 local personal = bank:GetSnapshot(0)
 equal(personal.tabs[2].icon, 6100, "capture uses the equipped bank bag icon ahead of the tab placeholder")
 equal(personal.tabs[2].link, "item:600", "capture keeps the equipped bag link for offline tooltips")
@@ -205,6 +214,8 @@ equal(Suite.db.inventory.characters[identity].bankViewLayout.scale, 1.25, "nativ
 equal(Suite.db.inventory.characters[identity].bank.items[100], 8, "completed bank view also refreshes shared inventory tooltip counts")
 equal(Suite.db.inventory.accountBanks[110].items[400], 4, "shared bank quantities use the existing deduplicated inventory cache")
 equal(TimerCount(), 0, "no idle polling after capture")
+Fire("ITEM_DATA_LOAD_RESULT", 9001, true)
+equal(TimerCount(), 0, "complete bank tabs ignore unrelated metadata")
 bank.bindingButton:Click(); equal(BankFrame:IsShown(), false, "key at banker delegates closing to native panel")
 equal(bank.frame:IsShown(), false, "closing live bank does not also open cached bank")
 local oldCalls = calls

@@ -215,15 +215,96 @@ C_EventUtils, unavailableEvent = eventAPI, nil; buffs:Apply()
 equal(buffs.events.registered.WEAPON_SLOT_CHANGED, true, "later activation registers a now-supported event")
 do
     local previous, dirty = buffs.items, buffs.itemsDirty
-    buffs.items, buffs.itemsDirty = { carriedByID = {}, pendingByID = { [109] = true } }, false
+    buffs.items, buffs.itemsDirty = { carriedByID = { [108] = {} }, pendingByID = { [109] = true } }, false
     buffs.events:OnEvent("ITEM_DATA_LOAD_RESULT", 108)
-    equal(buffs.itemsDirty, false, "unrelated item loads skip buff preparation")
+    equal(buffs.itemsDirty, false, "already resolved carried item loads skip buff preparation")
     buffs.events:OnEvent("ITEM_DATA_LOAD_RESULT", 109)
     equal(buffs.itemsDirty, true, "pending coating data still refreshes")
     buffs.items, buffs.itemsDirty = previous, dirty
     buffs:Cancel()
 end
+do
+    local weaponsEnabled, before = Suite.db.missingBuffWeapons, buffs.timer
+    Suite.db.missingBuffWeapons = false
+    buffs.events:OnEvent("BAG_UPDATE_DELAYED")
+    equal(buffs.timer, before, "non-rogue bag changes without coatings leave aura timers alone")
+    Suite.db.missingBuffWeapons = weaponsEnabled
+end
+do
+    local previousNotices, previousTimes = buffs.notices, buffs.noticeTimes
+    local group, subgroup = GetNumGroupMembers, GetNumSubgroupMembers
+    GetNumGroupMembers, GetNumSubgroupMembers = function() return 0 end, function() return 0 end
+    buffs:Refresh()
+    local beforeFlags = reads
+    buffs.events:OnEvent("UNIT_FLAGS", "player")
+    equal(buffs.work, nil, "stable solo flags leave the current refresh deadline intact")
+    equal(reads, beforeFlags, "stable solo flags avoid another aura collection")
+    units.player.dead = true
+    buffs.events:OnEvent("UNIT_FLAGS", "player")
+    equal(type(buffs.work), "table", "loss of eligibility still schedules refresh")
+    Flush()
+    equal(buffs.bar:IsShown(), false, "death hides the solo bar")
+    units.player.dead = false
+    buffs:Refresh()
+    SetCombat(true); buffs.events:OnEvent("PLAYER_REGEN_DISABLED")
+    buffs.events:OnEvent("UNIT_FLAGS", "player")
+    SetCombat(false); buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
+    local exit = buffs.work
+    equal(type(exit), "table", "combat flags join the exit recovery")
+    buffs.events:OnEvent("UNIT_AURA", "player")
+    equal(buffs.work, exit, "an aura notification shares the exit worker")
+    Flush()
+    GetNumGroupMembers, GetNumSubgroupMembers = group, subgroup
+    buffs.notices, buffs.noticeTimes = previousNotices, previousTimes
+    buffs:Refresh()
+end
+do
+    local before = bookReads
+    buffs.events:OnEvent("SPELL_DATA_LOAD_RESULT", 888888, true); Flush()
+    equal(bookReads, before, "unrelated spell loads leave a complete book alone")
+    local visit, info, key, action = Suite.ActionBars.VisitButtons, GetActionInfo, GetBindingKey, GetBindingAction
+    local reads, removed = 0, false
+    Suite.ActionBars.VisitButtons = function(_, visitButton)
+        for i = 1, 2 do
+            visitButton({ action=i, bindingAction="ACTIONBUTTON"..i, IsVisible=function() return true end })
+        end
+    end
+    GetBindingKey = function(command) return command:match("(%d+)$") end
+    GetBindingAction = function(k) return "ACTIONBUTTON"..k end
+    GetActionInfo = function(slot)
+        reads = reads + 1
+        if slot ~= 1 or not removed then return "spell", 1461 end
+    end
+    SetCombat(true); buffs.events:OnEvent("PLAYER_REGEN_DISABLED")
+    equal(buffs:ActionBinding(1461), "1", "first visible shortcut wins")
+    reads, removed = 0, true
+    for i=1,50 do buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 1) end
+    buffs.bindingTimer.callback()
+    equal(reads, 1, "repeated combat slot changes only reread that slot")
+    equal(buffs:ActionBinding(1461), "2", "removing the winner reveals its duplicate")
+    local labels = buffs.bindingLabels
+    buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 2); buffs.bindingTimer.callback()
+    equal(buffs.bindingLabels, labels, "an unchanged slot preserves the label index")
+    Suite.ActionBars.VisitButtons, GetActionInfo, GetBindingKey, GetBindingAction = visit, info, key, action
+    SetCombat(false); buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
+end
 local initialBookReads = bookReads
+do
+    local build, scans = buffs.BuildBindingLabels, 0
+    buffs.BuildBindingLabels = function(self) scans = scans + 1; return build(self) end
+    for i = 1, 100 do buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", i) end
+    Flush()
+    equal(scans, 1, "a burst of slot changes needs one binding scan")
+    local bindings = buffs.bindingLabels
+    SetCombat(true); buffs.events:OnEvent("PLAYER_REGEN_DISABLED")
+    SetCombat(false); buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
+    equal(buffs.bindingLabels, bindings, "unchanged bindings survive a combat cycle")
+    SetCombat(true); buffs.events:OnEvent("PLAYER_REGEN_DISABLED")
+    buffs.events:OnEvent("UPDATE_BINDINGS")
+    SetCombat(false); buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
+    equal(buffs.bindingLabels == bindings, false, "combat binding changes invalidate the peaceful index")
+    buffs.BuildBindingLabels = build
+end
 buffs.events:OnEvent("SPELLS_CHANGED"); Flush()
 equal(bookReads, initialBookReads + 1, "modern spellbook event invalidates and rediscovers learned buffs")
 equal(buffs.bar:IsShown(), true, "missing readable buffs reveal the optional bar")
@@ -271,6 +352,50 @@ local combined,combinedButton=Find("group","intellect")
 equal(#combined.names,2,"covering the player removes only their name from the combined tooltip")
 equal(combinedButton.attributes.unit,"party1","combined icon advances its cast target when the player is covered")
 equal(combinedButton.caption,nil,"combined icon has no number beneath it")
+do
+    local original, scans = buffs.Auras, {}
+    buffs.Auras = function(self, unit)
+        scans[unit] = (scans[unit] or 0) + 1
+        return original(self, unit)
+    end
+    buffs.events:OnEvent("UNIT_AURA", "party1")
+    assert(buffs.groupAuras and buffs.groupAuras.party2, "group snapshot missing")
+    assert(buffs.work.dirtyUnits.party1, "targeted work missing")
+    buffs.timer.callback()
+    equal(scans.party1, 1, "the changed group member receives a live aura read")
+    equal(scans.party2, nil, "a recent complete unaffected member avoids a repeated read")
+    clock = clock + 1
+    buffs.events:OnEvent("UNIT_AURA", "party1")
+    assert(buffs.groupAuras and buffs.groupAuras.party2, "group snapshot missing")
+    assert(buffs.work.dirtyUnits.party1, "targeted work missing")
+    buffs.timer.callback()
+    equal(scans.party2, 1, "an expired member cache forces a fresh read")
+    local previousCount, families = scans.party2, buffs.familyCache
+    local priorActivity, counts = Suite.CountActivity, {}
+    Suite.CountActivity = function(key) counts[key] = (counts[key] or 0) + 1 end
+    clock = clock + 1
+    Suite.BuffReminders.deadline.callback()
+    equal(counts.buffRangeOnly, 1, "stable group range uses only the range probe")
+    equal(scans.party2, previousCount, "a range probe avoids group aura reads")
+    buffs.events:OnEvent("UNIT_FLAGS", "party2"); buffs.timer.callback()
+    equal(counts.buffGroupFlagsSkip, 1, "stable group flags need no full collection")
+    buffs.events:OnEvent("UNIT_FLAGS", "party2")
+    buffs.events:OnEvent("UNIT_AURA", "party1")
+    buffs.timer.callback()
+    equal(scans.party2, previousCount + 1, "merged flags and aura work rescans both affected units")
+    equal(buffs.familyCache, families, "unchanged party descriptors survive the aura burst")
+    equal(counts.buffPresentationSkip, 1, "unchanged actions keep their secure presentation")
+    local current = buffs.rangeState
+    current.warning = clock + 0.2
+    equal(buffs:StableRanges(), false, "imminent expiry cannot be deferred by a range hit")
+    current.warning = nil
+    clock = clock + 5
+    Suite.BuffReminders.deadline.callback()
+    equal(counts.buffDeadlineFull, 1, "periodic live validation bounds range reuse")
+    equal(buffs.familyCache == families, false, "descriptor refresh horizon does not slide on hits")
+    Suite.CountActivity = priorActivity
+    buffs.Auras = original
+end
 do
     local incomingEnabled = Suite.db.missingBuffIncoming
     Suite.db.missingBuffIncoming = false
@@ -496,6 +621,18 @@ units.raid2.class = "HUNTER"; Flush()
 raid = false; auras.player = {}; units.player.class, learned = "ROGUE", {}; buffs.bookDirty, buffs.itemsDirty = true, true
 weapons[16], weapons[17], enchants[0], enchants[1] = 1, 99, { { hasEnchant = true, enchantType = 2 } }, {}
 buffs:Refresh()
+do
+    local main, off = enchants[0], weapons[17]
+    enchants[0], weapons[17] = {}, nil
+    buffs:Refresh()
+    buffs.events:OnEvent("UNIT_INVENTORY_CHANGED", "player")
+    equal(buffs.work, nil, "unchanged plain weapons skip a general inventory update")
+    enchants[0] = main
+    buffs.events:OnEvent("UNIT_INVENTORY_CHANGED", "player")
+    equal(type(buffs.work), "table", "a newly enchanted weapon still refreshes reminders")
+    weapons[17] = off
+    buffs:Refresh()
+end
 local poison, poisonButton = Find("poison", "MH")
 equal(poisonButton.attributes.type1, nil, "poison application requires an explicit carried-item choice")
 equal(poison.spell.icon, 777, "carried poison choices use the actual item icon before selection")
@@ -770,6 +907,17 @@ do
     local enchantInfo
     C_PaperDollInfo = { GetTemporaryEnchantmentInfo = function(slot) equal(slot, 16, "coating reader uses inventory slot sixteen"); return enchantInfo end }
     Suite.db.missingBuffWeapons = true; buffs:Refresh()
+    do
+        local reads = itemReads
+        buffs.itemsDirty = true
+        buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
+        equal(buffs.work and buffs.work.shared, true, "dirty coatings join the inventory queue on combat exit")
+        buffs.events:OnEvent("BAG_UPDATE_DELAYED")
+        equal(itemReads, reads, "loot and combat exit wait for the same pass")
+        Flush()
+        equal(itemReads, reads + 1, "one supply scan covers the exit and bag notification")
+        equal(buffs.bar:IsShown(), true, "updated coating actions become visible after the shared pass")
+    end
     local coating
     for _, item in ipairs(buffs.entries) do if item.kind == "coating" then coating = item end end
     equal(coating.item.id, 9001, "selected carried oil supplies a coating reminder")
@@ -1030,6 +1178,16 @@ do
         C_Item.GetItemCooldown = function() return clock, 1.5, true end
         buffs.events:OnEvent("BAG_UPDATE_COOLDOWN")
         equal(extra.combatButtons[1].cooldownSwipe.timing[2], 1.5, "passive combat coatings respond to item cooldown events")
+        local update, passes, onlyItems = extra.UpdateCombatCooldowns, 0
+        extra.UpdateCombatCooldowns = function(_, _, _, itemsOnly) passes, onlyItems = passes + 1, itemsOnly end
+        buffs.events:OnEvent("BAG_UPDATE_COOLDOWN")
+        equal(extra.cooldownBagOnly, true, "a bag-only trailing pass can omit spell reminders")
+        for i=1,20 do buffs.events:OnEvent("SPELL_UPDATE_COOLDOWN") end
+        equal(passes, 0, "repeated combat cooldowns wait after the immediate item update")
+        extra.cooldownTimer.callback()
+        equal(passes, 1, "the trailing check sees the final cooldown state")
+        equal(onlyItems, false, "spell events promote a pending bag update to a full GCD check")
+        extra.UpdateCombatCooldowns = update
         C_Item.GetItemCooldown = oldCooldown
         SetCombat(false); native.count = oldCount; combatAura = nil; extra:PlaceCombat()
     end

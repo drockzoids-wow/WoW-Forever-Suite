@@ -420,6 +420,49 @@ equal(stepIron.materialID, 3575, "step material uses sourced item ID")
 stepIron:OnEnter()
 equal(tooltipIDs[#tooltipIDs], 3575, "step ingredient uses ordinary item tooltip")
 stepIron:OnLeave()
+do
+    local oldItems, oldInfo = ItemUtil, info
+    local oldGUID = Suite.Inventory.guid
+    Suite.Inventory.guid = "Player-Tailor"
+    local usable = { [4305] = 84, [2604] = 42, [2321] = 38 }
+    ItemUtil = { GetCraftingReagentCount = function(id) return usable[id] end }
+    Suite.Inventory.Summary = function(_, id)
+        if id == 2321 then return { observed = true, total = 42, incomplete = true,
+            rows = { { current = true, bags = 38 }, { current = false, bags = 4 } } } end
+    end
+    info = { professionID = 197, professionName = "Tailoring", skillLevel = 150, maxSkillLevel = 225 }
+    leveling:Refresh(true)
+    local function Thread()
+        for _, row in ipairs(leveling.frame.stepRows) do
+            if row:IsShown() and row.expanded then
+                for _, item in ipairs(row.estimateItems or {}) do
+                    if item:IsShown() and item.materialID == 2321 and item.need.text ~= "Done" then return item end
+                end
+            end
+        end
+    end
+    equal(leveling:Stock(2321, 42), "42+", "shopping still includes the alt's four thread")
+    equal(Thread().have.text, "38", "only enough usable thread for 19 of 21 vests")
+    equal(Thread().need.text, "4", "alt stock cannot cover the missing two vests")
+    equal(Thread().check:IsShown(), false, "no false ready check")
+    equal(Thread().label.text:find("4 recorded on alts", 1, true) ~= nil, true, "locate the extra thread")
+    equal(StepText():find("Materials for 19 of 21 crafts", 1, true) ~= nil, true, "explain the two missing crafts")
+    info.skillLevel, usable[2321] = 152, 34
+    leveling.events:OnEvent("SKILL_LINES_CHANGED"); Flush()
+    equal(Thread().need.text, "4", "17 of 19 remaining vests after two crafts")
+    equal(StepText():find("Materials for 17 of 19 crafts", 1, true) ~= nil, true, "remaining capacity follows skill")
+    usable[2321] = 38
+    leveling.events:OnEvent("BAG_UPDATE_DELAYED"); Flush()
+    equal(Thread().check:IsShown(), true, "acquiring thread refreshes readiness")
+    equal(Thread().label.text:find("recorded on alts", 1, true), nil, "ready row clears the alt hint")
+    equal(StepText():find("Materials for 17 of 19 crafts", 1, true), nil, "ready recipe clears shortage")
+    usable[2321] = {}
+    leveling:Refresh()
+    equal(Thread().need.text, "?", "unknown usable count never falls back to alt stock")
+    ItemUtil, info, Suite.Inventory.Summary = oldItems, oldInfo, originalSummary
+    Suite.Inventory.guid = oldGUID
+    leveling:Refresh(true)
+end
 local recipeRequests = {}
 local nativeRecipe = { recipeID = 3501, name = "Localized Green Iron Bracers", learned = true }
 local recipeBelongs, recipeLoading, recipeRejected, shiftOnRead = true, false, false, false

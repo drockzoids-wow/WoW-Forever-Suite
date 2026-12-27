@@ -74,16 +74,65 @@ end
 function QuestItem:Enabled()
     return Suite.db and Suite.IsReadable(Suite.db.questItemButton) and Suite.db.questItemButton == true
 end
-function QuestItem:Find()
+function QuestItem:IndexDue(index)
+    -- Target, movement and POI bursts must not consume the whole five-second
+    -- empty-index lifetime in a single frame. Retain the tick fallback.
+    if #index == 0 and index.created then
+        local now = Read(GetTime)
+        if Number(now) then return now < index.created or now - index.created >= 5 end
+    end
+    return index.ticks >= 9
+end
+
+function QuestItem:Find(movement)
     if InCombatLockdown() then return end
     local api = C_QuestLog or {}
     local count = Read(api.GetNumQuestLogEntries)
     if not Number(count) or count < 0 or count % 1 ~= 0 or count > 200 then return end
     local tracked = Read(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
     if not ID(tracked, 1000000000) then tracked = nil end
+    -- Only movement ticks may skip rows with no usable quest item. Refresh
+    -- the index periodically for late special-item data without a log event.
+    local cached = movement and self.movementIndex
+    if cached and (cached.count ~= count or self:IndexDue(cached)) then
+        if Suite.CountActivity then Suite.CountActivity(cached.count ~= count and "questCountChanged" or "questPeriodicBuild") end
+        cached = nil
+    end
+    if Suite.CountActivity then
+        if movement then Suite.CountActivity("questMovement") end
+        Suite.CountActivity(cached and "questIndexReuse" or "questIndexBuild")
+    end
+    local eligible = cached or { count = count, ticks = 0 }
+    if not cached then
+        local now = Read(GetTime)
+        if Number(now) then eligible.created = now end
+        if Suite.CountActivity then Suite.CountActivity("questRows_" .. (count == 0 and "Empty" or count <= 10 and "Small" or "Large")) end
+    end
+    if cached then cached.ticks = cached.ticks + 1 end
     local best
-    for index = 1, count do
-        local info = Read(api.GetInfo, index)
+    for position = 1, cached and #cached or count do
+        local index = cached and cached[position].index or position
+        local info, probed, specialLink, specialIcon
+        if not cached and type(api.GetQuestIDForLogIndex) == "function" then
+            local id = Read(api.GetQuestIDForLogIndex, index)
+            if ID(id, 1000000000) and not corpseItems[id] and id ~= yetiQuest and id ~= aquementasQuest then
+                specialLink, specialIcon = Read(GetQuestLogSpecialItemInfo, index)
+                probed = true
+            end
+        end
+        if probed and not Text(specialLink, 2048) then
+            if Suite.CountActivity then Suite.CountActivity("questEmptyInfoSkip") end
+        elseif cached and type(api.GetQuestIDForLogIndex) == "function" then
+            local current = Read(api.GetQuestIDForLogIndex, index)
+            if Suite.CountActivity then Suite.CountActivity("questIdentityRead") end
+            if not ID(current, 1000000000) or current ~= cached[position].id then return self:Find() end
+            info = cached[position]
+        else
+            if Suite.CountActivity then Suite.CountActivity("questInfoRead") end
+            info = Read(api.GetInfo, index)
+        end
+        if cached and (type(info) ~= "table" or not ID(info.questID, 1000000000)
+            or info.questID ~= cached[position].id) then return self:Find() end
         if Suite.IsReadable(info) and type(info) == "table" and ID(info.questID, 1000000000)
             and Suite.IsReadable(info.isHeader) and info.isHeader ~= true
             and Suite.IsReadable(info.isHidden) and info.isHidden ~= true then
@@ -109,7 +158,8 @@ function QuestItem:Find()
                 link = "item:" .. item
                 icon = Read(C_Item and C_Item.GetItemIconByID, item)
             elseif not yeti and not aquementas then
-                link, icon = Read(GetQuestLogSpecialItemInfo, index)
+                if probed then link, icon = specialLink, specialIcon
+                else link, icon = Read(GetQuestLogSpecialItemInfo, index) end
                 item = Text(link, 2048) and tonumber(link:match("item:(%d+)")) or nil
                 if ID(item) then
                     local inside = Read(C_Minimap and C_Minimap.IsInsideQuestBlob, info.questID) == true
@@ -121,6 +171,12 @@ function QuestItem:Find()
                         rank, distance = inside and 2 or 1, nearby and distance or math.huge
                     end
                 end
+            end
+            if not cached and (targets or yeti or aquementas or ID(item)) then
+                -- Store only public display data. Range, target, count and
+                -- special-item identity are rechecked on every movement pass.
+                eligible[#eligible + 1] = { index = index, id = info.questID, questID = info.questID,
+                    title = Text(info.title, 256) and info.title or "Quest item", isHidden = false, isHeader = false }
             end
             if rank then
                 local countCarried = Read(C_Item and C_Item.GetItemCount, item, false, false, false, false)
@@ -139,6 +195,8 @@ function QuestItem:Find()
             end
         end
     end
+    if movement and #eligible == 0 and Suite.CountActivity then Suite.CountActivity("questEmptyMovement") end
+    self.movementIndex = eligible
     return best
 end
 function QuestItem:Place()
@@ -251,6 +309,7 @@ function QuestItem:UpdateCooldown()
     else cooldown:Clear() end
 end
 local function DeferRefresh(self)
+    if Suite.pending.questItemRefresh then return end
     Suite.pending.questItemRefresh = function()
         if not self.active or self.shuttingDown then return end
         self:StopDrag(false)
@@ -259,7 +318,7 @@ local function DeferRefresh(self)
     end
 end
 
-function QuestItem:Refresh()
+function QuestItem:Refresh(movement)
     if InCombatLockdown() then DeferRefresh(self); return end
     if not self:Enabled() or not self.active then
         self.candidate = nil
@@ -267,7 +326,17 @@ function QuestItem:Refresh()
         return
     end
     if not self:Build() or self.moving then return end
-    local candidate = self:Find(); self.candidate = candidate
+    local old = self.candidate
+    local candidate = self:Find(movement); self.candidate = candidate
+    if movement and not self.suppressClick and not self.hovered
+        and (not old and not candidate or old and candidate and old.questID == candidate.questID
+            and old.id == candidate.id and old.icon == candidate.icon and old.range == candidate.range
+            and old.friend == candidate.friend and old.corpse == candidate.corpse and old.yeti == candidate.yeti
+            and Read(self.button.GetAttribute, self.button, "type1") == "macro") then
+        if Suite.CountActivity then Suite.CountActivity("questUnchanged") end
+        if candidate then self:UpdateCooldown() end
+        return
+    end
     -- Native targeting and item restrictions apply to mouse and binding clicks.
     -- Yeti clicks verify the NPC outside combat. The secure condition prevents
     -- a cached action from being used on a changed target during combat.
@@ -286,14 +355,15 @@ function QuestItem:Cancel()
     if self.timer then self.timer:Cancel(); self.timer = nil end
     if self.moveTimer then self.moveTimer:Cancel(); self.moveTimer = nil end
 end
-function QuestItem:Queue()
+function QuestItem:Queue(movement)
+    if not movement then self.movementIndex = nil end
     if not self.active or not self:Enabled() or self.shuttingDown then return end
     if InCombatLockdown() then DeferRefresh(self); return end
     if not self.timer and C_Timer and type(C_Timer.NewTimer) == "function" then
         self.timer = C_Timer.NewTimer(0.12, function()
             self.timer = nil
             if not self.moving then self.suppressClick = nil end
-            self:Refresh()
+            self:Refresh(movement)
         end)
     end
 end
@@ -304,18 +374,36 @@ function QuestItem:MovingScan()
             self.moveTimer = nil
             local speed = Read(GetUnitSpeed, "player")
             self.traveling = Number(speed) and speed > 0 or nil
-            self:Queue(); self:MovingScan()
+            local index = self.movementIndex
+            -- Keep the periodic rediscovery bound for late item data. Empty
+            -- indexes need no button refresh between log changes and that check.
+            if index and #index == 0 and not self:IndexDue(index) and not self.candidate and not self.suppressClick
+                and Read(C_QuestLog and C_QuestLog.GetNumQuestLogEntries) == index.count then
+                index.ticks = index.ticks + 1
+                if Suite.CountActivity then Suite.CountActivity("questEmptyTickSkip") end
+            else self:Queue(true) end
+            self:MovingScan()
         end)
     end
 end
 function QuestItem:OnEvent(event)
+    if Suite.CountActivity then
+        Suite.CountActivity("dispatchQuest")
+        Suite.CountActivity("questEvent_" .. event)
+    end
     if event == "PLAYER_LOGOUT" then self.shuttingDown = true; self:Cancel(); self:HideTooltip(); return end
     if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_DEAD" then self.recovered = nil; self:Cancel(); self:HideTooltip(); return end
     if event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then self:UpdateCooldown(); return end
+    if (event == "PLAYER_STARTED_MOVING" or event == "PLAYER_STOPPED_MOVING") and InCombatLockdown() then
+        if Suite.CountActivity then Suite.CountActivity("questCombatMovementSkip") end
+        return
+    end
     if event == "PLAYER_STARTED_MOVING" then self.traveling = true; self:MovingScan()
     elseif event == "PLAYER_STOPPED_MOVING" then
         self.traveling = nil; if self.moveTimer then self.moveTimer:Cancel(); self.moveTimer = nil end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        local speed = Read(GetUnitSpeed, "player")
+        self.traveling = Number(speed) and speed > 0 or nil
         self:StopDrag(false); self:MovingScan()
         -- The core pending-work listener and this frame see the same event
         -- in either order. Only one of them needs to rebuild the action.
@@ -324,12 +412,16 @@ function QuestItem:OnEvent(event)
         local speed = Read(GetUnitSpeed, "player")
         self.traveling = Number(speed) and speed > 0 or nil; self:MovingScan()
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then self:StopDrag(false); self:Place() end
-    self:Queue()
+    local reuse = event == "PLAYER_STARTED_MOVING" or event == "PLAYER_STOPPED_MOVING"
+        or event == "SUPER_TRACKING_CHANGED" or event == "QUEST_POI_UPDATE" or event == "PLAYER_TARGET_CHANGED"
+        or event == "PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED"
+    if not reuse and Suite.CountActivity then Suite.CountActivity("questInvalidate_" .. event) end
+    self:Queue(reuse)
 end
 function QuestItem:Apply()
     Suite.pending.questItemApply = nil
     if not self:Enabled() then
-        self.active, self.traveling = nil, nil; self:Cancel(); self:HideTooltip()
+        self.active, self.traveling, self.movementIndex = nil, nil, nil; self:Cancel(); self:HideTooltip()
         Suite.pending.questItemRefresh = nil
         if self.events then self.events:UnregisterAllEvents() end
         Suite.AfterCombat("questItemDisable", function() self:StopDrag(false); self:Refresh() end)

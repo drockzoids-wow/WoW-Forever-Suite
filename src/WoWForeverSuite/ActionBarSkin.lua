@@ -316,6 +316,10 @@ function Skin:Refresh()
     if not Enabled() then return end
     if InCombatLockdown() then
         -- Retained show hooks must not replace a pending enable with a scan that omits event registration.
+        if Suite.pending.actionBarSkin then
+            if Suite.CountActivity then Suite.CountActivity("skinMerge_actionBarSkin") end
+            return
+        end
         Suite.AfterCombat("actionBarSkin", function() self:Apply() end)
         return
     end

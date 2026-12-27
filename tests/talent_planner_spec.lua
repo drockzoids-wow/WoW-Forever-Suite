@@ -91,6 +91,25 @@ planner:Apply(); equal(made, before, "default-off planner creates nothing")
 equal(planner:Snapshot(), nil, "disabled planner never reads a tree")
 Suite.db.talentPlanner = true; planner:Apply()
 equal(planner.model.class, "MAGE", "modern Forever trait tree loads by class")
+do
+    local initial = planner.model
+    planner.events:OnEvent("SPELL_DATA_LOAD_RESULT", 999999)
+    planner.events:OnEvent("ADDON_LOADED", "OtherAddon")
+    equal(planner.timer, nil, "unrelated completions retain the visible tree")
+    planner.events:OnEvent("SPELL_DATA_LOAD_RESULT", 2201)
+    equal(planner.timer, nil, "identical completed spell display avoids rebuilding the tree")
+    local getter = C_Spell.GetSpellInfo
+    C_Spell.GetSpellInfo = function(id) return {name="Resolved "..id,iconID=134400} end
+    planner.events:OnEvent("SPELL_DATA_LOAD_RESULT", 2201)
+    Drain()
+    C_Spell.GetSpellInfo = getter
+    equal(planner.model ~= initial, true, "a talent spell completion refreshes the model")
+    host:Hide()
+    planner.events:OnEvent("TRAIT_NODE_CHANGED")
+    equal(planner.timer, nil, "a hidden tree does not queue a node walk")
+    host:Show()
+    planner:Queue(); Drain()
+end
 equal(planner.model.order[1], 101, "node order is deterministic")
 equal(#planner.model.groups, 3, "sidebar knows the three native tree names")
 equal(registrations[1][3], "[combat] hide; show", "secure driver hides all owned input in combat")

@@ -451,7 +451,9 @@ function Shopping:Apply()
             if event == "PLAYER_REGEN_DISABLED" then self:Cancel(); self:Refresh()
             elseif event == "AUCTION_HOUSE_SHOW" or event == "ADDON_LOADED" then self:AuctionButton()
             elseif event == "ITEM_DATA_LOAD_RESULT" then
-                if Int(id, 1, 2147483647) and self.requested[id] then self:Queue() end
+                local needed = Int(id, 1, 2147483647) and self.requested[id]
+                if Suite.CountItemLoad then Suite.CountItemLoad("Shopping", needed) end
+                if needed then self:Queue() end
             else self:Queue() end
         end)
     end

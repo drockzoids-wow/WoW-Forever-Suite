@@ -233,11 +233,13 @@ function Leveling:Seconds()
     if s and Number(s.start) and Number(now, 0) and now >= s.start then return now - s.start end
 end
 
-function Leveling:Snapshot()
+function Leveling:Snapshot(target)
+    local v = target or {}
+    if target then for key in pairs(v) do v[key] = nil end end
     local s = self.session
-    if not s then return {} end
-    local v = { seconds = self:Seconds(), xpPartial = s.xpPartial, goldPartial = s.goldPartial,
-        timePartial = s.timePartial, level = s.xpReadable and s.level or nil, nextState = "unavailable" }
+    if not s then return v end
+    v.seconds, v.xpPartial, v.goldPartial = self:Seconds(), s.xpPartial, s.goldPartial
+    v.timePartial, v.level, v.nextState = s.timePartial, s.xpReadable and s.level or nil, "unavailable"
     if s.xpReadable then v.xp = s.xp end
     if s.goldReadable then v.gold = s.gold end
     if s.xpReadable and not self.pendingXP and s.maxXP > 0 then
@@ -493,13 +495,13 @@ function Leveling:Build()
     self.body = body
     body:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -HEADER); body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
     body:EnableMouse(false)
-    self.labels, self.captions = {}, {}
+    self.labels, self.captions, self.rendered = {}, {}, {}
     for index, title in ipairs({ "Level", "XP/hour", "Net gold/hour", "Next level", "Session" }) do
         local caption, value = Font(body, 11), Font(body, 11, true)
         caption:SetPoint("TOPLEFT", body, "TOPLEFT", 10, -7 - (index - 1) * 22)
         caption:SetWidth(98); caption:SetJustifyH("LEFT"); caption:SetText(title); caption:SetTextColor(unpack(Suite.Theme.secondary))
         value:SetPoint("TOPRIGHT", body, "TOPRIGHT", -10, -7 - (index - 1) * 22)
-        value:SetWidth(100); value:SetJustifyH("RIGHT")
+        value:SetWidth(100); value:SetJustifyH("RIGHT"); value:SetTextColor(0.8, 0.91, 0.89)
         self.labels[index], self.captions[index] = value, caption
     end
     local function Control(x, callback)
@@ -546,20 +548,50 @@ function Leveling:Build()
     self.events:SetScript("OnEvent", function(_, event, ...) self:OnEvent(event, ...) end)
 end
 
+local function WriteStat(self, index, text)
+    if Suite.CountActivity then Suite.CountActivity("levelFormat") end
+    if self.rendered[index] == text then
+        if Suite.CountActivity then Suite.CountActivity("levelTextSkip") end
+        return
+    end
+    self.labels[index]:SetText(text)
+    self.rendered[index] = text
+    if Suite.CountActivity then Suite.CountActivity("levelTextWrite") end
+end
+
 function Leveling:Render()
     if not self.active or not Accessible(self.frame) then return end
     if self == Suite.Leveling and Suite.GUI and Suite.GUI.RefreshLevelingLog
         and Suite.GUI.frame and Read(Suite.GUI.frame.IsShown, Suite.GUI.frame) == true then Suite.GUI:RefreshLevelingLog() end
-    local v = self:Snapshot()
-    local level = v.level and tostring(v.level) or "--"
-    if Number(v.percent, 0, 100) then level = level .. string.format(" (%.0f%%)", v.percent) end
-    local xp = Compact(v.xpRate)
-    local gold = Number(v.goldRate) and string.format("%.2fg", v.goldRate / 10000) or "--"
-    if xp ~= "--" and (v.xpPartial or v.timePartial) then xp = "~" .. xp end
-    if gold ~= "--" and (v.goldPartial or v.timePartial) then gold = "~" .. gold end
-    local nextLevel = v.nextState == "paused" and "Paused" or v.nextSeconds and "~" .. Duration(math.max(60, math.ceil(v.nextSeconds / 60) * 60)) or "--"
-    local values = { level, xp, gold, nextLevel, Duration(v.seconds) }
-    for index, value in ipairs(values) do self.labels[index]:SetText(value); self.labels[index]:SetTextColor(0.8, 0.91, 0.89) end
+    self.renderSnapshot = self.renderSnapshot or {}
+    local v, last = self:Snapshot(self.renderSnapshot), self.rendered
+    local minutes = v.nextSeconds and math.max(1, math.ceil(v.nextSeconds / 60))
+    local elapsed = v.seconds and math.floor(v.seconds / 60)
+    local xpPartial, goldPartial = v.xpPartial or v.timePartial, v.goldPartial or v.timePartial
+    if not last[1] or last.level ~= v.level or last.percent ~= v.percent then
+        local level = v.level and tostring(v.level) or "--"
+        if Number(v.percent, 0, 100) then level = level .. string.format(" (%.0f%%)", v.percent) end
+        last.level, last.percent = v.level, v.percent
+        WriteStat(self, 1, level)
+    elseif Suite.CountActivity then Suite.CountActivity("levelTextSkip") end
+    if not last[2] or last.xp ~= v.xpRate or last.xpPartial ~= xpPartial then
+        local xp = Compact(v.xpRate)
+        last.xp, last.xpPartial = v.xpRate, xpPartial
+        WriteStat(self, 2, xp ~= "--" and xpPartial and "~" .. xp or xp)
+    elseif Suite.CountActivity then Suite.CountActivity("levelTextSkip") end
+    if not last[3] or last.gold ~= v.goldRate or last.goldPartial ~= goldPartial then
+        local gold = Number(v.goldRate) and string.format("%.2fg", v.goldRate / 10000) or "--"
+        last.gold, last.goldPartial = v.goldRate, goldPartial
+        WriteStat(self, 3, gold ~= "--" and goldPartial and "~" .. gold or gold)
+    elseif Suite.CountActivity then Suite.CountActivity("levelTextSkip") end
+    if not last[4] or last.state ~= v.nextState or last.minutes ~= minutes then
+        last.state, last.minutes = v.nextState, minutes
+        WriteStat(self, 4, v.nextState == "paused" and "Paused" or minutes and "~" .. Duration(minutes * 60) or "--")
+    elseif Suite.CountActivity then Suite.CountActivity("levelTextSkip") end
+    if not last[5] or last.elapsed ~= elapsed then
+        last.elapsed = elapsed
+        WriteStat(self, 5, Duration(v.seconds))
+    elseif Suite.CountActivity then Suite.CountActivity("levelTextSkip") end
     if self.hovered and Read(GameTooltip and GameTooltip.GetOwner, GameTooltip) == self.hovered then self:Tooltip(self.hovered) end
 end
 
@@ -592,7 +624,9 @@ function Leveling:OnEvent(event, value, ...)
     elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then Suite.Journey:SyncDeath(self)
     elseif event == "CHAT_MSG_LOOT" then Suite.Journey:Loot(self, value, select(10, ...)); self:Render()
     elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
-        if Suite.Journey:ResolveItem(self, value) then self:Render() end
+        local changed = Suite.Journey:ResolveItem(self, value)
+        if Suite.CountItemLoad then Suite.CountItemLoad(event == "ITEM_DATA_LOAD_RESULT" and "Journey" or "JourneyInfo", changed) end
+        if changed then self:Render() end
     elseif event == "UPDATE_FACTION" or event == "FACTION_STANDING_CHANGED" then
         if self.journeyRuntime then
             self.journeyRuntime.reputationDirty = true

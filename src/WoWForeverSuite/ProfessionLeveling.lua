@@ -811,6 +811,25 @@ function Leveling:RecipeIcon(id)
     icon = Call(Field(C_Spell, "GetSpellTexture"), id)
     return Number(icon) and icon > 0 and icon % 1 == 0 and icon or 134400
 end
+-- Create All uses Blizzard's crafting inventory, which can exclude recorded alt stock.
+local function CraftingStock(id, required)
+    local count = id and Call(Field(ItemUtil, "GetCraftingReagentCount"), id)
+    if not Number(count) or count % 1 ~= 0 or count > 1000000000000 then return "?", "?", false end
+    return tostring(count), tostring(math.max(0, required - count)), count >= required, count
+end
+local function RecordedOnAlts(id)
+    if not id or not Text(Suite.Inventory.guid) then return 0 end
+    local rows = Field(Call(Suite.Inventory.Summary, Suite.Inventory, id, true), "rows")
+    if not Read(rows, "table") then return 0 end
+    local total = 0
+    for _, record in ipairs(rows) do
+        if Field(record, "current") == false then
+            local bags, bank = Field(record, "bags"), Field(record, "bank")
+            total = total + (Number(bags) and bags or 0) + (Number(bank) and bank or 0)
+        end
+    end
+    return total
+end
 function Leveling:StepMaterials(row, estimates, y, expanded, current)
     row.estimateLabels, row.estimateItems, row.recipeButtons = row.estimateLabels or {}, row.estimateItems or {}, row.recipeButtons or {}
     row.trainingButtons = row.trainingButtons or {}
@@ -835,9 +854,11 @@ function Leveling:StepMaterials(row, estimates, y, expanded, current)
     if not row.estimateColumns then
         row.estimateColumns = CreateFrame("Frame", nil, row); row.estimateColumns:SetSize(CONTENT_WIDTH, 22)
         Label(row.estimateColumns, 11, 0, -3, 252):SetText("Required for this step")
-        Label(row.estimateColumns, 11, 264, -3, 68):SetText("Have")
+        row.stockHeading = Label(row.estimateColumns, 11, 264, -3, 68)
         Label(row.estimateColumns, 11, 340, -3, 70):SetText("Need")
     end
+    local live = self.ownProfession and self.current == self.selected
+    row.stockHeading:SetText(live and "Usable" or "Recorded")
     row.estimateColumns:ClearAllPoints(); row.estimateColumns:SetPoint("TOPLEFT", 0, -y); row.estimateColumns:Show()
     y = y + 22
     local recipeOrder = {}
@@ -922,6 +943,7 @@ function Leveling:StepMaterials(row, estimates, y, expanded, current)
             training:SetSize(CONTENT_WIDTH, height); training:ClearAllPoints(); training:SetPoint("TOPLEFT", 0, -y); training:Show()
             y = y + self:TrainerChoices(training, estimate.recipeID, estimate.recipe, height + 4)
         end
+        local capacity = estimate.crafts
         for _, material in ipairs(estimate.materials) do
             itemIndex = itemIndex + 1
             local item = row.estimateItems[itemIndex]
@@ -943,14 +965,30 @@ function Leveling:StepMaterials(row, estimates, y, expanded, current)
             end
             item.materialID = material.id
             Suite.Items:SetListIcon(item.icon, material.id)
-            item.label:SetText("|cffe6bf7a" .. material.count .. " x|r " .. material.name)
-            local have, need, sufficient = self:Stock(material.id, material.count)
+            local title = "|cffe6bf7a" .. material.count .. " x|r " .. material.name
+            local have, need, sufficient, count
+            if live then
+                have, need, sufficient, count = CraftingStock(material.id, material.count)
+                if not estimate.done and not sufficient then
+                    if not count then capacity = nil
+                    elseif capacity then
+                        local perCraft = material.count / estimate.crafts
+                        capacity = math.min(capacity, math.floor(count / perCraft))
+                    end
+                    local alts = RecordedOnAlts(material.id)
+                    if alts > 0 then title = title .. "\n|cffb4c8d4" .. alts .. " recorded on alts|r" end
+                end
+            else have, need, sufficient = self:Stock(material.id, material.count) end
+            item.label:SetText(title)
             item.have:SetText(have); item.need:SetText(estimate.done and "Done" or need)
             item.check:SetShown(sufficient and not estimate.done)
             item.need:SetTextColor(unpack(sufficient and {0.41,0.84,0.75} or {1,0.74,0.44}))
             local height = math.max(24, Suite.Theme:FitWrappedLabel(item.label) + 6, Suite.Theme:FitWrappedLabel(item.have) + 8, Suite.Theme:FitWrappedLabel(item.need) + 8)
             item:SetSize(CONTENT_WIDTH, height); item:ClearAllPoints(); item:SetPoint("TOPLEFT", 0, -y); item:Show()
             y = y + height
+        end
+        if live and not estimate.done and capacity and capacity < estimate.crafts then
+            Note("|cffffbd70Materials for " .. capacity .. " of " .. estimate.crafts .. " crafts|r")
         end
         y = y + 8
     end
@@ -1600,7 +1638,11 @@ end
 function Leveling:Queue()
     if not self:Enabled() then return end
     if InCombatLockdown() then
-        Suite.AfterCombat("professionLevelingRefresh", function() self:Discover() end); return
+        if not self.deferredDiscover then self.deferredDiscover = function() self:Discover() end end
+        if Suite.pending.professionLevelingRefresh ~= self.deferredDiscover then
+            Suite.AfterCombat("professionLevelingRefresh", self.deferredDiscover)
+        elseif Suite.CountActivity then Suite.CountActivity("professionWorkMerged") end
+        return
     end
     if not self.timer and Read(Field(C_Timer, "NewTimer"), "function") then
         self.timer = C_Timer.NewTimer(0, function() self.timer = nil; self:Discover() end)
@@ -1655,6 +1697,7 @@ function Leveling:Apply()
             self.events = CreateFrame("Frame")
             self.events:SetScript("OnEvent", function(_, event, unit)
                 if event == "USER_WAYPOINT_UPDATED" then self:UpdateWaypointArrow(true); return end
+                if event == "BAG_UPDATE_DELAYED" and not self.open then return end
                 if (event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS"
                     or event == "PLAYER_STOPPED_MOVING" or event == "PLAYER_LEVEL_UP") and not self.open then return end
                 if event == "PLAYER_REGEN_DISABLED" then self:Cancel(); self:HideTooltip(); self:CloseGuideMenu(); self.open = nil; self.autoBlocked = true
@@ -1666,7 +1709,7 @@ function Leveling:Apply()
             end)
         end
         if not self.active then
-            for _, event in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE",
+            for _, event in ipairs({ "ADDON_LOADED", "BAG_UPDATE_DELAYED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE",
                 "NEW_RECIPE_LEARNED", "TRADE_SKILL_DETAILS_UPDATE",
                 "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_STOPPED_MOVING", "USER_WAYPOINT_UPDATED",
                 "TRADE_SKILL_DATA_SOURCE_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",

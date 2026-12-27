@@ -195,6 +195,28 @@ equal(alert.button.OnUpdate, nil, "alert has no idle per-frame scanner")
 equal(pickups, 0, "appearance performs no pickup")
 equal(confirmations, 0, "appearance requests no confirmation")
 equal(deletions, 0, "appearance never deletes")
+do
+    local original, reads = alert.ReadSlot, 0
+    alert.ReadSlot = function(self, bag, ...)
+        if bag == 1 then reads = reads + 1 end
+        return original(self, bag, ...)
+    end
+    Fire("BAG_UPDATE", 0); Fire("BAG_UPDATE_DELAYED"); Drain()
+    equal(reads, 0, "only the changed low-space bag is inspected")
+    Fire("ITEM_LOCK_CHANGED", 0, 1); Fire("CURSOR_CHANGED"); Drain()
+    equal(reads, 0, "a known lock and cursor burst preserves unrelated minima")
+    equal(alert.candidate.id, 11, "equal prices preserve the original bag order")
+    metadata[bags[1][1].hyperlink].price = 2
+    Fire("BAG_UPDATE", 1); Fire("BAG_UPDATE_DELAYED"); Drain()
+    equal(reads, 1, "changes in the second bag are read")
+    equal(alert.candidate.id, 13, "a new cheaper candidate supersedes the cached one")
+    alert:Snapshot(false)
+    equal(reads, 2, "a click never trusts a cached bag minimum")
+    metadata[bags[1][1].hyperlink].price = 7
+    Fire("BAG_UPDATE", Secret()); Fire("BAG_UPDATE_DELAYED"); Drain()
+    equal(reads, 3, "an unreadable delta forces a complete low-space scan")
+    alert.ReadSlot = original
+end
 equipped[22] = 999
 alert:Click("LeftButton")
 equal(pickups, 0, "a bag loading between display and click prevents pickup")
@@ -219,8 +241,18 @@ for _, free in ipairs({ 0, 1, 2, 3 }) do
 end
 bags[0].free = 2
 for index = 1, 20 do Fire("BAG_UPDATE_DELAYED"); Fire("ITEM_LOCK_CHANGED") end
-equal(TimerCount(), 1, "bag and lock events share one coalesced worker")
+local originalReader, slotReads = C_Container.GetContainerItemInfo, 0
+C_Container.GetContainerItemInfo = function(bag, slot)
+    if bag == 0 and slot == 1 then slotReads = slotReads + 1 end
+    return originalReader(bag, slot)
+end
+Suite.Inventory:QueueRead(function(pass) pass.read(0, 1) end)
+equal(TimerCount(), 1, "bag alert and inventory share one coalesced worker")
 Drain(); equal(TimerCount(), 0, "refresh leaves no polling timer")
+equal(slotReads, 1, "alert and inventory read the same slot once")
+alert:Snapshot(false)
+equal(slotReads, 2, "click checks read the live slot again")
+C_Container.GetContainerItemInfo = originalReader
 
 Fixture(); bags[0].unavailableID = 14
 Fire("BAG_UPDATE_DELAYED"); Drain()

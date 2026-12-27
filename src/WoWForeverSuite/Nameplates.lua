@@ -251,6 +251,7 @@ local function SetNumberText(text, format, ...)
 end
 
 function Nameplates:UpdateHealth(view, unit)
+    if Suite.CountActivity then Suite.CountActivity("plateHealth") end
     local current,maximum=SafeCall(UnitHealth,unit),SafeCall(UnitHealthMax,unit)
     SetNumberText(view.healthValue,"%d / %d",current,maximum)
     local curve = CurveConstants and CurveConstants.ScaleTo100
@@ -262,6 +263,7 @@ function Nameplates:UpdateHealth(view, unit)
 end
 
 function Nameplates:UpdateMana(view, unit)
+    if Suite.CountActivity then Suite.CountActivity("platePower") end
     local kind = SafeCall(UnitPowerType,unit)
     local maximum = SafeCall(UnitPowerMax,unit,0)
     local value = SafeCall(UnitPower,unit,0)
@@ -277,6 +279,7 @@ function Nameplates:UpdateMana(view, unit)
 end
 
 function Nameplates:UpdateAuras(view, unit)
+    if Suite.CountActivity then Suite.CountActivity("plateAura") end
     local mode=self.debuffMode
     local auras
     if mode ~= "hide" and C_UnitAuras then
@@ -309,6 +312,7 @@ function Nameplates:Bind(unit, plate)
     if not health:IsShown() then return end
 
     local view=self.views[native]
+    if Suite.CountActivity then Suite.CountActivity(view and "plateReuse" or "plateCreate") end
     if not view then
         view=MakeView(native,health)
         view.native=native
@@ -381,6 +385,10 @@ function Nameplates:Refresh()
 end
 
 events:SetScript("OnEvent",function(_,event,unit)
+    if Suite.CountActivity then
+        Suite.CountActivity("dispatchPlates")
+        if event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then Suite.CountActivity("plateVisibility") end
+    end
     if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" then
         if not InCombatLockdown() then Nameplates:Refresh() end
     elseif not UnitToken(unit) then return

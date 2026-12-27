@@ -1,4 +1,4 @@
-local _, Suite = ...
+local addonName, Suite = ...
 local Boats = {}
 Suite.BoatTimer = Boats
 table.insert(Suite.modules, Boats)
@@ -6,18 +6,21 @@ table.insert(Suite.modules, Boats)
 -- Landing positions and estimated server-clock departures adapted from
 -- DockWatch 3.1.5, DockWatchPaths.lua (license below). One outbound stop per berth.
 local docks = {}
+local auberdine = {}
 local function Route(period, ...)
     local route = { period = period, correction = 0 }
     for _, stop in ipairs({...}) do
         local world, x, y, destination, departure, wait, master, height = unpack(stop)
         docks[world] = docks[world] or {}
-        table.insert(docks[world], { route = route, x = x, y = y, destination = destination,
-            arrival = departure - wait, wait = wait, master = master, height = height })
+        local dock = { route = route, x = x, y = y, destination = destination,
+            arrival = departure - wait, wait = wait, master = master, height = height }
+        if stop.pier then auberdine[stop.pier] = dock end
+        table.insert(docks[world], dock)
     end
 end
 
 Route(486.20714,
-    { 1, 6405.3, 826.8, "Menethil Harbor", 1796741787.614, 61 },
+    { 1, 6405.3, 826.8, "Menethil Harbor", 1796741787.614, 61, pier = "left" },
     { 0, -3712.8, -574.3, "Southshore", 1796741440.874, 60.61 },
     { 0, -1095.7, -550.7, "Auberdine", 1796741643.013, 61.1 })
 Route(329.315199,
@@ -28,9 +31,9 @@ Route(350.82235,
     { 1, -998.1, -3836, "Booty Bay", 1796741844.668, 61.2 })
 Route(246.63489,
     { 0, -8645.5, 1333.2, "Auberdine", 1796741831.845, 61 },
-    { 1, 6547.4, 949.1, "Stormwind", 1796741704.577, 61.2 })
+    { 1, 6547.4, 949.1, "Stormwind", 1796741704.577, 61.2, pier = "ahead" })
 Route(316.10283,
-    { 1, 6590, 765.8, "Rut'theran Village", 1796741818.153, 60.9 },
+    { 1, 6590, 765.8, "Rut'theran Village", 1796741818.153, 60.9, pier = "right" },
     { 1, 8547.3, 1019.6, "Auberdine", 1796741653.900, 61 })
 Route(358.8131,
     { 0, 543.5, 429.5, "Valanaar", 1796741774.050, 61 },
@@ -128,12 +131,30 @@ local function TramPlatform(x, y, z)
     return nil, true
 end
 
+-- Local axes from the Auberdine pier patrol (ClassicDB 38997). The shared
+-- approach and first few yards around the junction don't identify a route.
+local function AuberdinePier(x, y)
+    local dx, dy = x - 6500, y - 794
+    local across = 0.953 * dx - 0.303 * dy
+    local ahead = 0.303 * dx + 0.953 * dy
+    if math.abs(ahead) <= 8 then
+        if across < -8 and across >= -100 then return auberdine.left end
+        if across > 8 and across <= 94 then return auberdine.right end
+    elseif ahead > 8 and ahead <= 162 and math.abs(across) <= 8 then
+        return auberdine.ahead
+    end
+end
+
 local function Nearby()
     if not UnitPosition or Blocked(UnitOnTaxi, "player") or Blocked(IsFlying) or Blocked(IsSwimming) then return end
     local ok, x, y, z, world = pcall(UnitPosition, "player")
     if not ok or not Number(world) or not Number(x) or not Number(y) then return end
     if world == 369 then return TramPlatform(x, y, z) end
     if not docks[world] then return end
+    if world == 1 and x > 6390 and x < 6610 and y > 750 and y < 960 then
+        local pier = AuberdinePier(x, y)
+        if pier then return pier end
+    end
     local nearest, distance = nil, math.huge
     for _, dock in ipairs(docks[world]) do
         local squared = (dock.x - x)^2 + (dock.y - y)^2
@@ -144,7 +165,7 @@ local function Nearby()
             if OnPlatform(nearest, z) then return nearest end
             return nil, true, nil, true
         end
-    elseif distance <= 24^2 then return nearest end
+    elseif distance <= 40^2 then return nearest end
     return nil, distance <= 150^2
 end
 
@@ -195,19 +216,20 @@ function Boats:Refresh(sync)
     local boarding = elapsed < dock.wait
     local remaining = (boarding and dock.wait or route.period) - elapsed
     local seconds = math.ceil(remaining)
-    self.bar:SetFlightLayout(false)
+    local title
     if dock.side then
-        self.bar.title:SetText(dock.destination .. " tram (" .. dock.side .. " side)")
+        title = dock.destination .. " tram (" .. dock.side .. " side)"
     else
-        self.bar.title:SetText((dock.master and "Zeppelin to " or "Boat to ") .. dock.destination)
+        title = dock.destination .. (dock.master and " Zeppelin Tower" or " Boat Docks")
     end
-    self.bar.time:SetText(string.format("%s ~%d:%02d", boarding and "Departs" or "Arrives",
-        math.floor(seconds / 60), seconds % 60))
+    self.bar:SetTravelLayout(false, title)
+    self.bar.phase:SetText(boarding and "Departs" or "Arrives")
+    self.bar.time:SetText(string.format("%d:%02d", math.floor(seconds / 60), seconds % 60))
     local maximum = boarding and dock.wait or route.period - dock.wait
     if other and not boarding then
         maximum = remaining + math.min(elapsed - dock.wait, Elapsed(other, now) - other.wait)
     end
-    self.bar.track:Update(remaining, maximum)
+    self.bar:SetProgress(remaining, maximum)
     self.bar:Show()
     return self.moving and 0.5 or 1
 end
@@ -243,11 +265,39 @@ function Boats:StopDrag(save)
     self:Place()
 end
 
+-- Fixed end caps keep the corners and shadow intact as route names change.
+local skin = "Interface\\AddOns\\" .. addonName .. "\\Media\\TravelBar.tga"
+local function TravelPanel(bar)
+    local function Slice(left, right)
+        local part = bar:CreateTexture(nil, "BACKGROUND")
+        part:SetTexture(skin)
+        part:SetTexCoord(left / 64, right / 64, 0, 53.5 / 64)
+        part:SetHeight(53.5)
+        return part
+    end
+    local left, middle, right = Slice(0, 14), Slice(14, 50), Slice(50, 64)
+    left:SetPoint("TOPLEFT", -6, 4)
+    right:SetPoint("TOPRIGHT", 6, 4)
+    left:SetWidth(14)
+    right:SetWidth(14)
+    middle:SetPoint("TOPLEFT", left, "TOPRIGHT")
+    middle:SetPoint("TOPRIGHT", right, "TOPLEFT")
+end
+
+local function TravelLabel(bar, size)
+    local text = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    Suite.Theme:Font(text, size, true)
+    text:SetShadowColor(0, 0, 0, 0.8)
+    text:SetShadowOffset(0, -1)
+    text:SetWordWrap(false)
+    text:SetHeight(19)
+    return text
+end
+
 function Boats:Build()
     local bar = CreateFrame("Button", nil, UIParent)
     self.bar = bar
-    local width = 400
-    bar:SetSize(width, 32)
+    bar:SetSize(160, 46)
     bar:SetClampedToScreen(true)
     bar:SetMovable(true)
     bar:RegisterForDrag("LeftButton")
@@ -260,38 +310,80 @@ function Boats:Build()
     end)
     bar:SetScript("OnDragStop", function() self:StopDrag(true) end)
     bar:SetScript("OnHide", function() self:StopDrag(false) end)
-    local bg = bar:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.045, 0.075, 0.10, 0.94)
-    bar.title = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    bar.title:SetPoint("LEFT", 10, 1)
-    bar.title:SetJustifyH("LEFT")
-    bar.title:SetWordWrap(false)
-    bar.title:SetTextColor(1, 1, 1)
-    bar.distance = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    bar.distance:SetPoint("CENTER", 0, 1)
-    bar.distance:SetWidth(84)
+    TravelPanel(bar)
+    bar.title = TravelLabel(bar, 13)
+    bar.title:SetTextColor(unpack(Suite.Theme.text))
+    bar.title:SetPoint("TOP", 0, -2)
+    bar.title:SetJustifyH("CENTER")
+    bar.distance = TravelLabel(bar, 15)
     bar.distance:SetJustifyH("CENTER")
-    bar.distance:SetWordWrap(false)
-    bar.distance:SetTextColor(1, 0.58, 0.28)
-    bar.time = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    bar.time:SetPoint("RIGHT", -10, 1)
-    bar.time:SetJustifyH("RIGHT")
-    bar.time:SetWordWrap(false)
-    function bar:SetFlightLayout(flying)
-        if self.flying == flying then return end
-        self.flying = flying
-        self.title:SetWidth(flying and 142 or 254)
-        self.time:SetWidth(flying and 142 or 120)
-        if flying then
-            self.time:SetTextColor(1, 0.85, 0.27)
-        else
-            self.distance:Hide()
-            self.time:SetTextColor(unpack(Suite.Theme.accent))
+    bar.distance:SetTextColor(1, 0.57, 0.35)
+    bar.phase = TravelLabel(bar, 15)
+    bar.phase:SetJustifyH("CENTER")
+    bar.phase:SetTextColor(1, 0.57, 0.35)
+    bar.time = TravelLabel(bar, 15)
+    bar.time:SetTextColor(1, 0.87, 0.25)
+    bar.time:SetJustifyH("CENTER")
+    -- Draw underneath both OVERLAY labels on the same frame.
+    bar.fill = bar:CreateTexture(nil, "ARTWORK")
+    bar.fill:SetTexture(skin)
+    bar.fill:SetTexCoord(0.25, 0.75, 54.25 / 64, 63.75 / 64)
+    bar.fill:SetPoint("BOTTOMLEFT", 5, 4)
+    bar.fill:SetHeight(19)
+    bar.fill:Hide()
+    function bar:SetProgress(remaining, duration)
+        local visible = Number(remaining) and Number(duration) and remaining > 0 and duration > 0
+        self.fill:SetShown(visible)
+        if visible then
+            self.fill:SetWidth(math.max(1, (self:GetWidth() - 10) * math.min(1, remaining / duration)))
         end
     end
-    bar:SetFlightLayout(false)
-    bar.track = Suite.Theme:Progress(bar, width, 29)
+    local measure = TravelLabel(bar, 15)
+    measure:Hide()
+    local function TextWidth(text, fallback)
+        measure:SetText(text)
+        local size = measure.GetUnboundedStringWidth and measure:GetUnboundedStringWidth()
+        if Number(size) and size > 0 then return math.ceil(size) + 2 end
+        return fallback
+    end
+    function bar:ShowYards(show)
+        if self.hasYards == show then return end
+        self.hasYards = show
+        self.distance:SetShown(show)
+        self.time:ClearAllPoints()
+        -- Use the full inset track, independent of how much progress remains.
+        local left = self.flying and self.distance or self.phase
+        local split = show or not self.flying
+        local offset = split and (self:GetWidth() - 10) / 4 or 0
+        local width = self.title:GetWidth()
+        if split then
+            width = width / 2
+            left:ClearAllPoints()
+            left:SetPoint("BOTTOM", -offset, 4)
+            left:SetWidth(width)
+        end
+        self.time:SetWidth(width)
+        self.time:SetPoint("BOTTOM", offset, 4)
+    end
+    function bar:SetTravelLayout(flying, title)
+        if self.flying == flying and self.layoutLabel == title then return end
+        self.flying, self.layoutLabel = flying, title
+        self.phase:SetShown(not flying)
+        self.title:SetText(title)
+        local rowWidth
+        if flying then
+            rowWidth = 2 * math.max(TextWidth("88888 yd", 72), TextWidth("88:88", 46))
+        else
+            rowWidth = 2 * math.max(TextWidth("Arrives", 60), TextWidth("Departs", 60), TextWidth("8:88", 40))
+        end
+        local heading = self.title.GetUnboundedStringWidth and self.title:GetUnboundedStringWidth()
+        local contentWidth = math.max(rowWidth, Number(heading) and heading > 0 and math.ceil(heading) + 2 or 180)
+        self.title:SetWidth(contentWidth)
+        self:SetWidth(contentWidth + 20)
+        local show = flying and self.hasYards or false
+        self.hasYards = nil
+        self:ShowYards(show)
+    end
     bar:SetScript("OnClick", function(_, button)
         if self.dragged then return end
         if button == "RightButton" and Read(IsControlKeyDown) and not InCombatLockdown() then

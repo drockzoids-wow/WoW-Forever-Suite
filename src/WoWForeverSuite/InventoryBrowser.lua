@@ -291,7 +291,9 @@ function Browser:OnEvent(event, id)
         if self.wowheadFrame then self.wowheadFrame:Hide() end
     elseif event == "MODIFIER_STATE_CHANGED" then if self.hovered then self:Tooltip(self.hovered) end
     elseif event == "ITEM_DATA_LOAD_RESULT" then
-        if Integer(id, 1, 2147483647) and Suite.InventorySearch.requested[id] then
+        local needed = Integer(id, 1, 2147483647) and Suite.InventorySearch.requested[id]
+        if Suite.CountItemLoad then Suite.CountItemLoad("Browser", needed) end
+        if needed then
             Suite.InventorySearch.metadata[id] = nil; self:Schedule()
         end
     else Suite.InventorySearch.index = nil; self:Schedule() end

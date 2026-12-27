@@ -245,6 +245,7 @@ function Meters:RefreshDetails()
         else
             local metricType = Enum.DamageMeterType[selection.metric]
             if Number(metricType) then
+                if Suite.CountActivity then Suite.CountActivity("meterDetailRead") end
                 if selection.fightID then data = query(selection.fightID, metricType, selection.guid, selection.creatureID)
                 else data = query(Enum.DamageMeterSessionType[selection.session], metricType, selection.guid, selection.creatureID) end
             end

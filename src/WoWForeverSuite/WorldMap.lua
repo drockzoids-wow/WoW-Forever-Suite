@@ -12,9 +12,11 @@ end
 local function Table(value)
     return Suite.IsReadable(value) and type(value) == "table"
 end
+local noSegments = {}
+local restrictions = { "IsForbidden", "IsAnchoringRestricted" }
 local function Widget(value)
     if not Suite.IsReadable(value) or (type(value) ~= "table" and type(value) ~= "userdata") then return false end
-    for _, method in ipairs({ "IsForbidden", "IsAnchoringRestricted" }) do
+    for _, method in ipairs(restrictions) do
         if value[method] then
             local restricted = value[method](value)
             if not Suite.IsReadable(restricted) or restricted ~= false then return false end
@@ -94,13 +96,18 @@ end
 function Map:Hide(pin)
     if not Widget(pin) then return end
     local record = self.pins[pin]
-    if not record then return end
+    if not record or not record.drawn then return end
+    if Suite.CountActivity then Suite.CountActivity("mapHide") end
     local deferred = false
-    for _, pool in ipairs({ record.textures, record.coverTextures, record.outlines }) do
-        for _, texture in ipairs(pool) do
+    for index, pool in ipairs({ record.textures, record.coverTextures, record.outlines }) do
+        local count = index == 3 and record.edgeCount or record.used
+        for i = 1, count do
+            local texture = pool[i]
             if Writable(texture) then texture:Hide() else deferred = true end
         end
     end
+    if deferred then record.missing = nil end
+    record.drawn = deferred
     if deferred and InCombatLockdown() then Suite.AfterCombat("worldMap", function() self:Apply() end) end
 end
 
@@ -187,7 +194,10 @@ local function DrawTerrainEdges(pin, pool, used, segments)
 end
 
 function Map:Render(pin)
-    self:Hide(pin)
+    if not self:Draw(pin) then self:Hide(pin) end
+end
+
+function Map:Draw(pin)
     local terrain, outlines = self:Enabled(), self:OutlinesEnabled()
     if not terrain and not outlines then return end
     if InCombatLockdown() then Suite.AfterCombat("worldMap", function() self:Apply() end) end
@@ -236,13 +246,16 @@ function Map:Render(pin)
     end
     local record = self.pins[pin]
     if not record then return end
-    local segments = Suite.MapExploreSegments[artID] or {}
+    local segments = Suite.MapExploreSegments[artID] or noSegments
     local edgeCount = 0
     local missing = {}
+    local matches = record.missing and record.art == artID and record.mapID == mapID
+        and record.container == container and record.map == map and record.segments == segments
     for index, overlay in ipairs(data.overlays) do
         local key = ExplorationKey({ textureWidth = overlay[1], textureHeight = overlay[2],
             offsetX = overlay[3], offsetY = overlay[4], fileDataIDs = overlay[5] })
         missing[index] = not existing[key]
+        if matches and missing[index] ~= record.missing[index] then matches = false end
         if outlines and missing[index] then
             local area = segments[index]
             edgeCount = edgeCount + (area and #area / 4 or overlay[6] and 4 or 0)
@@ -263,6 +276,23 @@ function Map:Render(pin)
     outlines = outlines and edgeCount > 0 and Ready(record.outlines, edgeCount)
     if not terrain and not outlines then return end
     local opacity = self:Opacity()
+    if matches and record.terrain == terrain and record.showEdges == outlines and record.opacity == opacity then
+        -- RefreshOverlays can remove the native pin data before redrawing.
+        -- Our masked textures retain their geometry while hidden.
+        if not record.drawn then
+            for i = 1, record.used do
+                record.coverTextures[i]:Show()
+                if opacity > 0 then record.textures[i]:Show() end
+            end
+            for i = 1, record.edgeCount do record.outlines[i]:Show() end
+            record.drawn = true
+        end
+        if Suite.CountActivity then Suite.CountActivity("mapReuse") end
+        return true
+    end
+    self:Hide(pin)
+    if record.drawn then return end -- Part of the old layer still awaits a safe hide.
+    if Suite.CountActivity then Suite.CountActivity("mapDraw") end
     local used, edges = 0, 0
     for index, overlay in ipairs(data.overlays) do
         local width, height, x, y, files, bounds = unpack(overlay)
@@ -298,6 +328,11 @@ function Map:Render(pin)
             end
         end
     end
+    record.drawn, record.used, record.edgeCount = true, used, edges
+    record.missing, record.art, record.mapID, record.container = missing, artID, mapID, container
+    record.map, record.segments = map, segments
+    record.terrain, record.showEdges, record.opacity = terrain, outlines, opacity
+    return true
 end
 
 function Map:Cancel()

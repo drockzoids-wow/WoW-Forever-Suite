@@ -1,5 +1,119 @@
 # Forever Suite in game testing
 
+## 1.0.45 release candidate — in-game checks pending
+
+The development profile ran on build 71619, Interface 16001. The release candidate removes the profiler and Legacy guide. Record the actual build and Interface when testing the packaged addon. Use `/console taintLog 0` after testing if verbose logging is still enabled.
+
+1. Verify an in-place upgrade preserves the selected profile, shortcuts, window positions and saved inventory. Check a fresh profile separately. Confirm `/wfs` opens settings and the two test commands are absent.
+2. Check Shadow Protection and another group buff through range changes, expiry, combat entry and exit. Verify shortcuts, countdowns and targeting after changing action pages. Check damage meter updates during a pull and loot afterward.
+3. Check the travel bar on a flight and at a dock. Pan and resize the World Map and exercise the header buttons. Toggle ignored equipment slots on an existing set without saving unwanted changes.
+4. Compare Usable and Need with Create All. Check bank transfers and offline counts, mail selection and Auto Open after closing interactions. Check for Lua errors or blocked actions and reload to verify saved settings.
+
+## Profiler revision 14 development test route
+
+1. Reload, start `/wfsmemory profile` outside combat and confirm **Profiler r14**. Record build and Interface. Run a comparable 45–60 minute dungeon session. Check `/wfsmemory watch status` after the first pulls.
+2. Between pulls, move a teammate in and out of range without casting, then change two members' buffs together. Check targeting, incoming suggestions, deaths, revives, roster swaps, warnings and expiration. Verify keybinds and cooldowns through combat and after looting. Include several ten-second pauses after loot and several without loot.
+3. Open and close Equipment Manager, change selected sets and verify slot markers and the toggle without saving unwanted changes. Check newly loaded item labels, bank views, vendor targets, mail and low-space suggestions. Verify potion selection when tooltips arrive late.
+4. Stop early with `/wfsmemory watch stop` or let the hour finish. Use `/reload` to save. Compare median and upper-tail combat growth, exit and loot windows, between-pull range checks, group aura scans, item-load decisions, equipment triggers and retained pools against r13. Check errors and taint before preparing a release.
+
+## Profiler revision 13 test route
+
+1. Use `/reload`, start `/wfsmemory profile` outside combat and verify **Profiler r13**. Record build and Interface. Aim for 45–60 minutes with quiet intervals at both ends. Check `/wfsmemory watch status` early.
+2. Compare closed and open map intervals. Pan, zoom, resize and move the map. Exercise title controls, filters, modals and close buttons. Reopen after combat and confirm drag regions remain correct.
+3. Fight solo and grouped. Move repeatedly in combat, loot at exit and remain peaceful for ten seconds. Check combat skins, quest items, buff durations, bindings and changes on two members together. Repeat after a roster change.
+4. Loot with normal and low bag space. Split, lock and move stacks. Verify candidate changes and cancel deletion. Visit both banks, switch tabs, transfer stacks and close while loading. Reopen saved views and check counts and item levels. Check mail search, selection, edits and cancellation. Verify Auto Open pauses and resumes after close. Check potions after new tooltip data.
+5. Stop early with `/wfsmemory watch stop` or let the hour finish. Use `/reload` to persist results. Compare matched combat and loot intervals, map applications per minute, shared bank passes, retained pools and storage-adjusted low points against revision 12. Check for Lua errors and taint.
+
+## Profiler revision 12 test route
+
+1. Reload the development build, start `/wfsmemory profile` outside combat and confirm **Profiler r12**. Record the actual build and Interface. Aim for 35–45 minutes with quiet time before and after activity. Check `/wfsmemory watch status` after several sustained fights.
+2. Open the world map and bags separately, then together. Leave each still for 20 seconds. Move and Ctrl-wheel resize supported windows, change tabs, open a modal and check clickable titles, portrait menus, filters and close buttons. Verify the native controls remain usable after a scale change and combat exit.
+3. Loot after fights with several free slots and again with two or fewer free regular slots. Move a stack between bags, sort, split, lock and unlock items and free space. Check that the low-space suggestion follows the cheapest eligible stack. Cancel any deletion prompt. Confirm Auto Open still handles late tooltip data and never retries an unchanged attempted stack.
+4. Watch Target Threat during target and layout changes, then check the anchor at combat exit. Check buff borders, keybinds, GCD swipes, weapon swaps, coatings and poisons. Verify profession windows and late recipe data after combat. Check healing and non-healing potions. Travel with an empty quest item list, then acquire a usable item and change targets.
+5. Stop outside combat with `/wfsmemory watch stop`, reload and check errors and taint. Compare five-second combat and loot windows, window activity per minute, bag pressure, retained pool counts, profiler size and five-minute lows with r11.
+
+## Profiler revision 11 retest pending in game
+
+1. Reload the development addon, start `/wfsmemory profile` outside combat and confirm **Profiler r11**. Record the running build and Interface. Include quiet periods, roughly 40–45 minutes of comparable play and several sustained fights. Use `/wfsmemory watch status` to confirm entries and exits.
+2. Check solo missing buffs, then party eligibility, death and revival, expiry and Shadow Protection shortcuts. Compare action-bound and unbound spell swipes through GCDs, binding changes, coating use and bag updates. Check the first clickable reminders immediately after combat.
+3. Loot during and after fights. Include changed and unchanged bags, moving or splitting stacks, an unlock, full bags and delayed tooltips. Check that each eligible physical stack opens once. Verify food, water and potion choices after tooltip updates. Check reused gear and reagent slots after combat.
+4. Move with no quest item, acquire a quest item, change targets, approach an objective, then stop. Open talents, change a rank or spec and verify icons, previews, guide state and late spell data. Include a mailbox visit and zone change if practical.
+5. Run `/wfsmemory watch stop` outside combat, reload and check errors and taint. Compare sustained fights, exits with and without loot, the next quiet interval, five-minute lows, retained pools and sample estimates with run ten. Compare operations per event and per minute across different session lengths.
+
+## Legacy Points test guide pending in game
+
+1. Record build, Interface, locale and ruleset. Try `/wfslegacy` outside combat before and after opening Legacy with Y. Compare rewards with the native list, including a completed alt reward, a later tier and a zero-point achievement. Change native filters and refresh. Confirm the guide leaves filters alone.
+2. Compare a near-cap crafter, a leveling character and a partially cleared Spelunker list. Verify rank order by fraction, active character, trainer location, recipe stopping skill and omitted completed dungeons. Check the other faction and a character with no professions. Verify unknown readings remain explicit.
+3. Click a later page and a long route. Check wrapping, small UI scale, wheel scrolling, Up, Down, dragging and closing. Finish an objective and press Refresh. Confirm completed rewards disappear and the new leader opens. Try an empty list and unavailable data, then reopen after combat and reload.
+4. Confirm the release guard rejects both the file alone and a leftover TOC line. Keep this feature development-only.
+
+## Profiler revision 10 retest pending in game
+
+1. Reload the development build. Start `/wfsmemory profile` outside combat and confirm **Profiler r10**. Record the running build and Interface. Include quiet periods and about 45 minutes of comparable travel, fighting and looting.
+2. Check `/wfsmemory watch status` after several fights. Both combat entries and exits should increase. Include sustained fights lasting several sample intervals. Check Shadow Protection and other reminders, keybinds, range, expiry, death, revival and group replacements.
+3. Loot rapidly after combat and while gathering. Move stacks between bags, change bag sizes, fill bags and check locked or delayed items. Verify one opening attempt per unchanged stack, fresh food and coating choices and correct gear labels on recycled buttons.
+4. Open bags, Inbox and Send Mail separately, with at least two samples between actions. Repeat Send Mail, wait for a guild change and open standalone Contacts. Check recipient discovery, edited contacts and remembered names. Zone once, then check minimap width changes, coordinates, XP, money and the session clock.
+5. Stop outside combat with `/wfsmemory watch stop` and reload. Record errors or taint. Compare peaceful loot and mailbox visits with run nine and sustained fights with run eight. Compare five-minute lows, profiler storage, label counts and work per event.
+
+## Profiler revision 9 retest pending in game
+
+1. Reload the development build, start `/wfsmemory profile` outside combat and confirm **Profiler r9** in chat. Record the build and Interface. Repeat about 45–55 minutes of comparable fights, movement and loot. Include a few minutes of quiet time at the beginning and end.
+2. Check Shadow Protection and other self and party reminders through expiry, roster swaps, changing range, deaths, weapon changes and combat exits. Verify shortcuts, item cooldowns, rapid GCD changes, nameplates and reactive procs.
+3. Loot several containers rapidly. Move, sort and split stacks between bags. Verify delayed tooltip data, locked containers, full bags, current food and coating selections, bank counts and single opening attempts. Confirm a later bag change still wakes Auto Open.
+4. Start and stop moving between quest objectives. Change targets and tracked quests, complete or abandon a quest, then use a quest item. Check for stale actions and ensure movement checks stop at rest.
+5. Check `/wfsmemory watch status`, run `/wfsmemory watch stop` outside combat and reload. Check Lua errors and taint. Compare run eight by uninterrupted combat, combat exits grouped by bag count, five-minute lows, pool sizes and estimated sample storage. Record how often new counters occur per minute or per pass.
+
+## Profiler revision 8 retest pending in game
+
+1. Reload before starting. Outside combat run `/wfsmemory profile` and check for **Profiler r8** in chat or `/wfsmemory watch status`. Record the actual build and Interface. Repeat 35–45 minutes of similar combat, travel and looting.
+2. With two different meter metrics, alternate damage and healing. Check damage, DPS, healing, HPS, clock, selected fights, details and pinned rows through resets and combat exits. Check that the two windows can still share identical selections.
+3. Watch Shadow Protection and another buff during warning, expiry and key changes. Trigger a bag cooldown followed by a spell GCD. Loot at combat exit with coatings enabled, check that the bar returns with current actions and re-enter combat quickly.
+4. Open talents, change a draft, switch trees, inspect another character, close and reopen. Check late icons, ranks and guide steps. Open bags and bank, swap identical items and empty slots, enter a new zone and verify item levels, use spells and supply quantities.
+5. Stop with `/wfsmemory watch stop` and reload. Compare with run seven by five-second uninterrupted combat interval, exit with or without bag updates, world entry and talent activity. Check Lua errors and taint. Review positive method observations and heap drops separately.
+
+## Combat event retest pending in game
+
+1. Reload and start `/wfsmemory profile` outside combat. Record build and Interface. Repeat the same mix of questing, travel and loot with several sustained fights, keeping meter windows and reminder settings comparable to run five.
+2. Put one buff on two shortcuts. Check the first shortcut, remove it outside combat, and verify the other wins. Check Shadow Protection and another buff during warning and expiry, including bar page and stance changes. Check native and fallback spell and item swipes through rapid GCD changes and combat exit.
+3. Check late reactive procs, power changes, glow removal and Victory Rush after a kill. Learn a new rank, check the buff list after its data arrives, and open the talent planner. Loot split stacks and verify late tooltip updates still discover openable items and food.
+4. Compare two live meter windows sharing a session, then select different sessions. Check clocks at combat start, reset, fight change and combat exit. Inspect Lua errors and taint.
+5. Check `/wfsmemory watch status`, run `/wfsmemory watch stop` and reload. Compare counts per five-second combat interval with the fifth baseline in forever-development.md. Separate transitions and collection drops, and compare post-collection lows alongside peaks.
+
+## Combat activity and redraw retest pending in game
+
+1. Reload the development build and run `/wfsmemory profile` outside combat. Record the build and Interface. Repeat roughly 20–25 minutes of questing, combat, loot and travel. Check `/wfsmemory watch status` after fights.
+2. Check meter windows with different metrics and with matching metrics and sessions. Confirm live amounts, clocks, scrolling, pinned rows, historical fights and details remain independent and update after combat.
+3. During fights check group members moving in and out of range, roster changes, expiry and fully missing buffs including Shadow Protection. Change a shortcut or bar page, then verify the shortcut after combat. Check cooldown swipes, proc glow, tint, countdown and disappearance.
+4. Reopen the same map, change zones, discover terrain and toggle opacity and outlines. Confirm no stale tiles, missing outlines or duplicated overlays. Move a bag item, hold the cursor over an incoming openable, release it and confirm opening resumes safely after unlock.
+5. Run `/wfsmemory watch stop` and reload. Compare combat-only intervals and exits separately. Compare the new activity counts per second with memory rises and post-collection lows. Check taint and Lua errors. Keep workload differences in mind when comparing the four previous runs.
+
+## December 25 combat and loot comparison pending in game
+
+1. On the development build reload, record the actual build and Interface, then start `/wfsmemory profile` outside combat. Spend about 25 minutes questing, fighting and looting with similar bag contents. Include both closed and open bags.
+2. Confirm non-openable stacks stay untouched and newly looted or moved containers still open once when safe. Check delayed tooltip loading, loot closure, combat interruption and a zone transition.
+3. Split and remove food stacks, change coatings or poisons and check macro choices, missing reminders and active countdowns. Verify an unrelated pickup leaves spell shortcuts and expiry timers intact. Swap gear in different bags and verify empty slots, changed equipment levels and bank labels.
+4. Check `/wfsmemory watch status`, then `/wfsmemory watch stop` and reload. Compare tooltip work, real scans, skipped slots and buff work per bag event. Compare combat-only and transition growth separately and review lows after collection. The three earlier captures lack the new combat summaries.
+
+## December 25 Tailoring reagent retest pending in game
+
+Record build and Interface. At Tailoring 150 with 84 usable silk bolts, 42 Red Dye, 38 Fine Thread and four more thread on an alt, check 21 planned vests, Create All 19 and Fine Thread Usable 38, Need 4 without a check. After two skill gains and two crafts expect 19 planned, 17 craftable and 34 usable thread, still four short. Buy four with the guide open and check Need 0 and a green check. Repeat with recording disabled. Confirm shopping still counts recorded alt stock.
+
+Check that “4 recorded on alts” wraps below Fine Thread without shifting the quantity columns and that “Materials for 17 of 19 crafts” appears before the next recipe. Both hints should disappear when the shortage clears. Check with a small UI scale and a long item name.
+
+## December 25 inventory burst retest pending in game
+
+1. On the development build, reload and start `/wfsmemory profile` outside combat. Record build and Interface. Open bags and bank, transfer several stacks rapidly, swap equipment, and hide and reopen bags. Check that empty slots lose their labels and equipment keeps the correct level.
+2. Split, combine and remove the last food or drink stack. Check supply choices and buff reminders. With two free slots or fewer, confirm the trash suggestion changes after a swap. Cancel any native confirmation.
+3. Resize a bag with Ctrl+wheel, drag it, reopen it and check title menus, search and close controls. Repeat around combat. Include a flight with bags closed as a separate comparison.
+4. Use `/wfsmemory watch status` to see reuse and refresh counts. Stop with `/wfsmemory watch stop` and reload. Compare five-second rows with similar bag activity against the 437-sample recording. Check actual lookups, skipped writes, shared reads and full scans alongside memory changes. The old run has method counts only.
+
+## December 25 follow-up memory comparison pending in game
+
+1. Reload and start `/wfsmemory profile` out of combat. Repeat the earlier flight, bank transfers, looting, action changes and combat with similar settings and bag contents. Allow an hour or use `/wfsmemory watch stop` for a shorter run, then reload. Starting another profile replaces the current recording.
+2. Check that newly looted openables work after moving and splitting stacks. Check food selection, quantities and expiring supplies as item data arrives. Change a shortcut and check the missing buff label before, during and after combat.
+3. Move into and out of quest range, change the quest log and confirm the button uses the current item. Open bags and character equipment with uncached items and check that levels fill in after loading and follow swaps.
+4. Compare similar activity windows, including ten-second rises and lows after collection. The prior hour recorded 326 AutoOpen Run calls, 282 MacroItems Scan calls, 2,297 MissingBuffs BuildBindingLabels calls, 1,813 QuestItem Find calls and 40,864 Items Update calls. Some calls now do less work at the same frequency. Compare heap deltas as well as counts.
+
 ## December 25 project page link pending in game
 
 Record the build and Interface. Find Visit Project Page via search and Suite Settings → Support at compact and standard density. Click it and press Ctrl+C. Paste into an external editor and check for exactly `https://www.curseforge.com/wow/addons/wow-forever-suite`. Check the complete link fits, Escape and the close button release focus, and changing pages, hiding settings or entering combat dismisses the dialog without reopening it. Check the support report still opens separately.
@@ -53,7 +167,7 @@ Record build and Interface. Carry a ready Cozy Sleeping Bag and approach a campf
 
 Record build and Interface. Test a fresh character and a character with existing saved data.
 
-1. Reload during a multi-leg flight. Check the destination, centered yardage and remaining time against the original route. Verify the bar clears on landing. Automated checks simulate failed, missing and restricted taxi reads.
+1. Reload during a multi-leg flight. Check the destination, yardage and remaining time against the original route. Verify the bar clears on landing. Automated checks simulate failed, missing and restricted taxi reads.
 2. Enable zone reputation and enter a mapped zone. Change the watched faction manually and check that ordinary faction updates leave it alone. Check that a new gain can switch it again. Automated checks simulate a transient error, silent rejection, manual selection during retry and disabling the feature.
 3. Enable saved chat, receive ordinary messages and item links, then reload. Confirm order and link behavior. Lines with hidden-name markers should be absent from replay and Chat Copy. Automated checks use synthetic markers only.
 
@@ -65,13 +179,15 @@ Check a fresh character and a reload with a previous Suite-owned buff. Verify au
 
 ## Transport timers — pending in game
 
+Check the rounded frame over bright sky and dark scenery at normal and reduced UI scales. Look for seams near the corners, clipped letters, missing textures or progress spilling across the inset border. Verify the numbers stay readable as the fill passes underneath them.
+
 Drag the bar clear of the guide arrow during a taxi ride. Check the yardage and countdown continue, then reload and verify the placement at a dock and after changing UI scale. Shift-drag without changing the timing, then Shift-click normally to correct it. Verify hiding or entering combat mid-drag keeps the last saved location. Plain right-click preserves it. Ctrl-right-click restores top center through reload.
 
 Check one switch under World Map. Verify fresh profiles start off, a profile with any old timer enabled starts on, and a later opt-out survives reload. Check all four modes without changing the switch. Compare frame times with the setting off and on while stationary away from stops, running, flying and waiting by a zeppelin master.
 
 ### Flight path landing timer
 
-Check the white destination, centered orange yards and gold “Landing in” time at normal and reduced UI scales. Try a long name and a five-digit distance. On a flight to Rut'theran Village compare yardage against a waypoint at the landing point. Check for smooth changes, including increases on turns away from the destination. Check that an early landing switches the yardage immediately and missing positions hide it. Compare frame times during flight and after landing. Check the next-stop estimate after two matching samples. At a dock, look for the teal arrival or departure time with no leftover flight distance.
+Check the white destination above the bar at normal and reduced UI scales. On short and long routes, verify that the orange yardage stays centered in the left half and the gold clock in the right half as the fill passes underneath. Check that no countdown shows a tilde and that the flight time has no prefix. Try a long name, five-digit distance and two-digit minutes. On a flight to Rut'theran Village compare yardage against a waypoint at the landing point. Check for smooth changes, including increases on turns away from the destination. Check that an early landing switches the yardage immediately and missing positions hide it and center the time. Compare frame times during flight and after landing. Check the next-stop estimate after two matching samples. At a dock, look for the orange boarding label and gold time with no leftover flight distance.
 
 Record build, booked route, talent and timing error. Book with timers off, then enable in flight. Check time remaining and next-stop requests. Reload without a saved booking and check for flight status followed by a next-stop estimate where the route is identifiable. Open and cancel the map, then take a direct flight. Confirm visibility only while on a taxi. On a three-leg flight check final destination and request the next stop before the first connection. Repeat after passing the first connection and after a UI reload. Check that the displayed destination, remaining time and actual landing agree. Check Frequent Flier, long names, an early request near a connection, disabling in flight, and landing near a dock. Confirm activeFlight clears at landing and other character data survives reload.
 
@@ -85,7 +201,11 @@ Record build and realm. Test both arms of Orgrimmar, Undercity and Grom'gol. Wal
 
 ### Boat arrival timer
 
-Record build, realm, dock and observed timing error. Enable Transport timers, reload and approach Ratchet from town. Check the bar appears at boarding range, hides on retreat, swimming and sailing away, and stays hidden at the base of a zeppelin tower. Check separate piers at Menethil and Auberdine and the longest destination at Valanaar at small UI scale. Shift-click as the ship stops, watch departure and the next arrival, then reload to clear calibration. Disable at the dock and check immediate hiding. Check login and zoning in combat for errors.
+Compare Auberdine and Skywatcher Plateau at the same UI scale. On boats, zeppelins and both tram platforms, check the heading above the fill, “Arrives” or “Departs” centered on the left and the clock centered on the right. Verify the width stays steady at the transition from arrival to departure. Take a flight and check that the two-row layout uses the same saved center.
+
+At Auberdine, walk out from town. Expect no timer at the intersection. Take each branch about 8–12 yards and continue to its end. Check Menethil Harbor on the left, Rut’theran Village on the right and Stormwind straight ahead. Backtrack between branches and check for gaps, wrong routes or flicker. If a boundary is off, record the spot and the output of `/dump UnitPosition("player")`.
+
+Record build, realm, dock and observed timing error. Enable Transport timers, reload and approach Ratchet from town. Check the bar appears at boarding range, hides on retreat, swimming and sailing away, and stays hidden at the base of a zeppelin tower. Check separate piers at Menethil and the longest destination at Valanaar at small UI scale. Shift-click as the ship stops, watch departure and the next arrival, then reload to clear calibration. Disable at the dock and check immediate hiding. Check login and zoning in combat for errors.
 
 ## 1.0.43 release review — December 24, 2026
 

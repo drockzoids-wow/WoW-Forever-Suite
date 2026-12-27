@@ -144,7 +144,18 @@ equal(mail.frame, nil, "hidden mailbox does not create helper")
 MailFrame:Show()
 equal(mail.frame, nil, "inbox opening does not construct contacts panel")
 equal(mail.visit, true, "inbox still starts the mailbox visit")
-MailFrameTab_OnClick(nil, 2)
+do
+    local seed, guild, refresh = mail.SeedRecordedCharacters, mail.ReadGuild, mail.RefreshBook
+    local seeds, reads, paints = 0, 0, 0
+    mail.SeedRecordedCharacters = function(...) seeds = seeds + 1; return seed(...) end
+    mail.ReadGuild = function(...) reads = reads + 1; return guild(...) end
+    mail.RefreshBook = function(...) paints = paints + 1; return refresh(...) end
+    MailFrameTab_OnClick(nil, 2)
+    mail.SeedRecordedCharacters, mail.ReadGuild, mail.RefreshBook = seed, guild, refresh
+    equal(seeds, 1, "Send Mail discovers recorded characters once")
+    equal(reads, 1, "Send Mail reads the guild once")
+    equal(paints, 1, "Send Mail paints contacts once")
+end
 equal(mail.frame:IsShown(), true, "character helper shows on selecting native Send Mail")
 equal(mail.frame:GetParent(), UIParent, "unified window remains independent of native mailbox hierarchy")
 equal(#mail:List(), 1, "only same-ruleset alts appear while current character is hidden")

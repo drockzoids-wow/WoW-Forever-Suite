@@ -259,7 +259,9 @@ for i, cover in ipairs(record.coverTextures) do
         equal(cover.texCoords[4], terrain.texCoords[4], "cover retains partial row padding crop")
     end
 end
+local drawnTiles = reveal.pins[pin].missing
 pin:RefreshOverlays()
+equal(reveal.pins[pin].missing, drawnTiles, "identical exploration state keeps the active drawing")
 equal(nativeRefresh, 2, "native exploration refresh executes normally")
 equal(nativeTexture.texture, 777, "native explored file is retained")
 equal(nativeTexture.alpha, 1, "native explored terrain retains full opacity")

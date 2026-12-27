@@ -165,6 +165,10 @@ end
 function Borders:Queue()
     if not self.active or not Enabled() then return end
     if InCombatLockdown() then
+        if Suite.pending.buffBorders then
+            if Suite.CountActivity then Suite.CountActivity("borderWorkMerged") end
+            return
+        end
         Suite.AfterCombat("buffBorders", function() if self.active and Enabled() then self:Queue() end end)
         return
     end

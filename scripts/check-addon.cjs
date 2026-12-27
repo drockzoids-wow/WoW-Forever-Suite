@@ -31,6 +31,10 @@ for (const face of ['Regular', 'Bold']) {
   }
 }
 checkEntry('Media/Lato/OFL.txt');
+const travelSkin = fs.readFileSync(path.join(directory, 'Media/TravelBar.tga'));
+if (travelSkin.length !== 18 + 128 * 128 * 4 || travelSkin[2] !== 2 ||
+    travelSkin.readUInt16LE(12) !== 128 || travelSkin.readUInt16LE(14) !== 128 ||
+    travelSkin[16] !== 32 || travelSkin[17] !== 8) throw new Error('Unexpected travel bar texture format');
 const bindings = toc.match(/^## Bindings:\s*(\S+)\s*$/m);
 if (bindings) {
   checkEntry(bindings[1]);

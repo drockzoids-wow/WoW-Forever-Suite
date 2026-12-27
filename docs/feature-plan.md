@@ -1,5 +1,104 @@
 # Forever Suite feature plan
 
+## 1.0.45 release scope
+
+Include travel timer presentation, profession reagent availability, combat reminder updates and reduced repeated inventory, window and equipment work. Keep the existing install folder, account preferences and per-character records. Exclude the local Legacy Points guide and development profiler. Revisit item tooltip bursts and longer dungeon sessions in a future development cycle.
+
+## Memory profile revision 14
+
+- Keep one-second group movement checks. Compare recipient identity, eligibility, visibility and relevant ranges against the last complete collection. Recollect on changes, pending updates, approaching timed warnings and at the five-second validation limit.
+- Reuse class families, incoming provider families and recipient choices for up to five seconds while spell and settings state permits. On targeted out-of-combat updates, reuse unaffected complete member aura sets for under 0.95 seconds, bounded by known expiration. Continue to read player and changed member auras.
+- Merge group flags with aura notifications. Skip secure layout writes for unchanged routed spell actions while updating tooltip entries, expiration and cooldowns. Preserve full refreshes for item actions, click invalidation and combat recovery.
+- Filter unrelated metadata notifications for pending inventory slots, complete bank views, list icons and vendor requests. Attribute handled and ignored callbacks by module. Keep late data recovery for incomplete snapshots.
+- Merge native paper doll updates while the equipment pane is visible and skip hidden hook work. Keep live click validation. Cache confirmed swim/run speed, water breathing and poison cure uses under the existing tooltip identity and invalidation checks.
+- Retain the development profiler with deadline, range, cache, presentation, equipment, item-load and group context measurements. Dungeon validation remains pending.
+
+## Memory profile revision 13
+
+- Exclude the World Map scrolling subtree when its viewport is below the header. Recheck on viewport changes, merge unchanged point notifications briefly and avoid hidden child work. Record operation, control type, visibility and cache age.
+- Merge pending combat callbacks for Action Bar Skin, HUD Skin, Unit Frames and Quest Tracker Skin. Reconcile Quest Item movement at combat exit and skip full info tables for ordinary rows without special items.
+- Run scheduled Offline Bank capture first in a shared inventory batch. Publish successful totals independently for each bank and allow fallback reads on incomplete views. Track changed tabs, duplicate views and trigger events.
+- Preserve unrelated Bag Space minima for known lock changes and associated cursor activity. Keep the full click check. Park Auto Open requests at supported interaction frames until close.
+- Reuse complete public aura sets for unaffected group members for under half a second within targeted updates. Require matching unit and GUID. Keep live player scans, full mixed refreshes and fresh click validation.
+- Share exact item-link metadata within a frame and release hidden button metadata. Reuse the complete contact list within a book refresh or skip selection lookup when nothing is selected. Recognize additional confirmed English potion uses while retrying ambiguous recovery text.
+- Preserve the existing memory watch, lows, event and method measurements. Add periodic counts for retained hooks, buttons by interface and visibility, caches and profiler storage. In-game impact remains unmeasured.
+
+## Memory profile revision 12
+
+- Skip redundant hidden-window updates and briefly reuse validated parent geometry for repeated non-bag point and scale hooks. Recheck after 0.2 seconds. Child changes and explicit rediscovery still rebuild the header. Reuse subtraction scratch storage and skip empty child lists.
+- Share one deferred Target Threat layout, Buff Borders refresh and profession discovery callback for repeated requests. Keep live threat updates and the leading cooldown refresh. Merge trailing cooldown notifications over 50 ms.
+- Reuse per-bag low-space minima for settled changes only. Keep all click checks live. Combine metadata retries and changed bags in Auto Open, skip confirmed duplicate loads and retain uncertainty fallbacks.
+- Filter unrelated equipment notifications, preserve active or unknown enchant checks, recognize additional explicit non-recovery potion effects and measure empty quest index lifetime by time when available.
+- Preserve earlier profiler data fields. Add named window hooks, geometry work, deferred operations, bag decisions, quest events, potion categories, buff filters and retained UI counts. In-game verification remains pending.
+
+## Memory profile revision 11
+
+- Skip solo player flags only after a complete readable scan with unchanged eligibility. Keep live aura, party and deadline handling. Merge pending exit, flag, aura and supply work.
+- Retain settled Auto Open slot indexes across combat, rechecking uncertain bags. Merge covered unlocks and allow a 0.4 second timer for repeated work. Keep full fallback for unknown changes and fresh validation before use.
+- Skip empty quest movement work between periodic checks. Reuse confirmed alternate consumable effects and deduplicate pending item-level callbacks per widget.
+- Filter pure action-bar cooldown events for unchanged unbound spell sources. Compare completed talent spell display data before rebuilding and merge spell notifications.
+- Preserve all memory diagnostics and add deferred work groups, scan reasons, cache decisions, target and pool counts. Retest in game before drawing conclusions about savings.
+
+## Legacy Points guide for local testing
+
+- Open `/wfslegacy` outside combat. Refresh selects the highest fraction complete among unfinished point rewards. This estimates progress, not travel or play time. Equal percentages use challenge name then ID. Unknown progress and other-character goals follow the measured list.
+- Select a reward for its requirements and ordered steps. Use live class, level and crafting skill, the existing profession routes and trainers, and unfinished native objectives. Dungeon steps follow the client's order. Leveling hubs are suggestions. Unrecognized challenges retain the native text.
+- Keep this experiment out of releases. No settings, saved progress, background scanning or changes to native Legacy filters. Manual refresh and reopen read the current character again.
+
+## Memory profile revision 10
+
+- Compare public recipients outside combat after flags change. Keep live aura checks and rebuild on eligibility or identity changes.
+- Retain completed Auto Open slot indexes on ordinary loot closes. Merge channel completion, loot closure and known bag changes into one worker. Keep full fallback and pre-use validation.
+- Share recipient preparation and guild work on Send Mail open. Preserve standalone Contacts. Reuse loaded, matched, token-backed descriptions for additional non-recovery consumables.
+- Skip unchanged minimap and leveling writes. Create item-level labels only when first needed for gear. Measure world entry and deferred work before suppressing further refreshes.
+- Keep existing profiler samples, totals, lows and pool counts. Add combat boundary totals, method spans for Mail and operation counters. All changes await in-game comparison.
+
+## Memory profile revision 9
+
+- Share roster, families, recipient data and player labels within a synchronous buff refresh. Keep aura and range decisions live. Ignore temporary effects outside prepared combat filters and reuse descriptors for inventory and equipment changes when clean.
+- Allow a second delayed bag change to extend the shared inventory read once. Auto Open can restrict a settled walk to identified changed bags with unchanged capacities. Unknown changes, mixed requests or incomplete snapshots retain a full walk. Final use still revalidates the stack and interaction context.
+- Reuse private supply scratch arrays and populated, loaded non-consumable tooltip results with matching identity and update token. Keep incomplete recovery and direct reads fresh.
+- Movement checks reuse eligible quest metadata with a native identity check where available. Keep item discovery periodic and recheck live actions on click.
+- Combat reminders share compatible duration handles across separated rows for one pass. The development profiler adds module, timer, cache, widget and five-minute low counters. No new player settings or preference migrations.
+
+## Memory profile revision 8
+
+- Talent Builds ignores unrelated addon and spell loads after reading the visible tree. Hidden host changes wait for OnShow. Rank, tree and inspection updates continue to use the live model.
+- Bag and bank overlays share confirmed metadata for identical links within a frame. Physical item levels are still checked at the current location. Empty slots avoid lookups.
+- After combat, dirty coating data joins the inventory and macro batch. Old coating actions stay hidden until the shared pass completes. Auto Open keeps its separate final identity check.
+- Meter notifications for recognized metrics update matching windows, including both total and rate counterparts. Mixed notifications are combined. Unknown types, broad refreshes and historical selections retain live reads.
+- Bag-only cooldown events skip spell reminders. A spell or action event in the same queued burst promotes the pass to include all sources. Binding indexes reuse unchanged records, and ordinary peaceful events skip redundant combat visibility updates.
+- Confirmed no-use supply rows survive duplicate successful loads. Recheck the native use spell before reuse. Keep failed and incomplete loads eligible for retry.
+- Development profiles identify revision 8 and retain legacy samples and counters. No player preference migration.
+
+## Combat event optimization
+
+Missing Buffs batches slot and macro notifications for 50 ms and patches known slots while preserving duplicate shortcut priority. Page, stance and binding changes refresh the full index immediately. Native cooldowns follow spell, item, slot and GCD policy independently of the shortcut text. The first combat cooldown notification updates immediately and closely spaced repeats share a trailing check. Complete spell lists ignore unrelated loads. Proc Alerts retains the immediate queued resource check and reserves the retry chain for other triggers.
+
+Auto Open and supply descriptions retain confirmed, token-backed results across duplicate successful item loads when native item data was already cached and remains available. Tooltip changes and incomplete results still trigger rechecks. Live meter clocks share readable durations and scheduled redraws reuse the clock label. The development profiler keeps existing data and adds operation counts and out-of-combat method coverage. No settings or preference migration.
+
+## Combat activity and redraw optimization
+
+Meter windows share matching session reads within a refresh. Missing Buffs keeps the pre-combat shortcut index for an unchanged exit and checks combat bindings on entry. Native combat reminders reuse clean descriptors, batch aura work and share recipient checks and native cooldown handles within a pass. Countdown and proc displays skip unchanged writes. Map pins retain validated geometry when hidden. Auto Open ignores cursor noise after a completed walk and targets known bag unlocks. The development profile adds operation counts split by combat state. No new player settings or saved preference migration.
+
+## December 25 combat and loot memory pass
+
+Auto Open retains confirmed non-openable stack identities across loot closure and combat, with fresh checks before use. Scheduled supply consumers share inventory reads and react to item, tooltip, world and level changes. This supersedes the earlier five-second expiry. Manual checks remain live. Bag-only updates skip unaffected buff work and unchanged item labels. The development profile retains the existing method and work counters and adds scan triggers, tooltip probes, cache invalidations and separate combat, transition and out-of-combat Suite measurements. In-game comparison remains pending.
+
+## December 25 crafting availability
+
+For the player's open profession, show Usable and Need per recipe using the same reagent counts as Create All. Keep the skill target independent of supplies. Other guides label saved stock Recorded. Shopping totals continue to include recorded alt supplies.
+
+When short, show how many planned crafts the usable materials cover and label any stock recorded on alts under the relevant ingredient. Suppress the craft count if any required quantity is unknown.
+
+## December 25 bag and window follow-up
+
+Item Levels reuses a resolved bag or bank link in the same slot for up to 200 ms and checks the live equipment level before skipping a write. Supply checks aggregate current stacks and reuse unchanged confirmed rows within the five-second description window. Bag Space joins the 150 ms inventory batch, with fresh click validation. Window tools skip identical anchors and header rectangles while preserving native control discovery. The development profile adds interval and total work counters. No preferences or inventory records require migration.
+
+## December 25 memory optimization follow-up
+
+Auto Open remembers confirmed non-openable stacks and targets item retries after a complete bag walk. Scheduled supply checks reuse parsed item descriptions for up to five seconds while reading current quantities. Missing Buffs batches action changes and distinguishes supply updates from aura work. Quest Item Button rechecks candidate rows during movement and does a fresh search on click. Item Levels targets pending visible buttons when item data arrives. These changes require no new settings or saved data. Client comparison is pending.
+
 Suite Settings → Support → Visit Project Page selects the public CurseForge URL for copying. Optional tips are linked only at the bottom of the CurseForge description.
 
 December 25 follow-up shares simultaneous background bag reads and filters unrelated metadata and unit notifications. Action checks continue to use live slots. The development build offers opt-in `/wfsmemory profile` for per-module call counts and net heap changes alongside the memory watch timeline. Starting either mode replaces the previous memory recording and preserves the separate bank trace. No player settings or saved inventory format changed.
@@ -20,11 +119,13 @@ Pause flight estimates when taxi status is unavailable. Keep the route and depar
 
 One switch under Maps & Interface → World Map controls boats, zeppelins, the Deeprun Tram and flight paths. New profiles start off. Existing profiles with any timer enabled start on.
 
+All four modes show a bold destination above an inset teal progress bar on a rounded slate panel. The wider row determines the panel width. Boats, zeppelins and trams center orange “Arrives” or “Departs” in the left half and the gold time in the right half.
+
 Drag the visible timer with the left mouse button outside combat. All four modes share one position in the current profile. Ctrl-right-click restores the original top-center position.
 
 ### Flight path landing timer
 
-Keep the destination on the left, straight-line yards to the landing point in orange at the center and a gold “Landing in” countdown on the right. The countdown and teal progress line follow the flight route. Hide yardage when positions are unavailable, on different maps of the world, or when the estimate runs out. Dock timers keep their usual arrival and departure wording.
+Use “Arrive at Ironforge” as the pattern for known flight destinations. Center orange yardage in the left half of the track and the gold m:ss countdown in the right half. Both values are larger than the heading. The countdown and teal fill follow the flight route. Center the time when yardage is unavailable or the estimate runs out. Boat and zeppelin headings name the outbound destination followed by “Boat Docks” or “Zeppelin Tower”. Keep “Arrives” and “Departs” for boarding timers. Omit the approximation sign throughout.
 
 Show the destination and estimated landing time on a confirmed taxi ride. Turning timers on during a flight uses the current booking when available. Without a booking, show an estimate for the next stop only when movement identifies the route, otherwise show ETA unknown. Count all connections until the player requests an early landing, then show the next stop. Retain the active itinerary across UI reloads and clear it when landing or disabling the option.
 
@@ -38,7 +139,7 @@ Show the shared countdown only on the boarding arms at Orgrimmar, Undercity and 
 
 ### Boat arrival timer
 
-At the boarding end of a supported pier, show one destination and estimated arrival, then the estimated time left to board. Shift-click at arrival to correct that route until reload. No channel traffic or other addon required.
+Show the destination and countdown as the player approaches the berth. At Auberdine, wait until the player leaves the shared intersection. Facing out from town, the left branch serves Menethil Harbor, the right serves Rut’theran Village and straight ahead serves Stormwind. Shift-click at arrival to correct that route until reload. No channel traffic or other addon required.
 
 ## 1.0.43 release candidate
 

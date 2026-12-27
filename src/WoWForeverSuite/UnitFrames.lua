@@ -197,7 +197,12 @@ end
 function UnitFrames:Refresh()
     if not Enabled() then return end
     if InCombatLockdown() then
-        Suite.AfterCombat("unitFrames", function() self:Refresh() end)
+        if Suite.pending.unitFrames then
+            if Suite.CountActivity then Suite.CountActivity("skinMerge_unitFrames") end
+        else
+            Suite.AfterCombat("unitFrames", function() self:Refresh() end)
+        end
+        -- Already tracked health bars still repaint on each identity change.
     else
         if not self.unitHook and type(UnitFrameHealthBar_SetUnit) == "function" then
             self.unitHook = true

@@ -291,7 +291,10 @@ function View:Build()
     for _,event in ipairs({"SPELLS_CHANGED","SPELL_DATA_LOAD_RESULT","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do
         pcall(panel.RegisterEvent,panel,event)
     end
-    panel:SetScript("OnEvent",function(_,event)
+    panel:SetScript("OnEvent",function(_,event,id)
+        if event=="SPELL_DATA_LOAD_RESULT" and self.cachedLearned and self.cachedLearned.complete
+            and Suite.IsReadable(id) and type(id)=="number" and id>0 and id%1==0
+            and not (Buffs.pendingSpells and Buffs.pendingSpells[id]) and not Buffs.bookDirty then return end
         if event=="SPELLS_CHANGED" or event=="SPELL_DATA_LOAD_RESULT" then self.cachedLearned=nil;self:Queue()
         elseif self.mode and GUI.page=="buffs" and GUI.frame and GUI.frame:IsShown() then
             self:Cancel();self:Refresh()

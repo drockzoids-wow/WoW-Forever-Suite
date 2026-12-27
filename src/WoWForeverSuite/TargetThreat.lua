@@ -85,7 +85,10 @@ end
 
 function Threat:Queue(layout)
     if not self.active or not Enabled() then return end
-    if layout then self.layoutWanted = true end
+    if layout then
+        if Suite.CountActivity then Suite.CountActivity("threatLayoutRequest") end
+        self.layoutWanted = true
+    end
     if self.work or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
     local work = {}; self.work = work
     self.timer = C_Timer.NewTimer(0.05, function()
@@ -153,7 +156,11 @@ function Threat:Layout(main)
     local nativeScale, parentScale = Read(owner.GetEffectiveScale, owner), Read(UIParent.GetEffectiveScale, UIParent)
     if not Number(nativeScale, 0.01, 100) or not Number(parentScale, 0.01, 100) then self.positioned = nil; return end
     local scale = nativeScale / parentScale
-    if self.positioned and self.anchor == anchor and self.below == top and self.scale == scale then return end
+    if self.positioned and self.anchor == anchor and self.below == top and self.scale == scale then
+        if Suite.CountActivity then Suite.CountActivity("threatLayoutSame") end
+        return
+    end
+    if Suite.CountActivity then Suite.CountActivity("threatLayoutChanged") end
     local level = Read(owner.GetFrameLevel, owner)
     if Number(level, 0, 10000) then square:SetFrameLevel(math.floor(level) + 4) end
     square:SetScale(scale); square:ClearAllPoints()
@@ -173,10 +180,13 @@ end
 function Threat:Prepare()
     if not self.active or not Enabled() then return end
     if InCombatLockdown() then
-        Suite.AfterCombat("targetThreatLayout", function() self:Prepare() end)
+        if not Suite.pending.targetThreatLayout then
+            Suite.AfterCombat("targetThreatLayout", function() self:Prepare() end)
+        elseif Suite.CountActivity then Suite.CountActivity("threatLayoutMerged") end
         self:Update(); return
     end
     Suite.pending.targetThreatLayout = nil
+    if Suite.CountActivity then Suite.CountActivity("threatPrepare") end
     self.layoutWanted = nil
     local owner = TargetFrame
     local main = Main(owner)

@@ -287,6 +287,26 @@ do
     equal(historyCalls, beforeHistory, "current meters do not repeatedly allocate fight-history lists")
     equal(created, beforeFrames, "burst refresh uses only the existing viewport pool")
     equal(#timers, 0, "refresh leaves no idle polling worker")
+    local startQueries = #calls
+    meters.events:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", Enum.DamageMeterType.DamageDone)
+    Flush()
+    equal(#calls - startQueries, 1, "a damage update leaves the healing window alone")
+    meters.events:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", Enum.DamageMeterType.Dps)
+    meters.events:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", Enum.DamageMeterType.Hps)
+    Flush()
+    equal(#calls - startQueries, 3, "mixed rate updates include both total windows")
+    meters.events:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", Enum.DamageMeterType.DamageDone)
+    meters.events:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", Secret())
+    Flush()
+    equal(#calls - startQueries, 5, "a restricted event broadens the queued update")
+    local savedMetric = Suite.db.meterWindows[2].metric
+    Suite.db.meterWindows[2].metric = Suite.db.meterWindows[1].metric
+    local beforeShared = #calls
+    meters:Refresh()
+    equal(#calls - beforeShared, 1, "identical live sessions share one native snapshot")
+    meters:Refresh()
+    equal(#calls - beforeShared, 2, "the next refresh fetches live data again")
+    Suite.db.meterWindows[2].metric = savedMetric
     second.fightID = 77
     meters:Refresh()
     equal(historyCalls, beforeHistory + 1, "a selected historical fight still validates the native retained list")
@@ -1630,6 +1650,9 @@ do
     duration = 127; meters.clockTimer.callback()
     equal(first.duration.text, "2:07", "combat clock advances without damage events")
     equal(#calls, beforeTicks, "clock tick does not allocate full combat-session snapshots")
+    local reads = durationCalls
+    meters:RefreshDuration(first, nil, first.durationMetric, { scheduled = true })
+    equal(durationCalls, reads, "scheduled redraw reuses the live clock between ticks")
     duration = Secret(); meters:Refresh()
     equal(first.duration.nativeSecret, duration, "restricted session duration uses native formatting")
     equal(first.duration.nativeFormat, "%.0fs", "hidden session duration requires no Lua arithmetic")

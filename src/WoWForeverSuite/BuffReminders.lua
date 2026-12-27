@@ -43,8 +43,15 @@ end
 function Extra:Warning(duration)
     return Number(duration) and duration >= 1800 and Suite.db.missingBuffWarning or 15
 end
-function Extra:Due(seconds)
-    if Number(seconds) and seconds > 0 then self.nextDue = math.min(self.nextDue or math.huge, seconds) end
+function Extra:Due(seconds, reason)
+    if not Number(seconds) or seconds <= 0 then return end
+    if not self.nextDue then self.timedDue, self.dueReason = nil, nil end
+    local range = reason == "Outgoing" or reason == "Incoming" or reason == "Hidden"
+    if not range then self.timedDue = math.min(self.timedDue or math.huge, seconds) end
+    if not self.nextDue or seconds < self.nextDue or seconds == self.nextDue and not range then
+        self.nextDue, self.dueReason = seconds, reason or "Aura"
+    end
+    if Suite.CountActivity then Suite.CountActivity("buffDue_" .. (reason or "Aura")) end
 end
 function Extra:AuraRecord(aura)
     return { name = aura.name, id = aura.spellId,
@@ -96,7 +103,7 @@ function Extra:CoatingState(record)
     if info.remainingTimeMs == 0 then return true end
     local seconds = info.remainingTimeMs / 1000
     if Suite.db.missingBuffExpiry and seconds <= Suite.db.missingBuffWarning then return true, seconds end
-    if Suite.db.missingBuffExpiry then self:Due(seconds - Suite.db.missingBuffWarning + 0.05) end
+    if Suite.db.missingBuffExpiry then self:Due(seconds - Suite.db.missingBuffWarning + 0.05, "Weapon") end
     return false
 end
 function Extra:CoatingItem(snapshot, entry, slot)
@@ -131,29 +138,51 @@ function Extra:ChooseCoating(entry)
         end
     end
 end
-function Extra:Prepare(pass)
+function Extra:UsesCoatings()
+    if not Suite.db.missingBuffWeapons then return false end
+    for _, entry in ipairs(Suite.macroDB and Suite.macroDB.entries or {}) do
+        if entry.recipe == "mainhand" or entry.recipe == "offhand" then return true end
+    end
+    return false
+end
+
+function Extra:Prepare(pass, reuseDescriptors, context)
     if InCombatLockdown() or not Enabled() then return end
     self.combatSlots, self.combatSlotLabels = 0, {}
     self.combatFallback = {}
-    if Suite.CombatBuffs then Suite.CombatBuffs:Prepare() end
+    local native = Suite.CombatBuffs
+    if native and (not reuseDescriptors or native.metadataDirty or native.layoutPending or native.suspended) then
+        if Suite.CountActivity then
+            Suite.CountActivity(native.metadataDirty and "buffPrepareMetadata" or native.layoutPending and "buffPrepareLayout"
+                or native.suspended and "buffPrepareSuspended" or "buffPrepareRefresh")
+        end
+        reuseDescriptors = false
+        native:Prepare(context)
+    elseif native then
+        native:SetLeadingRows(0)
+        if Suite.CountActivity then Suite.CountActivity("buffDescriptorReuse") end
+    end
     local buffs = Suite.MissingBuffs
+    local previous = reuseDescriptors and self.watches
     self.watches, self.coatings, self.poisons = nil, nil, nil
     if not Suite.db.missingBuffCombat and not Suite.db.missingBuffWeapons then return end
-    self.watches, self.coatings = {}, {}
+    self.watches, self.coatings = previous or {}, {}
     local fishing = buffs:FishingPoleEquipped()
     if Suite.db.missingBuffCombat then
         if buffs.bookDirty then buffs.learned, buffs.learnedComplete = buffs:Learned(); buffs.bookDirty = false end
         local class
         if type(UnitClass) == "function" then local ok, _, token = pcall(UnitClass, "player"); if ok and Text(token) then class = token end end
         if class then
-            for _, family in ipairs(buffs:Families(class, buffs.learned or {})) do
-                local catalog = family.catalog
-                -- Prepare an imbue even with a pole equipped so an in-combat
-                -- weapon swap can show the passive reminder without rebuilding.
-                if family.spell and (catalog.combat or catalog.weapon)
-                    and not catalog.custom and not catalog.outOfCombatOnly
-                    and ((not catalog.group or catalog.upkeep) and Suite.db.missingBuffClass or catalog.group and Suite.db.missingBuffSelf or catalog.group and Suite.db.missingBuffOutgoing) then
-                    self.watches[#self.watches + 1] = family
+            if not previous then
+                for _, family in ipairs(buffs:Families(class, buffs.learned or {}, context)) do
+                    local catalog = family.catalog
+                    -- Prepare an imbue even with a pole equipped so an in-combat
+                    -- weapon swap can show the passive reminder without rebuilding.
+                    if family.spell and (catalog.combat or catalog.weapon)
+                        and not catalog.custom and not catalog.outOfCombatOnly
+                        and ((not catalog.group or catalog.upkeep) and Suite.db.missingBuffClass or catalog.group and Suite.db.missingBuffSelf or catalog.group and Suite.db.missingBuffOutgoing) then
+                        self.watches[#self.watches + 1] = family
+                    end
                 end
             end
             if not fishing and class == "ROGUE" and Suite.db.missingBuffClass then
@@ -175,7 +204,7 @@ function Extra:Prepare(pass)
             end
         end
     end
-    if not fishing and Suite.db.missingBuffWeapons then
+    if not fishing and self:UsesCoatings() then
         if buffs.itemsDirty or not buffs.items then buffs.items = Suite.MacroItems:Scan(pass); buffs.itemsDirty = false end
         local snapshot = buffs.items
         if snapshot and not snapshot.incomplete then
@@ -280,19 +309,46 @@ function Extra:AddCombatPoisons(entries)
     end
 end
 function Extra:Cancel()
-    self.token, self.combatToken = nil, nil
-    if self.deadline then self.deadline:Cancel(); self.deadline = nil end
-    if self.combatTimer then self.combatTimer:Cancel(); self.combatTimer = nil end
+    self.lastCooldown, self.cooldownBagOnly, self.cooldownActionOnly = nil, nil, nil
+    if self.cooldownTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelReminder") end
+        self.cooldownTimer:Cancel(); self.cooldownTimer = nil
+    end
+    self.token = nil
+    if self.deadline then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelReminder") end
+        self.deadline:Cancel(); self.deadline = nil
+    end
+    if self.combatTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelReminder") end
+        self.combatTimer:Cancel(); self.combatTimer = nil
+    end
 end
 function Extra:Schedule()
-    if self.deadline then self.deadline:Cancel(); self.deadline = nil end
+    if self.deadline then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelReminder") end
+        self.deadline:Cancel(); self.deadline = nil
+    end
     if not Enabled() or not self.nextDue or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
     local token = {}; self.token = token
+    if Suite.CountActivity then Suite.CountActivity("timerStartReminder") end
+    local reason = self.dueReason or "Other"
     self.deadline = C_Timer.NewTimer(math.max(0.2, self.nextDue), function()
         if self.token ~= token then return end
         self.deadline = nil
         if ActiveCombat() then self:RefreshCombat()
-        elseif Enabled() and not InCombatLockdown() then Suite.MissingBuffs:Refresh() end
+        elseif Enabled() and not InCombatLockdown() then
+            if Suite.CountActivity then Suite.CountActivity("buffDeadline_" .. reason) end
+            local buffs = Suite.MissingBuffs
+            if (reason == "Outgoing" or reason == "Incoming" or reason == "Hidden")
+                and buffs:StableRanges() then
+                if Suite.CountActivity then Suite.CountActivity("buffRangeOnly") end
+                self:Schedule()
+            else
+                if Suite.CountActivity then Suite.CountActivity("buffDeadlineFull") end
+                buffs:Refresh(nil, false, true, "buffCollectDeadline")
+            end
+        end
     end)
 end
 function Extra:Names(entry)
@@ -349,6 +405,7 @@ function Extra:CombatAuras(family, unit)
     local getter = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
     if type(getter) ~= "function" then return end
     local secrets = C_Secrets or {}
+    if Suite.CountActivity then Suite.CountActivity("buffCombatAuraScan") end
     local auras = { records = {} }
     for name in pairs(family.names) do
         local permitted
@@ -385,7 +442,13 @@ function Extra:CombatUnits()
     end
     return result
 end
+local function InRange(spell, unit)
+    if Suite.CountActivity then Suite.CountActivity("buffRange") end
+    return Call(C_Spell and C_Spell.IsSpellInRange, spell, unit) == true
+end
+
 function Extra:RefreshCombat(event)
+    if Suite.CountActivity then Suite.CountActivity("buffCombat") end
     local buffs, native = Suite.MissingBuffs, Suite.CombatBuffs
     -- Range can change without aura events. Reuse the cancellable combat
     -- worker; never rebuild or inspect native aura widgets during combat.
@@ -405,38 +468,41 @@ function Extra:RefreshCombat(event)
         return
     end
     self.nextDue = nil
-    local entries, units = {}, self:CombatUnits()
+    local entries, units = {}, nil
     local fishing = Suite.MissingBuffs:FishingPoleEquipped()
     for _, family in ipairs(self.watches or {}) do
-        local names, remaining = {}, nil
-        local coveredByNative = native and native.coverage[family.key]
-        for _, member in ipairs(units) do
-            local catalog = family.catalog
-            local selfFilter = (not catalog.group or catalog.upkeep) and Suite.db.missingBuffClass or catalog.group and Suite.db.missingBuffSelf
-            if not coveredByNative and not (fishing and catalog.weapon)
-                and Suite.MissingBuffs:Relevant(catalog,ClassForBuffs(member.unit),family.spell.root or family.spell.id) and (member.player and selfFilter or not member.player and catalog.group and Suite.db.missingBuffOutgoing)
-                and (member.player or Call(C_Spell and C_Spell.IsSpellInRange, family.spell.id, member.unit) == true)
-                and (not Suite.MissingBuffs:PartyOnly(catalog,family.spell.root or family.spell.id) or member.party) then
-                local auras = not catalog.weapon and self:CombatAuras(family, member.unit) or nil
-                local present, seconds
-                if catalog.weapon then
-                    if self:HasCoating(16) then present = true
-                    else
-                        present = Suite.MissingBuffs:Weapon(16, Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand, true)
-                        if present == true then
-                            local weapon = Call(GetInventoryItemID, "player", 16)
-                            local needed, remaining = self:CoatingState({ slot = 16, weapon = weapon })
-                            if needed == true and remaining then present, seconds = false, remaining end
+        if not (native and native.coverage[family.key]) then
+            if Suite.CountActivity then Suite.CountActivity("buffFallbackFamily") end
+            units = units or self:CombatUnits()
+            local names, remaining = {}, nil
+            for _, member in ipairs(units) do
+                local catalog = family.catalog
+                local selfFilter = (not catalog.group or catalog.upkeep) and Suite.db.missingBuffClass or catalog.group and Suite.db.missingBuffSelf
+                if not (fishing and catalog.weapon)
+                    and Suite.MissingBuffs:Relevant(catalog,ClassForBuffs(member.unit),family.spell.root or family.spell.id) and (member.player and selfFilter or not member.player and catalog.group and Suite.db.missingBuffOutgoing)
+                    and (member.player or InRange(family.spell.id, member.unit))
+                    and (not Suite.MissingBuffs:PartyOnly(catalog,family.spell.root or family.spell.id) or member.party) then
+                    local auras = not catalog.weapon and self:CombatAuras(family, member.unit) or nil
+                    local present, seconds
+                    if catalog.weapon then
+                        if self:HasCoating(16) then present = true
+                        else
+                            present = Suite.MissingBuffs:Weapon(16, Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand, true)
+                            if present == true then
+                                local weapon = Call(GetInventoryItemID, "player", 16)
+                                local needed, remaining = self:CoatingState({ slot = 16, weapon = weapon })
+                                if needed == true and remaining then present, seconds = false, remaining end
+                            end
                         end
+                    elseif Suite.db.missingBuffExpiry then present, seconds = self:Presence(family, auras)
+                    elseif auras then
+                        present = #auras.records > 0
                     end
-                elseif Suite.db.missingBuffExpiry then present, seconds = self:Presence(family, auras)
-                elseif auras then
-                    present = #auras.records > 0
+                    if present == false then names[#names + 1] = member.name; if seconds then remaining = math.max(remaining or 0, seconds) end end
                 end
-                if present == false then names[#names + 1] = member.name; if seconds then remaining = math.max(remaining or 0, seconds) end end
             end
+            if #names > 0 then entries[#entries + 1] = { family = family, spell = family.spell, names = names, remaining = remaining } end
         end
-        if #names > 0 then entries[#entries + 1] = { family = family, spell = family.spell, names = names, remaining = remaining } end
     end
     if not fishing then
         self:AddCoatings(entries)
@@ -459,7 +525,7 @@ function Extra:RefreshCombat(event)
             button:ClearAllPoints(); button:SetPoint("TOPLEFT", self.combatFrame, "TOP", x, y)
             button.icon:SetTexture(entry.spell.icon)
             Suite.Theme:HUDText(button.countdown, math.max(11, math.floor(size * 0.36)))
-            self:Due(Timers:Expiry(button, entry.remaining))
+            self:Due(Timers:Expiry(button, entry.remaining), "CombatExpiry")
         end
         Suite.MissingBuffs:UpdateButtonCooldown(button)
         button:SetShown(entry ~= nil)
@@ -472,35 +538,82 @@ function Extra:RefreshCombat(event)
 end
 function Extra:ScheduleCombat(delay)
     if ActiveCombat() and not self.combatTimer and C_Timer and C_Timer.NewTimer then
-        local token = {}; self.combatToken = token
-        self.combatTimer = C_Timer.NewTimer(delay, function()
-            if self.combatToken ~= token then return end
+        local timer
+        if Suite.CountActivity then Suite.CountActivity("timerStartReminder") end
+        timer = C_Timer.NewTimer(delay, function()
+            if self.combatTimer ~= timer then return end
             self.combatTimer = nil; self:RefreshCombat()
         end)
+        self.combatTimer = timer
     end
 end
 function Extra:IsCooldownEvent(event)
     return event == "SPELL_UPDATE_COOLDOWN" or event == "ACTIONBAR_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN"
 end
 
-function Extra:UpdateCombatCooldowns(cooldownEvent, rebind)
+function Extra:UpdateCombatCooldowns(cooldownEvent, rebind, bagOnly, actionOnly)
     if not ActiveCombat() then return end
+    if Suite.CountActivity then Suite.CountActivity("cooldownPass") end
+    local batch = self.freeBatch or {}
+    self.freeBatch, batch.bagOnly, batch.actionOnly = nil, bagOnly, actionOnly
+    if actionOnly and Suite.CountActivity then Suite.CountActivity("cooldownActionPass") end
+    if Suite.CountActivity then Suite.CountActivity(bagOnly and "cooldownBagPass" or "cooldownFullPass") end
     for _, button in ipairs(self.combatButtons) do
-        if button.entry then Suite.MissingBuffs:UpdateButtonCooldown(button, cooldownEvent, rebind) end
+        if button.entry then Suite.MissingBuffs:UpdateButtonCooldown(button, cooldownEvent, rebind, batch) end
     end
-    if Suite.CombatBuffs then Suite.CombatBuffs:UpdateCooldowns(cooldownEvent, rebind) end
+    if Suite.CombatBuffs and not bagOnly then Suite.CombatBuffs:UpdateCooldowns(cooldownEvent, rebind, batch)
+    elseif bagOnly and Suite.CountActivity then Suite.CountActivity("cooldownNativeSkip") end
+    for i = 1, batch.used or 0 do batch[i] = nil end
+    batch.used, batch.bagOnly, batch.actionOnly = nil, nil, nil
+    self.freeBatch = batch
 end
 
 function Extra:OnEvent(event)
     if self:IsCooldownEvent(event) then
-        self:UpdateCombatCooldowns(true)
+        if Suite.CountActivity then Suite.CountActivity("cooldown_" .. event) end
+        if not ActiveCombat() then return end
+        -- Keep the first update immediate and sample the final state of a burst.
+        local now = Call(GetTime)
+        local bagOnly = event == "BAG_UPDATE_COOLDOWN"
+        local actionOnly = event == "ACTIONBAR_UPDATE_COOLDOWN"
+        if self.cooldownTimer then
+            self.cooldownBagOnly = self.cooldownBagOnly and bagOnly
+            self.cooldownActionOnly = self.cooldownActionOnly and actionOnly
+            if Suite.CountActivity then Suite.CountActivity("cooldownMerged") end
+        elseif Number(now) and Number(self.lastCooldown) and now >= self.lastCooldown
+            and now - self.lastCooldown < 0.05 and C_Timer and C_Timer.NewTimer then
+            self.cooldownBagOnly, self.cooldownActionOnly = bagOnly, actionOnly
+            local timer
+            if Suite.CountActivity then Suite.CountActivity("timerStartReminder") end
+            timer = C_Timer.NewTimer(0.05, function()
+                if self.cooldownTimer ~= timer then return end
+                self.cooldownTimer, self.lastCooldown = nil, Call(GetTime)
+                local itemsOnly = self.cooldownBagOnly
+                local actionsOnly = self.cooldownActionOnly
+                self.cooldownBagOnly, self.cooldownActionOnly = nil, nil
+                self:UpdateCombatCooldowns(true, false, itemsOnly, actionsOnly)
+            end)
+            self.cooldownTimer = timer
+        else
+            self.lastCooldown = now
+            self:UpdateCombatCooldowns(true, false, bagOnly, actionOnly)
+        end
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
         self:Cancel(); self:RefreshCombat(event)
         return
     end
-    if Suite.CombatBuffs then Suite.CombatBuffs:RefreshVisibility(event) end
+    -- Native aura widgets update themselves. Batch ordinary aura bursts
+    -- through the existing combat worker, keeping identity events immediate.
+    if event == "UNIT_AURA" and ActiveCombat() and C_Timer and C_Timer.NewTimer then
+        self:ScheduleCombat(0.15)
+        return
+    end
+    if Suite.CombatBuffs then
+        if event == "PLAYER_REGEN_ENABLED" or InCombatLockdown() then Suite.CombatBuffs:RefreshVisibility(event)
+        elseif Suite.CountActivity then Suite.CountActivity("buffPeaceVisibilitySkip") end
+    end
     if not Enabled() then return end
     if event == "PLAYER_REGEN_ENABLED" then
         self:Cancel(); if self.combatFrame then self.combatFrame:Hide() end; return
@@ -531,7 +644,7 @@ end
 function Extra:Apply()
     if self.combatFrame then self.combatFrame:Hide() end
     if not Enabled() then
-        self:Cancel(); self.combatToken = nil
+        self:Cancel()
         self.watches, self.coatings, self.poisons = nil, nil, nil; Suite.pending.buffOptions = nil
         return
     end

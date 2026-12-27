@@ -224,7 +224,7 @@ function Bank:RequestItem(id)
     end
 end
 
-function Bank:Scan(bankType)
+function Bank:Scan(bankType, reader)
     if not self.bankOpen or not C_Bank or not C_Container or not Enum or not Enum.BankType
         or not C_Bank.CanViewBank or not C_Bank.FetchPurchasedBankTabIDs
         or not C_Bank.FetchNumPurchasedBankTabs or not C_Bank.FetchPurchasedBankTabData
@@ -265,7 +265,7 @@ function Bank:Scan(bankType)
             end
         end
         for slot = 1, size do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local info = (reader or C_Container.GetContainerItemInfo)(bag, slot)
             if not Suite.IsReadable(info) then return nil, "Restricted bank slot" end
             if info == nil then
                 local id = C_Container.GetContainerItemID(bag, slot)
@@ -323,22 +323,53 @@ local function Aggregate(snapshot)
     return result
 end
 
-function Bank:Capture()
+local function CompareTabs(old, snapshot)
+    if not Suite.CountWork then return end
+    local changed = 0
+    local tabs = type(old) == "table" and type(old.tabs) == "table" and old.tabs
+    for index, tab in ipairs(snapshot.tabs) do
+        local prior = tabs and tabs[index]
+        local same = type(prior) == "table" and prior.bag == tab.bag and prior.size == tab.size and type(prior.slots) == "table"
+            and prior.name == tab.name and prior.icon == tab.icon and prior.link == tab.link
+        if same then
+            for slot = 1, tab.size do
+                local a, b = prior.slots[slot], tab.slots[slot]
+                if a ~= b and (type(a) ~= "table" or not b or a.id ~= b.id or a.count ~= b.count or a.link ~= b.link
+                    or a.isBound ~= b.isBound or a.quality ~= b.quality or a.icon ~= b.icon or a.name ~= b.name) then
+                    same = false; break
+                end
+            end
+        end
+        if not same then changed = changed + 1 end
+    end
+    if tabs and #tabs > #snapshot.tabs then changed = changed + #tabs - #snapshot.tabs end
+    if changed > 0 then Suite.CountWork("bankChangedTabs", changed)
+    elseif tabs then Suite.CountWork("bankDuplicateView") end
+end
+
+function Bank:Capture(pass)
     if not Suite.db.offlineBank or not self.bankOpen then return end
     local character, accounts, region = self:Context()
     if not character then return end
+    self.viewsComplete = nil
     self:CaptureLayout(character)
     local types = Enum and Enum.BankType
     if not types or not Integer(types.Character, 0, 2) or not Integer(types.Account, 0, 2) then return end
-    local personal, personalReason = self:Scan(types.Character)
-    local account, accountReason = self:Scan(types.Account)
+    local personal, personalReason = self:Scan(types.Character, pass and pass.read)
+    local account, accountReason = self:Scan(types.Account, pass and pass.read)
+    self.viewsComplete = personal and account and true or nil
     if personal then
+        CompareTabs(character.bankView, personal)
         character.bankView = personal
-        character.bank = Aggregate(personal) or character.bank
+        local totals = Aggregate(personal)
+        if totals and pass then pass.personal = true end
+        character.bank = totals or character.bank
     end
     if account then
+        CompareTabs(accounts[region], account)
         accounts[region] = account
         local totals = Aggregate(account)
+        if totals and pass then pass.account = true end
         if totals then Suite.Inventory:Database().accountBanks[region] = totals end
     end
     if Suite.InventorySearch then Suite.InventorySearch:InventoryChanged() end
@@ -851,17 +882,26 @@ end
 
 function Bank:Schedule(delay)
     if self.timer or not Suite.db.offlineBank or not C_Timer or not C_Timer.NewTimer then return end
-    self.timer = C_Timer.NewTimer(delay or 0.15, function()
+    local function Run(pass)
         self.timer = nil
+        if pass and pass.read and Suite.CountActivity then Suite.CountActivity("bankSharedPass") end
         if not Suite.db.offlineBank then return end
         if self.bankOpen then self:WatchLayout() end
-        if self:Capture() then self:RetryCapture() end
+        if self:Capture(pass) then self:RetryCapture() end
         if Visible(self.frame) then self:Refresh() end
-    end)
+    end
+    if delay then self.timer = C_Timer.NewTimer(delay, function() Run() end)
+    else self.timer = Suite.Inventory:QueueRead(Run, true) end
 end
 
-function Bank:OnEvent(event)
+function Bank:OnEvent(event, id)
     if not Suite.db.offlineBank then return end
+    if event == "ITEM_DATA_LOAD_RESULT" then
+        local needed = self.bankOpen and (not self.viewsComplete or not Integer(id, 1, 2147483647) or self.requested[id])
+            or Visible(self.frame)
+        if Suite.CountItemLoad then Suite.CountItemLoad("OfflineBank", needed) end
+        if not needed then return end
+    elseif event ~= "MODIFIER_STATE_CHANGED" then self.viewsComplete = nil end
     if event == "MODIFIER_STATE_CHANGED" then
         if self.hovered and self.hovered.bankItem then self:ShowTooltip(self.hovered) end
         return
@@ -890,7 +930,10 @@ function Bank:OnEvent(event)
         if self.frame then self.frame:Hide() end
     end
     self.captureRetries = 0
-    if self.bankOpen or Visible(self.frame) then self:Schedule() end
+    if self.bankOpen or Visible(self.frame) then
+        if Suite.CountActivity then Suite.CountActivity("bankTrigger_" .. event) end
+        self:Schedule()
+    end
 end
 
 function Bank:Apply()
@@ -936,7 +979,7 @@ function Bank:Apply()
         if not Suite.db.offlineBank or self.active then return end
         if not self.events then
             self.events = CreateFrame("Frame")
-            self.events:SetScript("OnEvent", function(_, event) self:OnEvent(event) end)
+            self.events:SetScript("OnEvent", function(_, event, id) self:OnEvent(event, id) end)
         end
         for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BAG_UPDATE_DELAYED",
             "PLAYERBANKSLOTS_CHANGED", "PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED", "BANK_TABS_CHANGED",

@@ -1,5 +1,13 @@
 # Forever Suite
 
+## 1.0.45 — December 26, 2026
+
+- **Missing Buffs** checks whether party members have moved into range without repeatedly scanning the whole group. Reminders also update more efficiently when buffs expire, combat ends or you change action bar shortcuts.
+- **Transport timers** now show the destination above a progress bar. Flights show distance and time remaining when available. Boat, zeppelin and tram timers distinguish arrivals from departures.
+- **Profession Leveling** shows how many reagents you can use and how many more you need for each recipe in your open profession. Other guides label saved supplies as **Recorded**. Shopping totals still include recorded supplies on alts.
+- Reduced repeated bag and bank scans after looting and moving items. Auto Open waits while supported merchant, bank, mail, trade and auction windows are open.
+- Reduced background work during combat and when opening the World Map, updating damage meters or changing equipment.
+
 ## 1.0.44 — December 25, 2026
 
 - **Transport timers** in World Map settings show estimated arrivals for boats, zeppelins and the Deeprun Tram, plus flight destinations and landing times. Drag the timer to move it. Shift-click when a ship or tram arrives to correct that route until reload.

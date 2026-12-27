@@ -429,7 +429,10 @@ function Rules:Open(owner)
         frame:SetScript("OnHide", function() self:HideTooltip(); frame:UnregisterAllEvents(); frame.item:ClearFocus(); frame.reserve:ClearFocus(); self.confirmRemove = nil end)
         frame:SetScript("OnEvent", function(_, event, id, success)
             if event ~= "ITEM_DATA_LOAD_RESULT" then self:Refresh(); return end
-            if not Int(id, 1, 2147483647) or not Read(success, "boolean") or not success then return end
+            if not Int(id, 1, 2147483647) or not Read(success, "boolean") or not success then
+                if Suite.CountItemLoad then Suite.CountItemLoad("ItemRules", false) end
+                return
+            end
             -- Keep draft inputs, status and tooltip ownership intact during a late load.
             if id == self.selectedID then UpdateEditing(frame, id) end
             for index, button in ipairs(frame.rows) do
@@ -437,9 +440,11 @@ function Rules:Open(owner)
                 if button.itemID == id and row and row.id == id and row.pendingName then
                     local name = Call(C_Item and C_Item.GetItemNameByID, id)
                     if Text(name) then row.title, row.pendingName = name, false; button:SetText(name) end
+                    if Suite.CountItemLoad then Suite.CountItemLoad("ItemRules", true) end
                     return
                 end
             end
+            if Suite.CountItemLoad then Suite.CountItemLoad("ItemRules", id == self.selectedID) end
         end)
         frame:Hide()
     end

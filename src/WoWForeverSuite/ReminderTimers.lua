@@ -9,16 +9,19 @@ end
 
 local function CooldownInfo(id)
     if not C_Spell or type(C_Spell.GetSpellCooldown) ~= "function" then return end
+    if Suite.CountActivity then Suite.CountActivity("cooldownSpellRead") end
     local ok, info = pcall(C_Spell.GetSpellCooldown, id)
     if ok and Suite.IsReadable(info) and type(info) == "table" then return info end
 end
 
 local function CooldownDuration(id, actionSlot, ignoreGCD)
     if actionSlot and C_ActionBar and type(C_ActionBar.GetActionCooldownDuration) == "function" then
+        if Suite.CountActivity then Suite.CountActivity("cooldownActionRead") end
         local ok, duration = pcall(C_ActionBar.GetActionCooldownDuration, actionSlot, ignoreGCD)
         if ok and Suite.IsReadable(duration) and duration then return duration end
     end
     if not id or not C_Spell or type(C_Spell.GetSpellCooldownDuration) ~= "function" then return end
+    if Suite.CountActivity then Suite.CountActivity("cooldownSpellRead") end
     local ok, duration = pcall(C_Spell.GetSpellCooldownDuration, id, ignoreGCD)
     if ok and Suite.IsReadable(duration) then return duration end
 end
@@ -30,6 +33,7 @@ end
 
 local function ItemCooldown(itemID)
     if not C_Item or type(C_Item.GetItemCooldown) ~= "function" then return end
+    if Suite.CountActivity then Suite.CountActivity("cooldownItemRead") end
     local ok, start, duration, enabled = pcall(C_Item.GetItemCooldown, itemID)
     if ok and Suite.IsReadable(enabled) and (enabled == true or enabled == 1)
         and Number(start) and Number(duration) and duration > 0 and TimeLeft(start, duration, 1) then
@@ -88,6 +92,7 @@ function Timers:ActiveSpellCooldown(id, onGCD, widget, actionSlot, actionOnGCD)
     local actionOwnCooldown = actionOnGCD == false
         or gcd and Suite.IsReadable(gcd.isActive) and gcd.isActive == false
     if actionSlot and actionOwnCooldown and C_ActionBar and type(C_ActionBar.GetActionCooldown) == "function" then
+        if Suite.CountActivity then Suite.CountActivity("cooldownActionRead") end
         local ok, result = pcall(C_ActionBar.GetActionCooldown, actionSlot)
         if ok and Suite.IsReadable(result) and type(result) == "table" then info = result end
     end
@@ -133,19 +138,60 @@ function Timers:Swipe(owner, start, duration, rate)
     elseif swipe.start ~= start or swipe.duration ~= duration or swipe.rate ~= rate then
         swipe.start, swipe.duration, swipe.rate = start, duration, rate
         swipe:SetCooldown(start, duration, rate)
+        if Suite.CountActivity then Suite.CountActivity("cooldownValueWrite") end
         swipe:Show()
-    end
+    elseif Suite.CountActivity then Suite.CountActivity("cooldownValueUnchanged") end
 end
 
-function Timers:UpdateCooldown(owner, spellID, onGCD, cooldownEvent, rebind, actionSlot, includeGCD, itemID)
+function Timers:UpdateCooldown(owner, spellID, onGCD, cooldownEvent, rebind, actionSlot, includeGCD, itemID, batch)
     local swipe = owner.cooldownSwipe
+    if not spellID and not itemID and not (swipe and (swipe.spellID or swipe.itemID or swipe.start)) then return end
+    -- An action-bar-only notification cannot change a spell-only source.
+    -- A binding change, mixed burst or spell/GCD notification still refreshes it.
+    if batch and batch.actionOnly and not rebind and spellID and not itemID and not actionSlot
+        and swipe and swipe.spellID == spellID and not swipe.actionSlot and not swipe.itemID
+        and swipe.includeGCD == includeGCD then
+        if Suite.CountActivity then Suite.CountActivity("cooldownUnboundSkip") end
+        return
+    end
+    if Suite.CountActivity and cooldownEvent then
+        Suite.CountActivity(actionSlot and "cooldownBoundTarget" or itemID and "cooldownLooseItem" or "cooldownLooseSpell")
+        if swipe and swipe.spellID == spellID and swipe.itemID == itemID and swipe.actionSlot == actionSlot then
+            Suite.CountActivity("cooldownSameSource")
+        end
+    end
     local start, duration, rate, itemSpell, native
     if (spellID or itemID) and swipe.SetCooldownFromDurationObject then
         if swipe.spellID == spellID and swipe.itemID == itemID and swipe.actionSlot == actionSlot and swipe.includeGCD == includeGCD
-            and not cooldownEvent and not rebind then return end
-        -- The native action knows whether the item participates in the GCD.
-        native = CooldownDuration(spellID, actionSlot, not includeGCD)
-    end
+            and not cooldownEvent and not rebind then
+            if Suite.CountActivity then Suite.CountActivity("cooldownIdentitySkip") end
+            return
+        end
+        -- Several recipients can use one spell. Share only a readable native
+        -- duration handle inside this synchronous group update.
+        -- Small flat list for this synchronous pass only. Native results may
+        -- change between notifications, including notifications in one frame.
+        local last = batch and batch.used or 0
+        for i = last, 5, -5 do
+            if batch[i-4] == spellID and batch[i-3] == actionSlot and batch[i-2] == itemID
+                and batch[i-1] == includeGCD then
+                native = batch[i]
+                if Suite.CountActivity then
+                    Suite.CountActivity("cooldownReuse")
+                    if i ~= last then Suite.CountActivity("cooldownNonAdjacent") end
+                end
+                break
+            end
+        end
+        if not native then
+            if Suite.CountActivity then Suite.CountActivity("cooldownCheck") end
+            native = CooldownDuration(spellID, actionSlot, not includeGCD)
+            if batch and native and last < 160 then
+                batch[last+1], batch[last+2], batch[last+3] = spellID, actionSlot, itemID
+                batch[last+4], batch[last+5], batch.used = includeGCD, native, last + 5
+            end
+        end
+    elseif Suite.CountActivity and (spellID or itemID) then Suite.CountActivity("cooldownCheck") end
     if itemID and not native then
         start, duration, rate = ItemCooldown(itemID)
         if not start then
@@ -154,6 +200,7 @@ function Timers:UpdateCooldown(owner, spellID, onGCD, cooldownEvent, rebind, act
         end
     end
     if native and pcall(swipe.SetCooldownFromDurationObject, swipe, native, true) then
+        if Suite.CountActivity then Suite.CountActivity("cooldownNativeWrite") end
         swipe.spellID, swipe.itemID, swipe.actionSlot, swipe.includeGCD = spellID, itemID, actionSlot, includeGCD
         swipe.start, swipe.duration, swipe.rate = nil, nil, nil
         swipe:Show()
@@ -174,6 +221,10 @@ end
 function Timers:Expiry(owner, remaining)
     -- Blizzard's buff frame formats fractional seconds as a whole number.
     local seconds = remaining and remaining > 0 and math.floor(remaining)
-    owner.countdown:SetText(seconds and tostring(seconds) or "")
+    if owner.expirySeconds ~= seconds or not owner.expirySet then
+        owner.expirySet, owner.expirySeconds = true, seconds
+        owner.countdown:SetText(seconds and tostring(seconds) or "")
+        if Suite.CountActivity then Suite.CountActivity("countdownWrite") end
+    end
     if seconds then return math.max(0.02, remaining - seconds) end
 end

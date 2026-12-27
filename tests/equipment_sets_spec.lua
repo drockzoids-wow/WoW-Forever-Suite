@@ -41,6 +41,22 @@ equal(sets.button:GetFrameLevel() > model:GetFrameLevel(), true, "button draws a
 equal(sets.button:GetFrameLevel() > itemLayer:GetFrameLevel(), true, "button draws above equipment artwork")
 ignored[0], ignored[16], ignored[17], ignored[18], ignored[20] = true, false, true, false, true
 ignored[4] = true -- Mixed selections always converge to ignored first.
+do
+    local timers, oldTimer = {}, C_Timer
+    C_Timer = { NewTimer = function(_, callback)
+        local t = { callback = callback, Cancel = function(self) self.cancelled = true end }
+        timers[#timers + 1] = t
+        return t
+    end }
+    for i = 1, 20 do sets:Queue("PaperDollItemSlotButton_Update") end
+    equal(#timers, 1, "slot update burst gets one equipment refresh")
+    timers[1].callback()
+    pane:Hide()
+    sets:Queue("PaperDollItemSlotButton_Update")
+    equal(#timers, 1, "hidden equipment pane schedules no slot work")
+    pane:Show()
+    C_Timer = oldTimer
+end
 sets.button.OnClick()
 equal(#writes, 16, "all sixteen eligible slots change once")
 equal(updates, 16, "native markers refresh once per eligible slot")

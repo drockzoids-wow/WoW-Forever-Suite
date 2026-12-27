@@ -132,6 +132,13 @@ equal(v.goldRate, -900000, "gold rate retains a negative net result")
 equal(v.remaining, 780, "remaining XP uses the current native maximum")
 equal(v.nextSeconds, 390, "time to level uses remaining XP at the session pace")
 equal(feature.labels[3].text, "-90.00g", "tracker identifies a negative gold rate clearly")
+do
+    local label = feature.labels[4]
+    local write = label.SetText
+    label.SetText = function() error("unchanged estimate rewritten") end
+    feature:Render()
+    label.SetText = write
+end
 equal(feature.labels[4].text, "~7m", "tracker rounds the estimate up to whole minutes")
 feature:Tooltip()
 equal(GameTooltip.owner, feature.frame, "leveling tooltip belongs only to the bar")

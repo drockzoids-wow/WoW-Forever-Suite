@@ -732,7 +732,13 @@ function Restock:ReviewVisit()
         self:Open(MerchantFrame, "all")
     end
 end
-function Restock:OnEvent(event)
+function Restock:OnEvent(event, id)
+    if event == "ITEM_DATA_LOAD_RESULT" then
+        local needed = self.job or self.frame and self.frame:IsShown()
+            and (not Int(id, 1, 2147483647) or self.requested and self.requested[id])
+        if Suite.CountItemLoad then Suite.CountItemLoad("Restock", needed) end
+        if not needed then return end
+    end
     if event == "MERCHANT_SHOW" then
         local guid = Call(UnitGUID, "npc")
         if self.visitOpen and Text(guid) and self.merchant == guid then return end
@@ -772,7 +778,7 @@ function Restock:Apply()
     Suite.AfterCombat("merchantRestock", function()
         if not self:Enabled() then return end
         if not self.events then
-            self.events = CreateFrame("Frame"); self.events:SetScript("OnEvent", function(_, event) self:OnEvent(event) end)
+            self.events = CreateFrame("Frame"); self.events:SetScript("OnEvent", function(_, event, id) self:OnEvent(event, id) end)
         end
         self.events:UnregisterAllEvents()
         for _, event in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "MERCHANT_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "ITEM_DATA_LOAD_RESULT", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UI_ERROR_MESSAGE" }) do self.events:RegisterEvent(event) end

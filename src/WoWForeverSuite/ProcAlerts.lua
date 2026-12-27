@@ -190,8 +190,10 @@ end
 function Alerts:CaptureCooldownFlags()
     -- isOnGCD is only authoritative in response to SPELL_UPDATE_COOLDOWN.
     -- Keep that public event snapshot; never classify restricted numeric times.
-    self.cooldownGCD = {}
+    local flags = self.cooldownGCD
+    for id in pairs(flags) do flags[id] = nil end
     local function Capture(id)
+        if Suite.CountActivity then Suite.CountActivity("procCooldownRead") end
         local info = Read(C_Spell and C_Spell.GetSpellCooldown, id)
         if Table(info) and Suite.IsReadable(info.isOnGCD) and type(info.isOnGCD) == "boolean" then
             self.cooldownGCD[id] = info.isOnGCD
@@ -370,6 +372,7 @@ function Alerts:ReactiveOpening(id, now, allowUsability)
 end
 
 function Alerts:Entries(inCombat)
+    if not self.victoryRush and (not inCombat or (#self.learned == 0 and not next(self.glows))) then return {} end
     local ids, seen, expiry, recharging = {}, {}, {}, {}
     local now = Read(GetTime)
     local stance = inCombat and WarriorStance()
@@ -469,6 +472,15 @@ end
 
 function Alerts:Paint()
     if not self.frame then return end
+    if Suite.CountActivity then Suite.CountActivity("procPaint") end
+    -- A follow-up or cooldown deadline may have beaten the queued paint.
+    -- It reads the same current state, including outstanding cooldown flags.
+    if self.timer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelProc") end
+        self.timer:Cancel()
+        self.timer, self.work = nil, nil
+        if Suite.CountActivity then Suite.CountActivity("procMerged") end
+    end
     -- This is a fixed input policy, never a saved option: only the out-of-combat
     -- placement preview accepts mouse input. Live icons and empty space pass it on.
     local preview = self.preview == true and not InCombatLockdown()
@@ -492,19 +504,38 @@ function Alerts:Paint()
             end
             -- These cells are ordinary unprotected frames. Only public entry counts
             -- drive layout; no native/secret visibility is inspected.
-            cell:ClearAllPoints()
-            cell:SetPoint("TOP", self.frame, "TOP", x, 0)
-            cell.icon:SetTexture(entry.icon); cell.name:SetText(entry.name)
-            cell.countdown:SetText(entry.countdown or "")
+            if cell.lastX ~= x then
+                cell.lastX = x
+                cell:ClearAllPoints()
+                cell:SetPoint("TOP", self.frame, "TOP", x, 0)
+            end
+            if cell.lastIcon ~= entry.icon or cell.lastName ~= entry.name then
+                cell.lastIcon, cell.lastName = entry.icon, entry.name
+                cell.icon:SetTexture(entry.icon); cell.name:SetText(entry.name)
+                if Suite.CountActivity then Suite.CountActivity("procRedraw") end
+            end
+            local text = entry.countdown or ""
+            if cell.lastText ~= text then
+                cell.lastText = text
+                cell.countdown:SetText(text)
+                if Suite.CountActivity then Suite.CountActivity("countdownWrite") end
+            end
             Timers:UpdateCooldown(cell, entry.id, self.cooldownGCD[entry.id], false,
                 self.repaintCooldowns or entry.id == VICTORY_RUSH and self.repaintVictory, entry.actionSlot)
             -- Match the native action bar's insufficient-power tint; always reset
             -- on reuse so recovered resources and previews regain full brightness.
-            if entry.insufficientPower then cell.icon:SetVertexColor(0.5, 0.5, 1)
-            else cell.icon:SetVertexColor(1, 1, 1) end
-            cell:Show()
+            local dim = entry.insufficientPower == true
+            if cell.dim ~= dim then
+                cell.dim = dim
+                if dim then cell.icon:SetVertexColor(0.5, 0.5, 1)
+                else cell.icon:SetVertexColor(1, 1, 1) end
+            end
+            if not cell.painted then cell:Show(); cell.painted = true end
             self:SetGlow(cell, not entry.recharging and not entry.suppressGlow)
-        else Timers:UpdateCooldown(cell); self:SetGlow(cell, false); cell:Hide() end
+        elseif cell.painted ~= false then
+            cell.painted = false
+            Timers:UpdateCooldown(cell); self:SetGlow(cell, false); cell:Hide()
+        end
     end
     if native then
         if useNative then
@@ -587,9 +618,18 @@ function Alerts:PrepareVictoryAura()
 end
 
 function Alerts:Cancel()
-    if self.timer then self.timer:Cancel(); self.timer = nil end
-    if self.followTimer then self.followTimer:Cancel(); self.followTimer = nil end
-    if self.cooldownTimer then self.cooldownTimer:Cancel(); self.cooldownTimer = nil end
+    if self.timer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelProc") end
+        self.timer:Cancel(); self.timer = nil
+    end
+    if self.followTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelProc") end
+        self.followTimer:Cancel(); self.followTimer = nil
+    end
+    if self.cooldownTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelProc") end
+        self.cooldownTimer:Cancel(); self.cooldownTimer = nil
+    end
     self.followWork, self.followAt, self.cooldownWork, self.cooldownAt = nil, nil, nil, nil
     self.work = nil
 end
@@ -603,6 +643,7 @@ function Alerts:Followup(victory)
         local now = Read(GetTime)
         if not Number(now) or not Number(self.followAt) or self.followAt <= now + 0.081 then return end
         -- Fresh activity may advance a distant retry, but can never postpone one.
+        if Suite.CountActivity then Suite.CountActivity("timerCancelProc") end
         self.followTimer:Cancel(); self.followTimer, self.followWork = nil, nil
     end
     -- Four checks at 80ms, 200ms, 500ms and 1.5s after a real event.
@@ -612,6 +653,7 @@ function Alerts:Followup(victory)
     local function Schedule()
         local now = Read(GetTime)
         self.followAt = Number(now) and now + steps[index] or nil
+        if Suite.CountActivity then Suite.CountActivity("timerStartProc") end
         self.followTimer = C_Timer.NewTimer(steps[index], function()
             if self.followWork ~= work then return end
             self.followTimer, self.followAt = nil, nil
@@ -619,6 +661,7 @@ function Alerts:Followup(victory)
                 or not allowOutsideCombat and Read(InCombatLockdown) ~= true then
                 self.followWork = nil; return
             end
+            if Suite.CountActivity then Suite.CountActivity("procFollowup") end
             self.lastEvent = "event follow-up"; self:Paint()
             index = index + 1
             if steps[index] then Schedule() else self.followWork = nil end
@@ -630,15 +673,22 @@ end
 function Alerts:WakeAtCooldownEnd(delay)
     local now = Read(GetTime)
     if not Number(delay) or not Number(now) then
-        if self.cooldownTimer then self.cooldownTimer:Cancel(); self.cooldownTimer = nil end
+        if self.cooldownTimer then
+            if Suite.CountActivity then Suite.CountActivity("timerCancelProc") end
+            self.cooldownTimer:Cancel(); self.cooldownTimer = nil
+        end
         self.cooldownWork, self.cooldownAt = nil, nil; return
     end
     local at = now + delay
     if self.cooldownTimer and math.abs(at - self.cooldownAt) < 0.02 then return end
-    if self.cooldownTimer then self.cooldownTimer:Cancel(); self.cooldownTimer = nil end
+    if self.cooldownTimer then
+        if Suite.CountActivity then Suite.CountActivity("timerCancelProc") end
+        self.cooldownTimer:Cancel(); self.cooldownTimer = nil
+    end
     self.cooldownWork, self.cooldownAt = nil, nil
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
     local work = {}; self.cooldownWork, self.cooldownAt = work, at
+    if Suite.CountActivity then Suite.CountActivity("timerStartProc") end
     self.cooldownTimer = C_Timer.NewTimer(delay, function()
         if self.cooldownWork ~= work then return end
         self.cooldownTimer, self.cooldownWork, self.cooldownAt = nil, nil, nil
@@ -654,6 +704,7 @@ function Alerts:Queue()
     if self.timer or not self.active then return end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then self:Paint(); return end
     local work = {}; self.work = work
+    if Suite.CountActivity then Suite.CountActivity("timerStartProc") end
     self.timer = C_Timer.NewTimer(0.03, function()
         if self.work ~= work then return end
         self.work, self.timer = nil, nil; self:Paint()
@@ -770,6 +821,7 @@ function Alerts:ResetPosition()
 end
 
 function Alerts:OnEvent(event, id, _, spellID)
+    if Suite.CountActivity then Suite.CountActivity("dispatchProc") end
     if event == "COMBAT_TEXT_UPDATE" then
         if Suite.IsReadable(id) and id == "SPELL_ACTIVE" then self:ReactionCombatText() end
         return
@@ -780,8 +832,24 @@ function Alerts:OnEvent(event, id, _, spellID)
         if not Suite.IsReadable(id) or type(id) ~= "string" then return end
         if id ~= "player" and not (event == "UNIT_COMBAT" and id == "target") then return end
     end
+    if event == "SPELL_DATA_LOAD_RESULT" and ID(id) and not self.requested[id] and not self.glows[id]
+        and id ~= VICTORY_RUSH and id ~= VICTORIOUS and id ~= OVERPOWER_AURA then
+        if Suite.CountActivity then Suite.CountActivity("procLoadIgnored") end
+        return
+    end
+    if event == "SPELL_UPDATE_COOLDOWN" and not self.victoryRush and #self.learned == 0 and not next(self.glows) then
+        for old in pairs(self.cooldownGCD) do self.cooldownGCD[old] = nil end
+        if Suite.CountActivity then Suite.CountActivity("procEventSkip") end
+        return
+    end
+    if (event == "UNIT_AURA" or event == "UNIT_POWER_UPDATE" or event == "UNIT_COMBAT"
+        or event == "SPELL_UPDATE_USABLE" or event == "ACTION_USABLE_CHANGED" or event == "SPELL_UPDATE_USES"
+        or event == "ACTIONBAR_SLOT_CHANGED" or event == "ACTIONBAR_UPDATE_COOLDOWN")
+        and not self.victoryRush and (not InCombatLockdown() or #self.learned == 0 and not next(self.glows)) then
+        if Suite.CountActivity then Suite.CountActivity("procEventSkip") end
+        return
+    end
     if event == "UNIT_AURA" then
-        if not self.victoryRush and (not InCombatLockdown() or #self.learned == 0 and not next(self.glows)) then return end
         self.lastEvent = event
         self.repaintVictory = self.victoryRush
         self:Queue(); self:Followup(true); return
@@ -872,7 +940,11 @@ function Alerts:OnEvent(event, id, _, spellID)
         end
     end
     self:Queue()
-    if event ~= "SPELL_DATA_LOAD_RESULT" then self:Followup() end
+    -- A resource change still gets the regular queued check. Leave existing
+    -- reaction retries alone instead of starting another four checks.
+    if event == "UNIT_POWER_UPDATE" then
+        if Suite.CountActivity then Suite.CountActivity("procRetrySkip") end
+    elseif event ~= "SPELL_DATA_LOAD_RESULT" then self:Followup() end
 end
 
 function Alerts:Status()

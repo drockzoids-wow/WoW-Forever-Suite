@@ -109,7 +109,10 @@ function Sets:Discover()
     pane:HookScript("OnHide", function() self:Refresh() end)
     for _, name in ipairs({ "PaperDollEquipmentManagerPane_Update", "PaperDollItemSlotButton_Update",
         "PaperDollFrame_ClearIgnoredSlots", "PaperDollFrame_IgnoreSlotsForSet" }) do
-        if type(_G[name]) == "function" then hooksecurefunc(name, function() self:Refresh() end) end
+        if type(_G[name]) == "function" then
+            local source = name
+            hooksecurefunc(name, function() self:Queue(source) end)
+        end
     end
     if GearManagerPopupFrame then
         GearManagerPopupFrame:HookScript("OnShow", function() self:Refresh() end)
@@ -117,8 +120,35 @@ function Sets:Discover()
     end
 end
 
+-- A native paper doll update can fire once per slot even with the
+-- manager closed. The pane's show hook and clicks always read live state.
+function Sets:Queue(source)
+    if self.changing or not self:Enabled() then return end
+    if Suite.CountActivity then Suite.CountActivity("setTrigger_" .. source) end
+    local visible = self.pane and self.pane:IsVisible()
+    if not Suite.IsReadable(visible) or not visible then
+        if Suite.CountActivity then Suite.CountActivity("setHiddenSkip") end
+        return
+    end
+    if self.refreshTimer or Suite.pending.equipmentSetToggle then
+        if Suite.CountActivity then Suite.CountActivity("setRefreshMerged") end
+        return
+    end
+    if InCombatLockdown() or not C_Timer or not C_Timer.NewTimer then self:Refresh(); return end
+    self.refreshTimer = C_Timer.NewTimer(0, function()
+        self.refreshTimer = nil
+        if self:Enabled() then self:Refresh() end
+    end)
+end
+
 function Sets:Refresh()
     if self.changing then return end
+    if self.refreshTimer then self.refreshTimer:Cancel(); self.refreshTimer = nil end
+    if InCombatLockdown() and Suite.pending.equipmentSetToggle then
+        if Suite.CountActivity then Suite.CountActivity("setRefreshMerged") end
+        return
+    end
+    if Suite.CountActivity then Suite.CountActivity("setRefresh") end
     Suite.AfterCombat("equipmentSetToggle", function()
         if self:Enabled() then self:Discover() end
         if not self.button then return end
@@ -140,7 +170,11 @@ function Sets:Apply()
     if self:Enabled() then
         if not self.events then
             self.events = CreateFrame("Frame")
-            self.events:SetScript("OnEvent", function() self:Refresh() end)
+            self.events:SetScript("OnEvent", function(_, event)
+                if Suite.CountActivity then Suite.CountActivity("setTrigger_" .. event) end
+                if event == "ADDON_LOADED" and self.button then return end
+                self:Refresh()
+            end)
         end
         self.events:RegisterEvent("ADDON_LOADED")
         self.events:RegisterEvent("PLAYER_REGEN_ENABLED")

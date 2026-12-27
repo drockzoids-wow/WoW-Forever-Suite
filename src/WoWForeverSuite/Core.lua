@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.44"
+Suite.version = "1.0.45"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -174,6 +174,8 @@ end
 
 function Suite.AfterCombat(key, callback)
     if InCombatLockdown() then
+        if Suite.CountActivity then Suite.CountActivity("workDeferred") end
+        if Suite.CountDeferred then Suite.CountDeferred(key, Suite.pending[key] and "replace" or "queue") end
         Suite.pending[key] = callback
         return false
     end
@@ -270,6 +272,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
         Suite.GUI:RegisterSettings()
         if name == "Blizzard_WorldMap" then Suite.WorldMap:Apply() end
     elseif event == "PLAYER_ENTERING_WORLD" then
+        if Suite.CountActivity then Suite.CountActivity("worldEntryStart") end
         Suite.Leveling:OnWorld(name, second)
         Suite.Setup:OnLogin()
         Suite.Mail:PromptContactRuleset()
@@ -279,7 +282,11 @@ events:SetScript("OnEvent", function(_, event, name, second)
     elseif event == "PLAYER_REGEN_ENABLED" then
         local pending = Suite.pending
         Suite.pending = {}
-        for key, callback in pairs(pending) do RunOperation(key, callback) end
+        for key, callback in pairs(pending) do
+            if Suite.CountActivity then Suite.CountActivity("workReleased") end
+            if Suite.CountDeferred then Suite.CountDeferred(key, "run") end
+            RunOperation(key, callback)
+        end
         if Suite.GUI.page == "setup" then Suite.GUI:RefreshSetup() end
     elseif event == "PLAYER_REGEN_DISABLED" then
         if Suite.GUI.page == "setup" then Suite.GUI:RefreshSetup() end

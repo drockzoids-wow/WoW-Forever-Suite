@@ -51,17 +51,30 @@ local function Land()
     equal(WoWForeverSuiteCharDB.activeFlight, nil, "clear landed flight")
 end
 Start(4)
-equal(bar.title:GetText(), "Darkshire", "final destination")
+equal(bar.title:GetText(), "Arrive at Darkshire", "final destination")
 bar:OnMouseDown("LeftButton")
 bar:OnDragStart()
 bar:OnDragStop()
 equal(bar.point[1], "CENTER", "flight bar can be moved during a taxi ride")
-equal(bar.time:GetText(), "Landing in ~4:27", "include all legs")
+equal(bar.time:GetText(), "4:27", "include all legs")
 equal(bar.distance:GetText(), "5000 yd", "straight line to final stop while time includes all legs")
 equal(bar.distance:IsShown(), true, "booked flight shows yardage")
-equal(bar.distance.point[1], "CENTER", "distance stays centered independently of title length")
+equal(bar.phase:IsShown(), false, "flight hides boarding phase")
+equal(bar.title.point[1], "TOP", "destination centered above progress")
+local function CheckHalves()
+    local quarter = (bar.width - 10) / 4
+    equal(bar.distance.justifyH, "CENTER", "center yardage text")
+    equal(bar.time.justifyH, "CENTER", "center clock text")
+    equal(bar.distance.point[2], -quarter, "yardage centered in left half")
+    equal(bar.time.point[2], quarter, "clock centered in right half")
+    equal(bar.distance.width, bar.time.width, "equal value columns")
+end
+CheckHalves()
+equal(bar.fill.width, bar.width - 10, "flight starts with full inset progress")
 equal(bar.distance.textColor[2] < bar.time.textColor[2], true, "orange yardage and gold time are distinct")
-equal(bar.title.width + bar.distance.width + bar.time.width + 20 < bar.width, true, "separate columns leave room for gaps")
+equal(bar.distance.width + bar.time.width + 20 <= bar.width and bar.width < 160, true, "compact flight row with gap and margins")
+equal(bar.distance.width >= #"12345 yd" * 7.5 and bar.time.width >= #"12:34" * 7.5, true, "long distance and time fit")
+equal(bar.time.fontSize > bar.title.fontSize and bar.distance.fontSize == bar.time.fontSize, true, "flight values lead the heading")
 local ticker = flight.distanceTicker
 equal(ticker.delay, 0.1, "distance refreshes ten times a second")
 equal(transport.timer.delay, 0.5, "flight checks keep their slower cadence")
@@ -71,14 +84,17 @@ equal(bar.distance:GetText(), "4995 yd", "movement updates yards independently o
 world = 1
 ticker.callback()
 equal(bar.distance:IsShown(), false, "unrelated worlds have no direct distance")
+equal(bar.time.point[1], "BOTTOM", "center time without yardage")
+equal(bar.time.point[2], 0, "standalone clock at midpoint")
+equal(bar.time.width, bar.title.width, "standalone clock has room for status messages")
 world, x = 0, {secret=true}
 ticker.callback()
 equal(bar.distance:IsShown(), false, "restricted position hides distance")
 x, y = -9429, 2639
 now = now + 10
 TaxiRequestEarlyLanding()
-equal(bar.title:GetText(), "Sentinel Hill", "get off before first connection")
-equal(bar.time:GetText(), "Landing in ~1:08", "early landing retains elapsed time")
+equal(bar.title:GetText(), "Arrive at Sentinel Hill", "get off before first connection")
+equal(bar.time:GetText(), "1:08", "early landing retains elapsed time")
 equal(bar.distance:GetText(), "2000 yd", "early landing immediately switches to first stop")
 equal(ticker.cancelled, true, "previous destination ticker cancelled")
 TaxiRequestEarlyLanding()
@@ -114,7 +130,7 @@ do
     UnitOnTaxi = original
     transport.timer.callback()
     equal(bar:IsShown(), true, "the next readable poll restores the flight bar without a reload")
-    equal(bar.time:GetText(), "Landing in ~2:57", "recovery retains the original departure time")
+    equal(bar.time:GetText(), "2:57", "recovery retains the original departure time")
     UnitOnTaxi = function() return nil end
     Reload()
     equal(WoWForeverSuiteCharDB.activeFlight ~= nil, true, "unavailable world-entry status preserves the saved itinerary")
@@ -123,34 +139,34 @@ do
     equal(transport.timer, nil, "persistent failures stop polling until a transport event")
     UnitOnTaxi = original
     bar:OnEvent("PLAYER_STARTED_MOVING")
-    equal(bar.title:GetText(), "Darkshire", "taxi confirmation recovers the final destination")
+    equal(bar.title:GetText(), "Arrive at Darkshire", "taxi confirmation recovers the final destination")
     equal(bar.distance:GetText(), "4000 yd", "recovery uses current position")
     Land()
     Start(4)
     now = now + 90
 end
 Reload()
-equal(bar.title:GetText(), "Darkshire", "reload on second leg")
+equal(bar.title:GetText(), "Arrive at Darkshire", "reload on second leg")
 x, y = -7633, 162
 TaxiRequestEarlyLanding()
-equal(bar.title:GetText(), "Lakeshire", "request after connection")
-equal(bar.time:GetText(), "Landing in ~1:56", "second stop remaining time")
+equal(bar.title:GetText(), "Arrive at Lakeshire", "request after connection")
+equal(bar.time:GetText(), "1:56", "second stop remaining time")
 Reload()
-equal(bar.title:GetText(), "Lakeshire", "early landing survives reload")
+equal(bar.title:GetText(), "Arrive at Lakeshire", "early landing survives reload")
 equal(bar.distance:GetText(), "3000 yd", "reloaded early landing uses the new destination")
 Land()
 Start(4)
 now = now + 71
 UnitPosition = function() return -10536, 1032, 0, 0 end
 TaxiRequestEarlyLanding()
-equal(bar.title:GetText(), "Lakeshire", "second leg position corrects slow clock")
+equal(bar.title:GetText(), "Arrive at Lakeshire", "second leg position corrects slow clock")
 Land()
 UnitPosition = Position
 x, y = -9429, 2639
 fast = true
 Start(2)
 TaxiRequestEarlyLanding()
-equal(bar.time:GetText(), "Landing in ~1:05", "Frequent Flier direct route")
+equal(bar.time:GetText(), "1:05", "Frequent Flier direct route")
 equal(bar.distance:GetText(), "2000 yd", "flight speed does not change direct distance")
 now = now + 70
 transport:Poll()
@@ -172,7 +188,7 @@ equal(flight.distanceTicker, nil, "disabling transport cancels distance ticker")
 Suite.db.transportTimers = true
 transport:Apply()
 equal(bar:IsShown(), true, "reenable on taxi")
-equal(bar.title:GetText(), "Sentinel Hill", "recover active booking")
+equal(bar.title:GetText(), "Arrive at Sentinel Hill", "recover active booking")
 Land()
 Suite.db.transportTimers = false
 transport:Apply()
@@ -184,10 +200,10 @@ equal(WoWForeverSuiteCharDB.activeFlight, nil, "no saved trip while off")
 airborne, now = true, now + 90
 Suite.db.transportTimers = true
 transport:Apply()
-equal(bar.title:GetText(), "Darkshire", "enable after takeoff retains final destination")
-equal(bar.time:GetText(), "Landing in ~2:57", "late enable deducts elapsed flight")
+equal(bar.title:GetText(), "Arrive at Darkshire", "enable after takeoff retains final destination")
+equal(bar.time:GetText(), "2:57", "late enable deducts elapsed flight")
 TaxiRequestEarlyLanding()
-equal(bar.title:GetText(), "Lakeshire", "late enable supports next stop")
+equal(bar.title:GetText(), "Arrive at Lakeshire", "late enable supports next stop")
 Land()
 airborne = true
 local samples = 0
@@ -203,13 +219,24 @@ now = now + 1
 UnitPosition = function() return -9989, 674, 0, 0 end
 transport:Poll()
 equal(bar.title:GetText(), "Next stop", "identify current leg only")
-equal(bar.time:GetText(), "Landing in ~0:30", "remaining time to next stop")
+equal(bar.time:GetText(), "0:30", "remaining time to next stop")
 equal(bar.distance:GetText(), "737 yd", "sampled leg shows straight-line distance to next stop")
 equal(bar.distance:IsShown(), true, "matching a route reveals yardage")
 Land()
-bar:SetFlightLayout(false)
+local long = "A very long flight destination name"
+bar:SetTravelLayout(true, long)
+bar:ShowYards(true)
+bar:SetProgress(1, 60)
+CheckHalves()
+equal(bar.title.width >= bar.title:GetUnboundedStringWidth(), true, "wide destination expands the heading")
+bar:SetTravelLayout(false, "Auberdine Boat Docks")
+bar:SetProgress(30, 60)
+equal(bar.fill.width, (bar.width - 10) / 2, "dock fill uses new inset width")
+equal(bar.time.point[2], (bar.width - 10) / 4, "dock clock in right half after flight")
+equal(bar.title.point[1], "TOP", "dock keeps heading above progress")
 equal(bar.distance:IsShown(), false, "dock layout drops flight yardage")
-equal(bar.time.textColor[1], Suite.Theme.accent[1], "dock countdown returns to the Suite accent")
+equal(bar.phase:IsShown(), true, "dock restores phase after flight")
+equal(bar.phase.textColor[2] < bar.time.textColor[2], true, "orange phase and gold countdown")
 Suite.db.transportTimers = false
 transport:Apply()
 flight.hooked = nil

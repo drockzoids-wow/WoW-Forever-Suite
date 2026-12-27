@@ -420,7 +420,9 @@ end
 function Supplies:QueueRefresh(event, itemID)
     if not self.frame or not self.frame:IsShown() or InCombatLockdown() then return end
     if event == "ITEM_DATA_LOAD_RESULT" then
-        if not Integer(itemID, 1, 2147483647) or not self.requested or not self.requested[itemID] then return end
+        local needed = Integer(itemID, 1, 2147483647) and self.requested and self.requested[itemID]
+        if Suite.CountItemLoad then Suite.CountItemLoad("ReleaseTools", needed) end
+        if not needed then return end
     elseif event ~= "BAG_UPDATE_DELAYED" or not self:Enabled() then return end
     if self.refreshTimer then return end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then self:Refresh(); return end

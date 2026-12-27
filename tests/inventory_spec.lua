@@ -21,7 +21,7 @@ local function TimerCount()
     for _, timer in ipairs(timers) do if not timer.cancelled then count = count + 1 end end
     return count
 end
-local function Fire(event) inventory.events.OnEvent(inventory.events, event) end
+local function Fire(event, ...) inventory.events.OnEvent(inventory.events, event, ...) end
 local function Hover(data, tooltip)
     tooltip = tooltip or Frame()
     tips:Item(tooltip, data)
@@ -254,7 +254,11 @@ bags[6], bags[7], bags[13] = nil, nil, nil
 Flush()
 equal(first.bank, lastBank, "closing bank cannot erase its last snapshot")
 equal(Suite.db.inventory.accountBanks[110], lastAccount, "closing bank retains the shared snapshot")
+local beforeBurst = #timers
 for _ = 1, 500 do Fire("BAG_UPDATE_DELAYED") end
+equal(#timers - beforeBurst, 2, "a loot burst gets at most one extension")
+timers[beforeBurst+1].callback()
+equal(TimerCount(), 1, "a late original callback leaves the extended pass pending")
 equal(TimerCount(), 1, "inventory event bursts share one cancellable timer")
 bags[0][2].stackCount = 2; bags[0][3] = nil
 Flush()
@@ -284,6 +288,11 @@ lastBags = first.bags
 bags[0].pending = { [3] = 888 }
 Fire("BAG_UPDATE_DELAYED"); Flush()
 equal(first.bags, lastBags, "occupied slot with loading data preserves complete previous bags")
+for i = 1, 100 do Fire("ITEM_DATA_LOAD_RESULT", 900 + i) end
+equal(TimerCount(), 0, "unrelated metadata bursts leave the known blocking slot pending")
+Fire("ITEM_DATA_LOAD_RESULT", 888)
+equal(TimerCount(), 1, "matching load retries the blocked inventory read")
+Flush()
 bags[0].pending = nil
 bags[0][3] = Item(888, 4)
 Fire("ITEM_DATA_LOAD_RESULT"); Flush()

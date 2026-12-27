@@ -11,6 +11,9 @@ test('release guard requires removal of temporary logging and TOC references', (
     fs.writeFileSync(path.join(directory, 'Core.lua'), 'local addonName, Suite = ...\n');
     assert.doesNotThrow(() => checkRelease(directory));
     for (const [name, contents] of [
+      ['TestLegacyGuide.lua', '-- test guide'],
+      ['WoWForeverSuite_Camelot.toc', 'TestLegacyGuide.lua'],
+      ['Other.lua', 'SLASH_WFSTESTLEGACY1 = "/wfslegacy"'],
       ['TestDiagnostics.lua', '-- disabled test file still must be removed'],
       ['WoWForeverSuite.toc', 'Core.lua\nTestDiagnostics.lua\n'],
       ['WoWForeverSuite.toc', '## SavedVariables: WoWForeverSuiteDB, WoWForeverSuiteTestDiagnosticsDB\n'],

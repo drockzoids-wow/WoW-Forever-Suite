@@ -56,6 +56,35 @@ items[3]={itemID=5523,stackCount=1,hasLoot=false,isLocked=false,guid="clam"}
 tooltips[3]={id=5523,lines={{leftText="Small Barnacled Clam"},{leftText=ITEM_OPENABLE}}}
 equal(open:Candidate(0,3).id,5523,"native openable clam is recognized without the loot flag")
 local english=ITEM_OPENABLE
+do
+    local original = tooltips[3]
+    C_Item.IsItemDataCachedByID = function() return true end
+    tooltips[3] = { id=5523, dataInstanceID=812, lines={{leftText="Item"},{leftText="Description"}} }
+    local before = tipReads
+    open:Candidate(0,3,false,{})
+    open:Candidate(0,3,false,{})
+    equal(tipReads, before+1, "unchanged confirmed negatives reuse the tooltip result")
+    open.active=true
+    open:OnEvent("ITEM_DATA_LOAD_RESULT",5523,true)
+    open:Candidate(0,3,false,{})
+    equal(tipReads,before+1,"duplicate successful item loads preserve confirmed negatives")
+    C_Item.IsItemDataCachedByID = nil
+    open:OnEvent("PLAYER_REGEN_DISABLED")
+    open:Candidate(0,3,false,{})
+    open:OnEvent("LOOT_CLOSED")
+    open:Candidate(0,3,false,{})
+    equal(tipReads,before+1,"loot closure and combat preserve confirmed stack checks")
+    items[3].guid="replacement"
+    open:Candidate(0,3,false,{})
+    equal(tipReads, before+2, "same item in a different physical stack is rechecked")
+    tooltips[3].lines[2].leftText=ITEM_OPENABLE
+    equal(open:Candidate(0,3,true).id,5523,"manual inspection bypasses negative cache")
+    open.active=true
+    open:OnEvent("TOOLTIP_DATA_UPDATE",812)
+    equal(open:Candidate(0,3,false,{}).id,5523,"matching tooltip updates retire a negative classification")
+    open:Cancel();open.active=nil
+    items[3].guid="clam";tooltips[3]=original
+end
 ITEM_OPENABLE="<Zum Öffnen rechtsklicken>";tooltips[3].lines[2].leftText=ITEM_OPENABLE
 equal(open:Candidate(0,3).id,5523,"opening prompt comparison uses the client's localized text")
 ITEM_OPENABLE=english;tooltips[3].lines[2].leftText=ITEM_OPENABLE
@@ -158,11 +187,73 @@ Drain();Drain();equal(#calls,2,"settling timer cannot retry failed unchanged con
 equal(Pending(),0,"finished scan leaves no idle polling timers")
 C_Container.GetContainerItemID=function(_,slot) return items[slot] and items[slot].itemID end
 open:Queue(); Drain()
+do
+    local sizes, info, ids = C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo, C_Container.GetContainerItemID
+    local otherReads = 0
+    C_Container.GetContainerNumSlots=function(bag) return bag == 1 and 2 or sizes(bag) end
+    C_Container.GetContainerItemInfo=function(bag,slot)
+        if bag==1 then otherReads=otherReads+1; return nil end
+        return info(bag,slot)
+    end
+    C_Container.GetContainerItemID=function(bag,slot) if bag==0 then return ids(bag,slot) end end
+    open:Queue(); Drain()
+    otherReads=0
+    open:Queue(100)
+    open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
+    equal(otherReads,0,"a metadata retry mixed with known changes preserves unrelated bags")
+    open.tooltipWait = { [987654] = 100 }
+    open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
+    equal(otherReads,0,"settled Auto Open skips an unchanged bag")
+    equal(open.tooltipWait[987654],100,"partial scans preserve unresolved tooltip subscriptions for carried items")
+    local index = open.carried
+    open:OnEvent("LOOT_CLOSED")
+    open:OnEvent("BAG_UPDATE",0)
+    open:OnEvent("LOOT_CLOSED")
+    open:OnEvent("BAG_UPDATE_DELAYED")
+    open:OnEvent("UNIT_SPELLCAST_CHANNEL_STOP","player")
+    equal(open.carried,index,"ordinary loot closures retain the completed bag index")
+    equal(Pending(),1,"loot, settled bags and channel completion share a worker")
+    Drain()
+    equal(otherReads,0,"overlapping loot events still skip unchanged bags")
+    local before = open.carried
+    SetCombat(true); open:OnEvent("PLAYER_REGEN_DISABLED")
+    open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED")
+    equal(open.carried,before,"settled combat entry retains the completed index")
+    equal(Pending(),0,"combat bag signals do not schedule opening")
+    SetCombat(false); open:OnEvent("PLAYER_REGEN_ENABLED"); Drain()
+    equal(otherReads,0,"combat recovery rechecks dirty bags and skips unchanged ones")
+    SetCombat(true); open:OnEvent("PLAYER_REGEN_DISABLED")
+    open:OnEvent("BAG_UPDATE",{secret=true}); open:OnEvent("BAG_UPDATE_DELAYED")
+    SetCombat(false); open:OnEvent("PLAYER_REGEN_ENABLED"); Drain()
+    equal(otherReads>=2,true,"uncertain combat changes force a full recovery walk")
+    otherReads=0
+    open:OnEvent("BAG_UPDATE",{secret=true}); open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
+    equal(otherReads>=2,true,"unreadable bag notifications force a full walk")
+    C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo, C_Container.GetContainerItemID = sizes,info,ids
+    open:Queue(); Drain()
+end
 open:OnEvent("ITEM_DATA_LOAD_RESULT",9999)
 equal(Pending(),0,"unrelated item loads do not rescan completed carried slots")
+open:OnEvent("CURSOR_CHANGED")
+open:OnEvent("ITEM_UNLOCKED",16)
+equal(Pending(),0,"cursor movement and equipment unlocks skip settled bags")
+local beforeUnlock = reads
+open:OnEvent("ITEM_UNLOCKED",0,1); Drain()
+equal(reads-beforeUnlock,1,"bag unlock checks only the known stack")
+cursor="item";open:OnEvent("BAG_UPDATE_DELAYED");Drain()
+cursor=nil;open:OnEvent("CURSOR_CHANGED")
+equal(Pending(),1,"cursor release resumes a blocked bag change")
+Drain()
 open:OnEvent("ITEM_DATA_LOAD_RESULT",100)
 equal(Pending(),1,"carried items still receive metadata retries")
+local priorReads = reads
 Drain()
+equal(reads-priorReads,1,"a metadata retry only reads matching slots")
+open:OnEvent("ITEM_DATA_LOAD_RESULT",100)
+open:OnEvent("BAG_UPDATE_DELAYED")
+priorReads = reads
+Drain()
+equal(reads-priorReads >= 4,true,"a bag change upgrades a pending metadata retry to a complete walk")
 C_Container.GetContainerItemID=nil
 open:OnEvent("UNIT_SPELLCAST_STOP","target")
 open:OnEvent("UNIT_SPELLCAST_CHANNEL_STOP",{secret=true})
@@ -266,7 +357,11 @@ open:OnEvent("LOOT_CLOSED");Drain();Suite.Print=originalPrint;targeting=false
 local beforePause=#calls
 items[2].stackCount=3;open:Queue();SetCombat(true);Drain()
 equal(#calls,beforePause,"tooltip-only clams keep the combat pause")
-SetCombat(false);_G.MerchantFrame={IsShown=function()return true end};open:Queue();Drain()
+SetCombat(false);_G.MerchantFrame={IsShown=function()return true end};open:Queue()
+equal(Pending(),0,"a visible merchant parks the worker before a timer is allocated")
+open:OnEvent("MERCHANT_CLOSED")
+equal(Pending(),1,"close schedules a live check even before the merchant finishes hiding")
+Drain()
 equal(#calls,beforePause,"tooltip-only clams keep the vendor pause")
 _G.MerchantFrame=nil;open:Queue();Suite.db.autoOpenContainers=false;open:Apply();Drain()
 equal(#calls,beforePause,"disable cancels a queued clam opening")

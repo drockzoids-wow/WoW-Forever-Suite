@@ -218,6 +218,14 @@ infos[999] = { name = "Another class proc", iconID = 123 }
 glows[999] = true
 alerts:OnEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 999); Flush()
 equal(alerts.cells[1].name.text, "Another class proc", "native glows support arbitrary class spells")
+do
+    local icon = alerts.cells[1].icon
+    local write, writes = icon.SetTexture, 0
+    icon.SetTexture = function(...) writes = writes + 1; return write(...) end
+    alerts:Paint()
+    equal(writes, 0, "unchanged proc art skips repeated texture writes")
+    icon.SetTexture = write
+end
 usable[999], power[999] = false, true; alerts:OnEvent("UNIT_POWER_UPDATE", "player"); Flush()
 equal(alerts.frame:IsShown(), true, "native highlighted proc remains visible with insufficient power")
 equal(alerts.cells[1].icon.tint[1], 0.5, "native highlighted proc also receives resource tint")
@@ -302,6 +310,10 @@ usable[11585], cooldowns[11585] = false, { isEnabled = true, isActive = false, d
 SetCombat(true); alerts:OnEvent("PLAYER_REGEN_DISABLED")
 Advance(2)
 equal(alerts.followTimer, nil, "event follow-ups finish instead of polling idle combat")
+alerts:OnEvent("UNIT_POWER_UPDATE", "player"); Advance(0.04)
+equal(alerts.followTimer, nil, "power checks do not restart the retry chain")
+alerts:OnEvent("SPELL_DATA_LOAD_RESULT", 888888)
+equal(alerts.timer, nil, "unrelated load completions skip proc evaluation")
 alerts:OnEvent("SPELL_UPDATE_USABLE")
 Advance(0.04)
 equal(alerts.frame:IsShown(), false, "initial event can precede server readiness")

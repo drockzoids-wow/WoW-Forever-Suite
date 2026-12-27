@@ -505,7 +505,9 @@ function Search:OnEvent(event, id)
     elseif event == "GLOBAL_MOUSE_DOWN" then
         if self.owner and Read(self.owner, "IsMouseOver") ~= true and Read(self.popup, "IsMouseOver") ~= true then self:Dismiss() end
     elseif event == "ITEM_DATA_LOAD_RESULT" then
-        if Integer(id, 1, 2147483647) and self.requested[id] then self.metadata[id] = nil; self:Schedule() end
+        local needed = Integer(id, 1, 2147483647) and self.requested[id]
+        if Suite.CountItemLoad then Suite.CountItemLoad("Search", needed) end
+        if needed then self.metadata[id] = nil; self:Schedule() end
     elseif event == "BANKFRAME_OPENED" or event == "BANK_TABS_CHANGED" then
         C_Timer.After(0, function() if not self.shuttingDown then self:Discover() end end)
     else

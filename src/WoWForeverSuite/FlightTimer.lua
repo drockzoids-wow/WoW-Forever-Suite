@@ -562,7 +562,7 @@ end
 function Flight:StopDistance(bar)
     if self.distanceTicker then self.distanceTicker:Cancel(); self.distanceTicker = nil end
     self.landingPoint, self.lastYards = nil, nil
-    bar.distance:Hide()
+    bar:ShowYards(false)
 end
 
 local function DirectYards(point)
@@ -582,12 +582,12 @@ local function UpdateYards(bar)
     if yards == Flight.lastYards then return end
     Flight.lastYards = yards
     if yards then bar.distance:SetText(yards .. " yd") end
-    bar.distance:SetShown(yards ~= nil)
+    bar:ShowYards(yards ~= nil)
 end
 
 local function Countdown(bar, title, remaining, duration, key)
     local seconds = math.ceil(remaining)
-    bar.title:SetText(title)
+    bar:SetTravelLayout(true, title)
     if remaining > 0 then
         local point = Landing(key)
         if point ~= Flight.landingPoint or not Flight.distanceTicker then
@@ -600,12 +600,12 @@ local function Countdown(bar, title, remaining, duration, key)
                 end
             end
         end
-        bar.time:SetText(string.format("Landing in ~%d:%02d", math.floor(seconds / 60), seconds % 60))
+        bar.time:SetText(string.format("%d:%02d", math.floor(seconds / 60), seconds % 60))
     else
         Flight:StopDistance(bar)
         bar.time:SetText("Landing soon")
     end
-    bar.track:Update(math.max(0, remaining), duration)
+    bar:SetProgress(remaining, duration)
 end
 
 function Flight:EstimateLeg(bar, now)
@@ -640,10 +640,10 @@ function Flight:EstimateLeg(bar, now)
     if remaining and remaining > 0 and now - estimate.time <= 6 then
         Countdown(bar, "Next stop", remaining, estimate.duration, estimate.key)
     else
-        bar.title:SetText("Flight in progress")
+        bar:SetTravelLayout(true, "Flight in progress")
         self:StopDistance(bar)
         bar.time:SetText("ETA unknown")
-        bar.track:Hide()
+        bar.fill:Hide()
     end
     bar:Show()
     return true
@@ -670,7 +670,6 @@ function Flight:Display(bar)
         if trip and (trip.started or now - trip.selected >= 5) then Clear() end
         return false
     end
-    bar:SetFlightLayout(true)
     if not trip and self.booking then
         local booked = self.booking
         self.booking = nil
@@ -690,7 +689,9 @@ function Flight:Display(bar)
     end
     Align(trip, now)
     local duration = trip.destination.duration
-    Countdown(bar, trip.destination.name, duration - (now - trip.started), duration, trip.destination.key)
+    local name = trip.destination.name
+    local title = name == "Flight path" and name or "Arrive at " .. name
+    Countdown(bar, title, duration - (now - trip.started), duration, trip.destination.key)
     bar:Show()
     return true
 end

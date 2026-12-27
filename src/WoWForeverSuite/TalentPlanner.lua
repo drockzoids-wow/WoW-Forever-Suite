@@ -83,6 +83,8 @@ local retiredPositions = {
 function Planner:Snapshot()
     local model, api = self:Context(), C_Traits
     if not model or type(api) ~= "table" then return end
+    if Suite.CountActivity then Suite.CountActivity("talentSnapshot") end
+    model.spells, model.spellDisplay = {}, {}
     local hash, ids = Read(api.GetTreeHash, model.tree), List(Read(api.GetTreeNodes, model.tree), 512)
     if not Table(hash) or #hash ~= 16 or not ids or #ids == 0 then return end
     local encoded = {}
@@ -95,6 +97,7 @@ function Planner:Snapshot()
     if type(model.staged) ~= "boolean" then return end
     local retired = retiredPositions[model.tree]
     for _, id in ipairs(ids) do
+        if Suite.CountActivity then Suite.CountActivity("talentNodeRead") end
         local node = Read(api.GetNodeInfo, model.config, id)
         if not Table(node) or not Suite.IsReadable(node.isVisible) then return end
         local parked = retired and retired[id]
@@ -112,7 +115,11 @@ function Planner:Snapshot()
                     local definition = Read(api.GetDefinitionInfo, entry.definitionID)
                     if not Table(definition) then return end
                     local spell = Integer(definition.spellID, 1, 100000000) and definition.spellID or nil
+                    if spell then model.spells[spell] = true end
                     local info = spell and Read(C_Spell and C_Spell.GetSpellInfo, spell)
+                    if spell and Table(info) and Text(info.name, 160) and Integer(info.iconID, 1, 100000000) then
+                        model.spellDisplay[spell] = { name = info.name, icon = info.iconID }
+                    end
                     local name = Text(definition.overrideName, 160) and definition.overrideName
                         or Table(info) and Text(info.name, 160) and info.name or ("Talent " .. id)
                     local icon = Integer(definition.overrideIcon, 1, 100000000) and definition.overrideIcon
@@ -351,6 +358,16 @@ function Planner:Delete()
     self.notice = nil
     self:Render()
 end
+local function SameRanks(old, model)
+    if old.staged ~= model.staged or #old.order ~= #model.order then return false end
+    for i, id in ipairs(model.order) do
+        if old.order[i] ~= id then return false end
+        local a, b = old.native[id], model.native[id]
+        if (a or b) and (not a or not b or a.entry ~= b.entry or a.rank ~= b.rank) then return false end
+    end
+    return true
+end
+
 function Planner:Refresh()
     if InCombatLockdown() then return end
     if not self:Enabled() then if self.root then self.root:Hide() end; return end
@@ -377,14 +394,30 @@ function Planner:Refresh()
         self.selected, self.preview, self.undo, self.redo = nil, false, {}, {}
         self.notice, self.guiding = nil, false
     end
+    if Suite.CountActivity then
+        Suite.CountActivity(not changed and SameRanks(self.model, model) and "talentRanksUnchanged" or "talentRanksChanged")
+    end
     self.model = model
     if changed then self:RestoreGuide() end
     self.launcher:Show(); self.panel:SetShown(self.expanded == true)
     self:Render()
 end
-function Planner:Queue()
-    if not self:Enabled() or self.timer or InCombatLockdown() then return end
-    self.timer = C_Timer.NewTimer(0.05, function() self.timer = nil; self:Refresh() end)
+function Planner:Queue(reason)
+    if not self:Enabled() or InCombatLockdown() then return end
+    if self.timer then
+        if Suite.CountActivity then Suite.CountActivity("talentQueueMerged") end
+        return
+    end
+    -- OnShow queues a fresh read. Hidden tree changes need no timer.
+    if self.host and Read(self.host.IsVisible, self.host) == false then
+        if Suite.CountActivity then Suite.CountActivity("talentHiddenSkip") end
+        return
+    end
+    self.timer = C_Timer.NewTimer(reason == "SPELL_DATA_LOAD_RESULT" and 0.15 or 0.05, function()
+        self.timer = nil
+        if Suite.CountActivity then Suite.CountActivity("talentRefresh_" .. (reason or "Show")) end
+        self:Refresh()
+    end)
 end
 function Planner:Apply()
     if self.timer then self.timer:Cancel(); self.timer = nil end
@@ -405,11 +438,35 @@ function Planner:Apply()
         if not self:Enabled() then return end
         if not self.events then
             self.events = CreateFrame("Frame")
-            self.events:SetScript("OnEvent", function(_, event)
+            self.events:SetScript("OnEvent", function(_, event, value)
                 if event == "PLAYER_REGEN_DISABLED" then
                     self:CloseImport()
                     if self.timer then self.timer:Cancel(); self.timer = nil end
-                else self:Queue() end
+                else
+                    if Suite.CountActivity then
+                        Suite.CountActivity("talentTrigger_" .. event)
+                        if event == "SPELL_DATA_LOAD_RESULT" then Suite.CountActivity("talentSpellLoad") end
+                    end
+                    -- Reuse only for notifications unrelated to this tree. Rank,
+                    -- spec, inspection and config changes always take the live path.
+                    local model = self.model
+                    if model and model.host == self.host and model.spells and (event == "ADDON_LOADED"
+                        or event == "SPELL_DATA_LOAD_RESULT" and Integer(value, 1, 100000000) and not model.spells[value]) then
+                        if Suite.CountActivity then Suite.CountActivity("talentTreeReuse") end
+                        return
+                    end
+                    if event == "SPELL_DATA_LOAD_RESULT" and model and model.host == self.host
+                        and Integer(value, 1, 100000000) and model.spellDisplay then
+                        local old = model.spellDisplay[value]
+                        local info = old and Read(C_Spell and C_Spell.GetSpellInfo, value)
+                        if Table(info) and Text(info.name, 160) and Integer(info.iconID, 1, 100000000)
+                            and old.name == info.name and old.icon == info.iconID then
+                            if Suite.CountActivity then Suite.CountActivity("talentDisplayUnchanged") end
+                            return
+                        end
+                    end
+                    self:Queue(event)
+                end
             end)
         end
         for _, event in ipairs({ "ADDON_LOADED", "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED",

@@ -52,24 +52,83 @@ function Items:Request(id)
     pcall(C_Item.RequestLoadItemDataByID, id)
 end
 
+-- Scheduled scans keep only current inventory metadata. Invalidate matching
+-- records even during combat. Only consult public load state for duplicate loads.
+function Items:Invalidate(event, value, success)
+    if event == "ITEM_DATA_LOAD_RESULT" and Suite.CountItemLoad then
+        Suite.CountItemLoad("MacroItems", self.descriptions and (not Number(value) or self.descriptions[value]))
+    end
+    if not self.descriptions then return end
+    if (event == "ITEM_DATA_LOAD_RESULT" or event == "TOOLTIP_DATA_UPDATE") and Number(value) then
+        local id = event == "ITEM_DATA_LOAD_RESULT" and value or self.tokens and self.tokens[value]
+        if id and self.descriptions[id] then
+            local entry = self.descriptions[id]
+            if event == "ITEM_DATA_LOAD_RESULT" and Suite.IsReadable(success) and success == true
+                and entry.loaded and Read(C_Item and C_Item.IsItemDataCachedByID, id) == true then
+                if Suite.CountActivity then
+                    Suite.CountActivity("supplyLoadSkip")
+                    if entry.noSpell then Suite.CountActivity("supplyNoSpellSkip") end
+                end
+                return
+            end
+            if Suite.CountActivity then
+                Suite.CountActivity(entry.noSpell and "supplyNoSpellInvalidation"
+                    or entry.loaded and "supplyConfirmedInvalidation" or "supplyUnconfirmedInvalidation")
+            end
+            self.descriptions[id] = nil
+            if Suite.CountActivity then Suite.CountActivity(event == "ITEM_DATA_LOAD_RESULT" and "supplyItemInvalidation" or "supplyTooltipInvalidation") end
+            if Suite.CountWork then Suite.CountWork("supplyInvalidations") end
+        end
+        return
+    end
+    self.supplyRows, self.descriptions, self.tokens = nil, nil, nil
+    if Suite.CountWork then Suite.CountWork("supplyCacheResets") end
+end
+
+function Items:WatchCache()
+    if self.cacheEvents ~= nil then return self.cacheEvents ~= false end
+    if not CreateFrame then return false end
+    local frame = CreateFrame("Frame")
+    frame:SetScript("OnEvent", function(_, event, value, success) self:Invalidate(event, value, success) end)
+    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "ITEM_DATA_LOAD_RESULT", "TOOLTIP_DATA_UPDATE" }) do
+        local ok, accepted = pcall(frame.RegisterEvent, frame, event)
+        if not ok or not Suite.IsReadable(accepted) or accepted == false then
+            frame:UnregisterAllEvents()
+            self.cacheEvents = false
+            return false
+        end
+    end
+    self.cacheEvents = frame
+    return true
+end
+
+local tooltipFields = { "leftText", "rightText" }
 local function Tooltip(id, bag, slot)
     local api = C_TooltipInfo or {}
+    if Suite.CountWork then Suite.CountWork("supplyTooltipReads") end
     local data = bag ~= nil and Read(api.GetBagItem, bag, slot) or Read(api.GetItemByID, id)
     if type(data) ~= "table" or not Suite.IsReadable(data.lines) or type(data.lines) ~= "table" then return nil end
     local words = {}
     for _, line in ipairs(data.lines) do
         if not Suite.IsReadable(line) or type(line) ~= "table" then return nil end
-        for _, field in ipairs({ "leftText", "rightText" }) do
+        for _, field in ipairs(tooltipFields) do
             local value = line[field]
             if not Suite.IsReadable(value) then return nil end
             if Text(value) then words[#words + 1] = value end
         end
     end
     if #words == 0 then return nil end
+    local matching = Suite.IsReadable(data.id) and data.id == id
+    if Suite.CountActivity then
+        if not Number(data.dataInstanceID) then Suite.CountActivity("supplyMissNoToken") end
+        if #words < 2 then Suite.CountActivity("supplyMissSparse") end
+        if not matching then Suite.CountActivity("supplyMissIdentity") end
+    end
     -- Tooltip values can have their own inline colors and wrapped use text.
     -- Match the visible words, not the formatting around restoration amounts.
     return table.concat(words, " "):gsub("|cn[%w_]+:", ""):gsub("|c%x%x%x%x%x%x%x%x", "")
-        :gsub("|r", ""):gsub("|n", " "):gsub("%s+", " "):lower()
+        :gsub("|r", ""):gsub("|n", " "):gsub("%s+", " "):lower(),
+        Number(data.dataInstanceID) and data.dataInstanceID or nil, #words >= 2 and matching
 end
 
 local function Restoration(description, resource)
@@ -117,7 +176,7 @@ local function CookingReagent(class, subclass)
     return class == 7 and subclass == 8
 end
 
-function Items:Read(id, bag, slot, level, english)
+function Items:Read(id, bag, slot, level, english, cache, link)
     if not Number(id) or id < 1 or id > 10000000 or id % 1 ~= 0 then return nil, true end
     if not C_Item or type(C_Item.GetItemInfo) ~= "function" then return nil, true end
     local ok, name, _, quality, itemLevel, required, _, _, _, _, _, _, class, subclass = pcall(C_Item.GetItemInfo, id)
@@ -125,19 +184,42 @@ function Items:Read(id, bag, slot, level, english)
         self:Request(id)
         return nil, true, class, subclass
     end
+    self.requested[id] = nil
     if not Number(level) then return nil, true, class, subclass end
     if required > level or class == 9 then return nil end
     if type(C_Item.GetItemSpell) ~= "function" then return nil, true, class, subclass end
     local spellOK, spell = pcall(C_Item.GetItemSpell, id)
     if not spellOK or not Suite.IsReadable(spell) then return nil, true, class, subclass end
-    if not Text(spell) or spell == "" then return nil end
+    if not Text(spell) or spell == "" then
+        if spell == nil and cache and Text(link) and tonumber(link:match("item:(%d+)")) == id then
+            cache[id] = { link = link, noSpell = true, loaded = Read(C_Item.IsItemDataCachedByID, id) == true }
+        end
+        return nil
+    end
     local item = { id = id, name = name, class = class, subclass = subclass, quality = Number(quality) and quality or 0,
         level = Number(itemLevel) and itemLevel or required, eventFood = eventFoods[id] == true,
         flags = {}, health = 0, mana = 0 }
+    -- Cache the parsed description only. The stack count and comparison
+    -- fields belong to this scan, never to a previous snapshot.
+    local previous = cache and self.descriptions and self.descriptions[id]
+    if previous and not previous.noSpell and Text(link) and previous.link == link and previous.spell == spell
+        and previous.name == name and previous.class == class and previous.subclass == subclass then
+        item.health, item.mana = previous.health, previous.mana
+        item.conjured, item.experienceBonus = previous.conjured, previous.experienceBonus
+        item.family, item.tier = previous.family, previous.tier
+        for key, value in pairs(previous.flags) do item.flags[key] = value end
+        cache[id] = previous
+        return item
+    end
     if stones[id] then item.family, item.tier = unpack(stones[id]) end
     if healthstones[id] then item.flags.healthstone = true end
     if class == 0 and subclass == 7 then item.flags.bandage = true end
-    local description = Tooltip(id, bag, slot)
+    if Suite.CountActivity then
+        Suite.CountActivity(not cache and "supplyTooltipDirect" or not Text(link) and "supplyTooltipNoLink"
+            or previous and "supplyTooltipChanged" or "supplyTooltipUncached")
+    end
+    local description, token, populated = Tooltip(id, bag, slot)
+    if Suite.CountActivity and not description then Suite.CountActivity("supplyTooltipPending") end
     if english and description then
         item.flags.weaponCoating = description:find("weapon", 1, true) ~= nil
             and description:find("permanent", 1, true) == nil
@@ -174,6 +256,80 @@ function Items:Read(id, bag, slot, level, english)
     elseif english and (class == 0 and (subclass == 5 or subclass == 1 or item.eventFood)
         or CookingReagent(class, subclass) or foodCandidates[id]) then
         return item, true, class, subclass -- Keep actions that depend on this incomplete tooltip.
+    end
+    local classified = item.flags.food or item.flags.water or item.flags.healing or item.flags.mana
+        or item.flags.weaponCoating or item.flags.bandage or item.family
+    local loaded = cache and token and Read(C_Item and C_Item.IsItemDataCachedByID, id) == true
+    -- Reuse non-recovery uses only with a populated, matching
+    -- tooltip and invalidation token. Incomplete recovery items must retry.
+    local recovery = class == 0 and (subclass == 1 or subclass == 5)
+    -- Negative recovery classifications need positive evidence of another use.
+    -- A name, flavor text or a partial restoration line alone is insufficient.
+    local potionEffect, confirmedEffect
+    if recovery and subclass == 1 and description and english and not classified then
+        local stat = description:match("use: increases ([a-z]+) by %d")
+        if stat == "armor" or stat == "strength" or stat == "agility" or stat == "stamina"
+            or stat == "intellect" or stat == "spirit" or stat == "defense" then
+            confirmedEffect = stat == "armor" and "potionArmor" or "potionAttribute"
+        elseif description:match("use: increases swim speed by %d+%%")
+            or description:match("use: increases swimming speed by %d+%%")
+            or description:match("use: increases run speed by %d+%%")
+            or description:match("use: increases speed by %d+%%") then confirmedEffect = "potionSpeed"
+        elseif description:match("use: allows the imbiber to breathe water for %d")
+            or description:match("use: allows you to breathe underwater for %d") then confirmedEffect = "potionBreathing"
+        elseif description:match("use: cures up to %d+ poison") then confirmedEffect = "potionCure"
+        elseif description:match("use: increases %a+ resistance by %d") then confirmedEffect = "potionResistance"
+        elseif description:match("use: increases attack power by %d") then confirmedEffect = "potionAttackPower"
+        elseif description:find("use: removes all ", 1, true) and description:find("effects", 1, true) then
+            confirmedEffect = "potionDispel"
+        end
+        if confirmedEffect then potionEffect = confirmedEffect
+        elseif description:find("invisib", 1, true) then potionEffect = "potionInvisibility"
+        elseif description:find("absorbs ", 1, true) then potionEffect = "potionAbsorb"
+        elseif description:find("free action", 1, true) or description:find("immune to", 1, true) then potionEffect = "potionImmunity"
+        elseif description:find("rage", 1, true) then potionEffect = "potionRage"
+        elseif description:find("reduces ", 1, true) then potionEffect = "potionReduction"
+        elseif description:find("increases ", 1, true) then potionEffect = "potionIncrease" end
+        if Suite.CountActivity then
+            Suite.CountActivity(potionEffect or description:find("restor", 1, true) and "potionRestoration"
+                or description:find("use:", 1, true) and "potionOtherUse" or "potionMissingUse")
+        end
+    end
+    local alternative = recovery and loaded and populated and english and description
+        and description:find("use:", 1, true) and (confirmedEffect or recoveryExclusions[id]
+            or description:find("increases your ", 1, true) or description:find("increases movement speed", 1, true)
+            or description:find("grants immunity", 1, true)
+            or subclass == 1 and (description:find("use: absorbs ", 1, true)
+                or description:find("use: makes you invisible", 1, true)
+                or description:find("use: makes you immune to", 1, true)
+                or description:find("use: increases rage", 1, true)))
+        and not description:find("restor", 1, true) and not description:find("heal", 1, true)
+        and not description:find("mana", 1, true) and not description:find("seated", 1, true)
+    local other = loaded and populated and (not recovery or alternative) and not CookingReagent(class, subclass)
+        and not foodCandidates[id] and not item.eventFood
+    if Suite.CountActivity and cache and description and not classified and not other then
+        if recovery then
+            if subclass == 1 then
+                Suite.CountActivity(description:find("mana", 1, true) and "potionMissMana"
+                    or description:find("heal", 1, true) and "potionMissHeal"
+                    or description:find("restor", 1, true) and "potionMissRestore"
+                    or description:find("damage", 1, true) and "potionMissDamage"
+                    or description:find("speed", 1, true) and "potionMissSpeed" or "potionMissUnknown")
+            end
+            Suite.CountActivity(subclass == 5 and "recoveryFoodMiss" or "recoveryPotionMiss")
+            Suite.CountActivity(not token and "recoveryNoToken" or not loaded and "recoveryNotLoaded"
+                or not populated and "recoveryIncomplete" or not english and "recoveryLocale" or "recoveryUncertainUse")
+        end
+        Suite.CountActivity(recovery and "supplyMissRecovery" or CookingReagent(class, subclass) and "supplyMissCooking"
+            or not loaded and "supplyMissUnconfirmed" or "supplyMissOther")
+    end
+    if cache and description and Text(link) and #link <= 4096 and tonumber(link:match("item:(%d+)")) == id
+        and (classified or other) then
+        if Suite.CountActivity and recovery then Suite.CountActivity(classified and "recoveryPositive" or "recoveryAlternate") end
+        cache[id] = { loaded = loaded, other = not classified, recovery = recovery,
+            token = token, link = link, spell = spell, name = name, class = class, subclass = subclass,
+            health = item.health, mana = item.mana, conjured = item.conjured, experienceBonus = item.experienceBonus,
+            family = item.family, tier = item.tier, flags = item.flags }
     end
     return item
 end
@@ -228,7 +384,13 @@ local function Pending(snapshot, id, class, subclass)
 end
 
 function Items:Scan(pass)
-    if pass and pass.supplies and not InCombatLockdown() then return pass.supplies end
+    if pass and pass.supplies and not InCombatLockdown() then
+        if Suite.CountWork then
+            Suite.CountWork("supplySharedHits")
+            if pass.supplies.incomplete or next(pass.supplies.pendingByID or {}) then Suite.CountWork("supplyPendingSharedHits") end
+        end
+        return pass.supplies
+    end
     local reader = pass and pass.read
     local snapshot = { list = {}, byID = {}, best = {}, pending = {}, pendingByID = {}, incomplete = false,
         carried = {}, carriedByID = {}, carriedIncomplete = false }
@@ -236,6 +398,36 @@ function Items:Scan(pass)
     local level = Read(UnitLevel, "player")
     local locale = Read(GetLocale)
     snapshot.english = locale == "enUS" or locale == "enGB"
+    local descriptions
+    if pass and Number(level) and Text(locale) and self:WatchCache() then
+        if self.cacheLevel ~= level or self.cacheLocale ~= locale then
+            self:Invalidate("context")
+            self.cacheLevel, self.cacheLocale = level, locale
+        end
+        descriptions = {}
+    end
+    -- Validate occupied slots on every pass. Group duplicate stacks before
+    -- updating rows so totals never mutate a snapshot held by another module.
+    local previous = descriptions and self.supplyRows
+    if pass then self.supplyRows = nil end
+    if Suite.CountWork then
+        Suite.CountWork("supplySlotScans")
+        Suite.CountWork(pass and "supplyScheduledScans" or "supplyDirectScans")
+    end
+    -- Only these two work arrays are private. The snapshot and slot maps
+    -- may still be in use by other consumers after this scan.
+    if Suite.CountActivity then
+        local now = Read(GetTime)
+        if Number(now) then
+            if self.lastProfileScan and now >= self.lastProfileScan and now - self.lastProfileScan <= 1 then
+                Suite.CountActivity("supplyRepeatScan")
+            end
+            self.lastProfileScan = now
+        end
+    end
+    local ids, counts = self.scanIDs or {}, self.scanCounts or {}
+    self.scanIDs, self.scanCounts = nil, nil
+    local first, links = {}, {}
     local api = C_Container or {}
     local maximum = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS
     if not Number(maximum) then maximum = 4 end
@@ -243,58 +435,123 @@ function Items:Scan(pass)
         local slots = Read(api.GetContainerNumSlots, bag)
         if not Number(slots) or slots > 200 or slots % 1 ~= 0
             or slots == 0 and not Suite.Inventory:IsEmptyBagSlot(bag) then
-            snapshot.incomplete, snapshot.carriedIncomplete = true, true
+            snapshot.incomplete, snapshot.carriedIncomplete, snapshot.unknownSlot = true, true, true
             return snapshot
         end
         for slot = 1, math.min(200, slots) do
+            if Suite.CountActivity then Suite.CountActivity("supplySlotRead") end
             local ok, info = false, nil
             if type(api.GetContainerItemInfo) == "function" then ok, info = pcall(reader or api.GetContainerItemInfo, bag, slot) end
-            if not ok or not Suite.IsReadable(info) then snapshot.incomplete = true
+            if not ok or not Suite.IsReadable(info) then snapshot.incomplete, snapshot.unknownSlot = true, true
             elseif info == nil then
                 local read, id = false, nil
                 if type(api.GetContainerItemID) == "function" then read, id = pcall(api.GetContainerItemID, bag, slot) end
                 -- Missing item information is not proof that an occupied slot is empty.
                 if not read or not Suite.IsReadable(id) or id ~= nil then
                     snapshot.incomplete = true
-                    if read and Number(id) and id > 0 then self:Request(id) end
+                    if read and Number(id) and id > 0 then
+                        snapshot.pendingByID[id] = true
+                        self:Request(id)
+                    else snapshot.unknownSlot = true end
                 end
             else
-                if type(info) ~= "table" or not Number(info.itemID) or not Number(info.stackCount) then snapshot.incomplete = true
+                if type(info) ~= "table" or not Number(info.itemID) or not Number(info.stackCount) then
+                    snapshot.incomplete, snapshot.unknownSlot = true, true
                 elseif info.stackCount > 0 then
-                    -- Feeding may use ingredients without their own use spell. This explicit
-                    -- picker lists carried items; the player chooses food for their pet's diet.
-                    local choice = snapshot.carriedByID[info.itemID]
-                    if choice then choice.count = choice.count + info.stackCount
-                    else
-                        local name = C_Item and Read(C_Item.GetItemInfo, info.itemID)
-                        if Text(name) and #name > 0 and #name <= 128 and not name:find("[%c|]") then
-                            choice = { id = info.itemID, name = name, count = info.stackCount }
-                            snapshot.carriedByID[info.itemID] = choice
-                            snapshot.carried[#snapshot.carried + 1] = choice
-                        else snapshot.carriedIncomplete = true; self:Request(info.itemID) end
-                    end
-                    local item = snapshot.byID[info.itemID]
-                    if item then item.count = item.count + info.stackCount
-                    else
-                        local pending, class, subclass
-                        item, pending, class, subclass = self:Read(info.itemID, bag, slot, level, snapshot.english)
-                        if pending then Pending(snapshot, info.itemID, class, subclass) end
-                        if item then
-                            item.count = info.stackCount
-                            snapshot.list[#snapshot.list + 1], snapshot.byID[item.id] = item, item
-                            for kind, usable in pairs(item.flags) do
-                                if usable and Better(item, snapshot.best[kind], kind) then snapshot.best[kind] = item end
-                            end
+                    local id = info.itemID
+                    if not first[id] then
+                        ids[#ids + 1] = id
+                        first[id] = bag * 1024 + slot
+                        if Text(info.hyperlink) and #info.hyperlink > 0 and #info.hyperlink <= 4096 then
+                            links[id] = info.hyperlink
                         end
                     end
+                    counts[id] = (counts[id] or 0) + info.stackCount
                 end
             end
         end
     end
-    table.sort(snapshot.list, function(a, b) return a.name:lower() < b.name:lower() end)
-    table.sort(snapshot.carried, function(a, b) return a.name:lower() < b.name:lower() end)
-    if pass and not snapshot.incomplete and not snapshot.carriedIncomplete and not next(snapshot.pendingByID) then
+
+    local reused = 0
+    local same = previous and #ids == #previous.snapshot.carried
+    for _, id in ipairs(ids) do
+        local key, link, count = first[id], links[id], counts[id]
+        local old = previous and previous.first[id] == key and link and previous.links[id] == link
+            and previous.snapshot.carriedByID[id]
+        local choice = old and old.count == count and old
+        if not choice then
+            local name = old and old.name or (C_Item and Read(C_Item.GetItemInfo, id))
+            if Text(name) and #name > 0 and #name <= 128 and not name:find("[%c|]") then
+                choice = { id = id, name = name, count = count }
+            else
+                snapshot.carriedIncomplete = true
+                snapshot.pendingByID[id] = true
+                self:Request(id)
+            end
+        end
+        if choice then
+            snapshot.carriedByID[id] = choice
+            snapshot.carried[#snapshot.carried + 1] = choice
+        end
+
+        -- Only confirmed descriptions are reusable. An absent use spell or
+        -- pending tooltip may become available even when the link is unchanged.
+        local cached = old and old.count == count and self.descriptions[id]
+        local item = cached and previous.snapshot.byID[id]
+        local inactive = false
+        if cached and cached.noSpell and C_Item and type(C_Item.GetItemSpell) == "function" then
+            local ok, spell = pcall(C_Item.GetItemSpell, id)
+            inactive = ok and Suite.IsReadable(spell) and spell == nil
+        end
+        if item or inactive then
+            descriptions[id] = cached
+            if cached.recovery and Suite.CountActivity then Suite.CountActivity("recoveryReuse") end
+            if cached.other and Suite.CountActivity then Suite.CountActivity("supplyOtherReuse") end
+            reused = reused + 1
+        else
+            local pending, class, subclass
+            item, pending, class, subclass = self:Read(id, math.floor(key / 1024), key % 1024,
+                level, snapshot.english, descriptions, link)
+            if pending then Pending(snapshot, id, class, subclass) end
+            if item then item.count = count end
+        end
+        if same and (not old or choice ~= old or item ~= previous.snapshot.byID[id]) then same = false end
+        if item then
+            snapshot.list[#snapshot.list + 1], snapshot.byID[id] = item, item
+            for kind, usable in pairs(item.flags) do
+                if usable and Better(item, snapshot.best[kind], kind) then snapshot.best[kind] = item end
+            end
+        end
+    end
+    if Suite.CountWork then
+        Suite.CountWork(reused > 0 and "supplyIncrementalScans" or "supplyFullScans")
+        Suite.CountWork("supplyRowHits", reused)
+        Suite.CountWork("supplyRowReads", #ids - reused)
+    end
+    for index = #ids, 1, -1 do counts[ids[index]], ids[index] = nil, nil end
+    self.scanIDs, self.scanCounts = ids, counts
+    if descriptions then
+        local tokens = {}
+        for id, entry in pairs(descriptions) do
+            if entry.token then tokens[entry.token] = id end
+        end
+        self.descriptions, self.tokens = descriptions, tokens
+    end
+    local complete = not snapshot.incomplete and not snapshot.carriedIncomplete and not next(snapshot.pendingByID)
+    if same and complete then
+        if Suite.CountWork then Suite.CountWork("supplySnapshotHits") end
+        snapshot = previous.snapshot
+    else
+        table.sort(snapshot.list, function(a, b) return a.name:lower() < b.name:lower() end)
+        table.sort(snapshot.carried, function(a, b) return a.name:lower() < b.name:lower() end)
+    end
+    if pass then
+        -- All consumers in one synchronous batch see the same pending flags.
+        -- Only complete results may outlive the batch as cached rows.
         pass.supplies = snapshot
+        if complete and descriptions then
+            self.supplyRows = { first = first, links = links, snapshot = snapshot }
+        end
     end
     return snapshot
 end

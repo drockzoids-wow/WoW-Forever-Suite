@@ -263,9 +263,12 @@ targetTexture:SetAtlas("native-target-final", false)
 ExactColor(targetBar, targetTexture, "WARRIOR", "native atlas returns")
 Combat(true)
 local beforeFrames, beforeHooks = constructed, hooks
+module:Refresh()
+local pendingDiscovery = Suite.pending.unitFrames
 units.focus.class = "PRIEST"
 module.events.OnEvent(module.events, "PLAYER_FOCUS_CHANGED")
 ExactColor(focusBar, focusTexture, "PRIEST", "combat identity refresh")
+equal(Suite.pending.unitFrames, pendingDiscovery, "live combat recoloring preserves the pending discovery callback")
 targetBar:SetStatusBarColor(0, 1, 0)
 ExactColor(targetBar, targetTexture, "WARRIOR", "combat native color overridden")
 equal(constructed, beforeFrames, "combat colors create no frames")

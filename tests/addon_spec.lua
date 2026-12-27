@@ -247,6 +247,7 @@ end
 equal(Suite.IsReadable({ secret = true }), false, "secret values rejected")
 assert(loadfile("tests/core_spec.lua"))(Suite, equal)
 assert(loadfile("tests/test_diagnostics_spec.lua"))(Suite, equal)
+if Suite.TestLegacyGuide then assert(loadfile("tests/legacy_guide_spec.lua"))(Suite, equal) end
 
 local calls = 0
 combat = true
@@ -332,6 +333,18 @@ equal(window.appliedPoint[5], 100, "clamp window vertically to the screen")
 equal(windowRecord.handle:IsShown(), true, "movement is available without unlocking")
 equal(windowRecord.handle.wheelEnabled, true, "header wheel resizing is available without unlocking")
 equal(windowRecord.handle.strata, "MEDIUM", "controls follow the window's render layer")
+do
+    local anchors, rects = window.appliedPoint, windowRecord.headerRects
+    window.GetNumPoints = function() return 1 end
+    window.GetPoint = function() return unpack(anchors) end
+    Suite.Windows:ApplyRecord(windowRecord)
+    equal(window.appliedPoint, anchors, "unchanged native anchor is not reapplied")
+    equal(windowRecord.headerRects, rects, "unchanged header geometry retains its rectangles")
+    anchors[4] = 0
+    Suite.Windows:ApplyRecord(windowRecord)
+    equal(window.appliedPoint[4], 100, "native anchor changes still restore saved placement")
+    window.GetNumPoints, window.GetPoint = nil, nil
+end
 combat = true
 window.appliedPoint = nil
 Suite.Windows:ApplyRecord(windowRecord)
@@ -418,6 +431,19 @@ local function FlushTimers()
     for _, callback in ipairs(callbacks) do callback() end
 end
 queued = {}
+do
+    local map = HeaderWindow("MapHeaderFixture", 400, 200)
+    map.ScrollContainer = HeaderChild(map, map, 0, -200, 400, 155, false)
+    local pin = HeaderChild(map.ScrollContainer, map, 50, -24, 30, 20, true)
+    local control = HeaderChild(map, map, 120, -24, 30, 20, true)
+    local record = { name = "WorldMapFrame", frame = map }
+    Suite.Windows:HeaderRects(record)
+    equal(record.headerWatched[pin], nil, "off-header map canvas pins do not install hooks")
+    equal(record.headerWatched[control] ~= nil, true, "map title controls remain watched")
+    map.ScrollContainer.rect[4] = 200
+    Suite.Windows:HeaderRects(record)
+    equal(record.headerWatched[pin] ~= nil, true, "overlapping map canvas resumes full exclusion")
+end
 local standard = HeaderWindow("HeaderTest", 400, 200)
 standard.CloseButton = HeaderChild(standard, standard, 355, -31, 30, 30, true)
 local title = HeaderChild(standard, standard, 0, -32, 400, 32, false)
@@ -429,6 +455,23 @@ local closeClicks = 0
 standard.CloseButton:SetScript("OnClick", function() closeClicks = closeClicks + 1; standard:Hide() end)
 Suite.Windows:Track("HeaderTest", standard)
 local nativeHeader = Suite.Windows.tracked.HeaderTest
+do
+    local clock, count = GetTime, standard.GetNumChildren
+    GetTime = function() return 50 end
+    standard.GetNumChildren = function() return 3 end
+    Suite.Windows:ApplyRecord(nativeHeader)
+    Suite.Windows:Schedule(nativeHeader, "Point")
+    local verification = nativeHeader.headerTimer
+    equal(type(verification), "table", "an unchanged parent gets one trailing header check")
+    for i = 1, 20 do Suite.Windows:Schedule(nativeHeader, "Scale") end
+    equal(nativeHeader.headerTimer, verification, "parent hook bursts reuse the trailing check")
+    equal(nativeHeader.queued, nil, "stable parent hooks avoid next-frame scans")
+    Suite.Windows:Schedule(nativeHeader, "Child")
+    equal(nativeHeader.queued, true, "a changed child bypasses the parent cache")
+    equal(verification.cancelled, true, "a live header refresh supersedes the trailing check")
+    GetTime, standard.GetNumChildren = clock, count
+    FlushTimers()
+end
 equal(HeaderPoint(nativeHeader, 30, -15), true, "blank native title space is draggable")
 equal(HeaderPoint(nativeHeader, 370, -15), false, "close button is excluded from dragging")
 equal(HeaderPoint(nativeHeader, 140, -15), false, "nested header controls are excluded")
@@ -818,9 +861,21 @@ do
     local result, reagent = Frame(), Frame()
     SetItemButtonQuality(result, 2, "cookedFish")
     ItemButtonMixin.SetItemButtonQuality(reagent, 2, "rawFish")
-    equal(Suite.Items.buttons[result].level.text, "", "cooking result has no icon item level")
-    equal(Suite.Items.buttons[reagent].level.text, "", "cooking reagent has no icon item level")
+    equal(Suite.Items.buttons[result].level, nil, "cooking result has no icon item level")
+    equal(Suite.Items.buttons[reagent].level, nil, "cooking reagent has no icon item level")
 
+    do
+        combat = true
+        Suite.Items:Update(reagent, Suite.Items.buttons[reagent])
+        local job = Suite.pending[reagent]
+        for i = 1, 50 do Suite.Items:Update(reagent, Suite.Items.buttons[reagent]) end
+        equal(type(job), "function", "combat queues one label decision")
+        equal(Suite.pending[reagent], job, "combat label requests reuse the pending callback")
+        combat = false
+        Suite.pending[reagent] = nil
+        job()
+        equal(Suite.Items.buttons[reagent].level, nil, "rechecking a reagent creates no label")
+    end
     local currentItem = "better"
     local linked = Frame()
     linked.GetItemLink = function() return currentItem end
@@ -836,6 +891,19 @@ do
     currentItem = "better"
     Suite.Items:Track(bagSlot)
     equal(Suite.Items.buttons[bagSlot].level.text, 20, "bag slots resolve equipment from their current location")
+    local oldInfo, reads = C_Item.GetItemInfo, 0
+    C_Item.GetItemInfo = function(...) reads = reads + 1; return oldInfo(...) end
+    for i = 1, 100 do Suite.Items:Update(bagSlot, Suite.Items.buttons[bagSlot]) end
+    equal(reads, 0, "duplicate container hooks avoid repeated item metadata")
+    local secondSlot = Frame()
+    secondSlot.GetBagID, secondSlot.GetID = bagSlot.GetBagID, bagSlot.GetID
+    Suite.Items:Track(secondSlot)
+    equal(reads, 0, "recycled widgets reuse confirmed same-frame bag metadata")
+    equal(Suite.Items.buttons[secondSlot].level.text, 20, "a new widget still paints its own level")
+    Suite.Items.events:OnEvent("PLAYER_ENTERING_WORLD")
+    Suite.Items:Update(secondSlot, Suite.Items.buttons[secondSlot])
+    equal(reads, 1, "world entry invalidates both layers of item metadata")
+    C_Item.GetItemInfo = oldInfo
     currentItem = "rawFish"
     Suite.Items:Update(bagSlot, Suite.Items.buttons[bagSlot])
     equal(Suite.Items.buttons[bagSlot].level.text, "", "bag slots exclude reagents after changing items")
@@ -900,10 +968,21 @@ do
     Suite.Items.events.OnEvent(Suite.Items.events, "GET_ITEM_INFO_RECEIVED", 987654)
     equal(#queued, 0, "unrelated cached items skip the level-label pass")
     items.lateGear = { level = 22, equip = "INVTYPE_HEAD", stats = {} }
+    local ready = Frame()
+    ready:Show()
+    Suite.Items:Track(ready, "better", true)
+    local oldUpdate, unrelated = Suite.Items.Update, 0
+    Suite.Items.Update = function(self, button, ...)
+        if button == ready then unrelated = unrelated + 1 end
+        return oldUpdate(self, button, ...)
+    end
     Suite.Items.events.OnEvent(Suite.Items.events, "GET_ITEM_INFO_RECEIVED", 1001)
     local refreshes = queued; queued = {}
     for _, callback in ipairs(refreshes) do callback() end
     equal(record.level.text, 22, "gear level appears after its data arrives")
+    equal(unrelated, 0, "an item result leaves unrelated resolved labels alone")
+    Suite.Items.Update = oldUpdate
+    ready:Hide()
     recycled:SetItemButtonQuality(2, "lateFood")
     equal(record.level.text, "", "uncached food clears a recycled gear level")
     items.lateFood = { level = 10, equip = "", stats = {} }
@@ -978,6 +1057,30 @@ do
     link = "rawFish"
     ContainerFrameCombinedBags:UpdateItems()
     equal(record.level.text, "", "native bag refresh removes numbers on non-equipment")
+    do
+        local originalUpdate, updates = Suite.Items.Update, 0
+        Suite.Items.Update = function(self, button, ...)
+            if button == bagButton then updates = updates + 1 end
+            return originalUpdate(self, button, ...)
+        end
+        local function BagEvent(id)
+            Suite.Items.events.OnEvent(Suite.Items.events, "BAG_UPDATE", id)
+            Suite.Items.events.OnEvent(Suite.Items.events, "BAG_UPDATE_DELAYED")
+            local callbacks = queued; queued = {}
+            for _, callback in ipairs(callbacks) do callback() end
+        end
+        BagEvent(0)
+        equal(updates, 0, "a delayed bag refresh skips unchanged non-gear")
+        link = "better"
+        BagEvent(1)
+        equal(updates, 0, "a different bag does not refresh this slot")
+        BagEvent(0)
+        equal(record.level.text, 28, "the changed slot resolves its current equipment")
+        currentLevel = 29
+        BagEvent(0)
+        equal(record.level.text, 29, "same-link equipment still gets its instance level")
+        Suite.Items.Update = originalUpdate
+    end
     link = nil
     bagButton:SetItemButtonQuality(2, "better")
     equal(record.level.text, "", "an empty bag slot cannot reuse a supplied old item")
@@ -1427,6 +1530,10 @@ do
     map:UpdateStats()
     equal(label.text:find("H|r42", 1, true) ~= nil, true, "narrow stats keep home latency")
     equal(label.text:find("W|r19ms", 1, true) ~= nil, true, "narrow stats keep world latency and units")
+    local write = label.SetText
+    label.SetText = function() error("unchanged minimap stats rewritten") end
+    map:UpdateStats()
+    label.SetText = write
     label.GetWidth, label.GetUnboundedStringWidth = oldWidth, oldMeasured
     map:UpdateStats()
 end

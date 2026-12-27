@@ -6,6 +6,10 @@ function checkRelease(directory) {
     const file = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       checkRelease(file);
+    } else if (/^TestLegacyGuide\./i.test(entry.name)
+      || /\.(lua|toc|xml)$/i.test(entry.name)
+        && /TestLegacyGuide|wfslegacy/i.test(fs.readFileSync(file, 'utf8'))) {
+      throw new Error(`Release blocked: remove the Legacy test guide and TOC entries before packaging (${file}).`);
     } else if (/^TestDiagnostics\./i.test(entry.name)
       || /\.(lua|toc|xml)$/i.test(entry.name)
         && /TestDiagnostics|taintlog/i.test(fs.readFileSync(file, 'utf8'))) {
