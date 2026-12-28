@@ -49,14 +49,14 @@ end
 function Items:Request(id)
     if self.requested[id] or not C_Item or type(C_Item.RequestLoadItemDataByID) ~= "function" then return end
     self.requested[id] = true
-    pcall(C_Item.RequestLoadItemDataByID, id)
+    if not pcall(C_Item.RequestLoadItemDataByID, id) then self.requested[id] = nil end
 end
 
 -- Scheduled scans keep only current inventory metadata. Invalidate matching
 -- records even during combat. Only consult public load state for duplicate loads.
 function Items:Invalidate(event, value, success)
     if event == "ITEM_DATA_LOAD_RESULT" and Suite.CountItemLoad then
-        Suite.CountItemLoad("MacroItems", self.descriptions and (not Number(value) or self.descriptions[value]))
+        Suite.CountItemLoad("MacroItems", self.descriptions and (not Number(value) or self.descriptions[value]), value)
     end
     if not self.descriptions then return end
     if (event == "ITEM_DATA_LOAD_RESULT" or event == "TOOLTIP_DATA_UPDATE") and Number(value) then
@@ -75,6 +75,10 @@ function Items:Invalidate(event, value, success)
                 Suite.CountActivity(entry.noSpell and "supplyNoSpellInvalidation"
                     or entry.loaded and "supplyConfirmedInvalidation" or "supplyUnconfirmedInvalidation")
             end
+            if entry.token and self.tokens and self.tokens[entry.token] == id then
+                self.tokens[entry.token] = nil
+                if Suite.CountWork then Suite.CountWork("supplyTokenPruned") end
+            end
             self.descriptions[id] = nil
             if Suite.CountActivity then Suite.CountActivity(event == "ITEM_DATA_LOAD_RESULT" and "supplyItemInvalidation" or "supplyTooltipInvalidation") end
             if Suite.CountWork then Suite.CountWork("supplyInvalidations") end
@@ -82,6 +86,7 @@ function Items:Invalidate(event, value, success)
         return
     end
     self.supplyRows, self.descriptions, self.tokens = nil, nil, nil
+    self.freeDescriptions, self.freeFirst, self.freeLinks = nil, nil, nil
     if Suite.CountWork then Suite.CountWork("supplyCacheResets") end
 end
 
@@ -383,6 +388,10 @@ local function Pending(snapshot, id, class, subclass)
     end
 end
 
+local function ByName(a, b)
+    return a.name:lower() < b.name:lower()
+end
+
 function Items:Scan(pass)
     if pass and pass.supplies and not InCombatLockdown() then
         if Suite.CountWork then
@@ -392,6 +401,10 @@ function Items:Scan(pass)
         return pass.supplies
     end
     local reader = pass and pass.read
+    if reader and Suite.CountWork then
+        if pass.campScan and not pass.macroScan then Suite.CountWork("campMacroShared") end
+        pass.macroScan = true
+    end
     local snapshot = { list = {}, byID = {}, best = {}, pending = {}, pendingByID = {}, incomplete = false,
         carried = {}, carriedByID = {}, carriedIncomplete = false }
     if InCombatLockdown() then snapshot.incomplete = true; return snapshot end
@@ -404,7 +417,7 @@ function Items:Scan(pass)
             self:Invalidate("context")
             self.cacheLevel, self.cacheLocale = level, locale
         end
-        descriptions = {}
+        descriptions, self.freeDescriptions = self.freeDescriptions or {}, nil
     end
     -- Validate occupied slots on every pass. Group duplicate stacks before
     -- updating rows so totals never mutate a snapshot held by another module.
@@ -427,12 +440,14 @@ function Items:Scan(pass)
     end
     local ids, counts = self.scanIDs or {}, self.scanCounts or {}
     self.scanIDs, self.scanCounts = nil, nil
-    local first, links = {}, {}
+    local first, links = self.freeFirst or {}, self.freeLinks or {}
+    self.freeFirst, self.freeLinks = nil, nil
+    if Suite.CountWork then Suite.CountWork(previous and "supplyPriorRows" or "supplyColdRows") end
     local api = C_Container or {}
     local maximum = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS
     if not Number(maximum) then maximum = 4 end
     for bag = 0, math.min(5, maximum) do
-        local slots = Read(api.GetContainerNumSlots, bag)
+        local slots = Read(pass and pass.slots or api.GetContainerNumSlots, bag)
         if not Number(slots) or slots > 200 or slots % 1 ~= 0
             or slots == 0 and not Suite.Inventory:IsEmptyBagSlot(bag) then
             snapshot.incomplete, snapshot.carriedIncomplete, snapshot.unknownSlot = true, true, true
@@ -445,7 +460,7 @@ function Items:Scan(pass)
             if not ok or not Suite.IsReadable(info) then snapshot.incomplete, snapshot.unknownSlot = true, true
             elseif info == nil then
                 local read, id = false, nil
-                if type(api.GetContainerItemID) == "function" then read, id = pcall(api.GetContainerItemID, bag, slot) end
+                if type(api.GetContainerItemID) == "function" then read, id = pcall(pass and pass.readID or api.GetContainerItemID, bag, slot) end
                 -- Missing item information is not proof that an occupied slot is empty.
                 if not read or not Suite.IsReadable(id) or id ~= nil then
                     snapshot.incomplete = true
@@ -496,12 +511,13 @@ function Items:Scan(pass)
 
         -- Only confirmed descriptions are reusable. An absent use spell or
         -- pending tooltip may become available even when the link is unchanged.
-        local cached = old and old.count == count and self.descriptions[id]
-        local item = cached and previous.snapshot.byID[id]
+        local cached = old and self.descriptions[id]
+        local item = cached and old.count == count and previous.snapshot.byID[id] or nil
         local inactive = false
         if cached and cached.noSpell and C_Item and type(C_Item.GetItemSpell) == "function" then
             local ok, spell = pcall(C_Item.GetItemSpell, id)
             inactive = ok and Suite.IsReadable(spell) and spell == nil
+            if inactive and old.count ~= count and Suite.CountWork then Suite.CountWork("supplyCountReuse") end
         end
         if item or inactive then
             descriptions[id] = cached
@@ -531,9 +547,17 @@ function Items:Scan(pass)
     for index = #ids, 1, -1 do counts[ids[index]], ids[index] = nil, nil end
     self.scanIDs, self.scanCounts = ids, counts
     if descriptions then
-        local tokens = {}
+        local tokens = self.tokens or {}
+        for token in pairs(tokens) do tokens[token] = nil end
         for id, entry in pairs(descriptions) do
             if entry.token then tokens[entry.token] = id end
+        end
+        -- Only private lookup maps are recycled. The item records and
+        -- snapshots handed to consumers must remain immutable.
+        if self.descriptions then
+            for id in pairs(self.descriptions) do self.descriptions[id] = nil end
+            self.freeDescriptions = self.descriptions
+            if Suite.CountWork then Suite.CountWork("supplyMapReuse") end
         end
         self.descriptions, self.tokens = descriptions, tokens
     end
@@ -542,13 +566,26 @@ function Items:Scan(pass)
         if Suite.CountWork then Suite.CountWork("supplySnapshotHits") end
         snapshot = previous.snapshot
     else
-        table.sort(snapshot.list, function(a, b) return a.name:lower() < b.name:lower() end)
-        table.sort(snapshot.carried, function(a, b) return a.name:lower() < b.name:lower() end)
+        table.sort(snapshot.list, ByName)
+        table.sort(snapshot.carried, ByName)
     end
     if pass then
         -- All consumers in one synchronous batch see the same pending flags.
         -- Only complete results may outlive the batch as cached rows.
         pass.supplies = snapshot
+        if complete then
+            -- Never retire requests on a partial view of the bags.
+            for id in pairs(self.requested) do
+                if not first[id] then
+                    self.requested[id] = nil
+                    if Suite.CountWork then Suite.CountWork("supplyRequestPruned") end
+                end
+            end
+        end
+        if previous then
+            for id in pairs(previous.first) do previous.first[id], previous.links[id] = nil, nil end
+            self.freeFirst, self.freeLinks = previous.first, previous.links
+        end
         if complete and descriptions then
             self.supplyRows = { first = first, links = links, snapshot = snapshot }
         end

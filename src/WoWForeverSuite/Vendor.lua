@@ -245,7 +245,7 @@ function Vendor:InstallMarkTooltip()
     self.markHook = true
 end
 
-function Vendor:JunkInfo(bag, slot, filter)
+function Vendor:JunkInfo(bag, slot, filter, remaining)
     if self:BagExcluded(bag) then return nil end
     local info = Read(C_Container and C_Container.GetContainerItemInfo, bag, slot)
     if not Suite.IsReadable(info) or type(info) ~= "table" then return nil end
@@ -261,7 +261,7 @@ function Vendor:JunkInfo(bag, slot, filter)
         guid = self:MarkedGUID(bag, slot, info)
         if not guid then return nil end
     end
-    if not Suite.ItemRules:CanRemove(info.itemID, "sell", info.stackCount) then return nil end
+    if not Suite.ItemRules:CanRemove(info.itemID, "sell", info.stackCount, remaining) then return nil end
     return info, guid
 end
 
@@ -289,65 +289,89 @@ function Vendor:SnapshotJunk(filter)
     return queue
 end
 
-function Vendor:SlowSale(filter)
+local function SaleReady(self, visit)
+    if self.visit ~= visit or not Suite.db.autoSellJunk or InCombatLockdown() or not self:MerchantOpen()
+        or (Suite.MerchantRestock and Suite.MerchantRestock.job) then return false end
+    local cursor, repairing = Read(CursorHasItem), Read(InRepairMode)
+    return Suite.IsReadable(cursor) and cursor == false and Suite.IsReadable(repairing) and repairing == false
+end
+
+function Vendor:BatchSale(filter)
     local visit, api = self.visit, C_Container or {}
-    if visit.slowDone then return end
+    if visit.saleDone then return end
     if type(api.UseContainerItem) ~= "function" or type(api.GetContainerItemInfo) ~= "function" then
-        visit.slowDone = true
-        self:Notice("saleNotice", "Slow junk selling is unavailable on this client.")
+        visit.saleDone = true
+        self:Notice("saleNotice", "Buyback selling is unavailable on this client.")
         return
     end
     local pending = visit.pendingSale
     if pending then
-        local info = api.GetContainerItemInfo(pending.bag, pending.slot)
-        if not Suite.IsReadable(info) or (info ~= nil and (type(info) ~= "table"
-            or not Number(info.itemID) or not Number(info.stackCount))) then
-            visit.slowDone = true
-            self:Notice("saleNotice", "Slow junk selling stopped: bag data is unavailable.")
-            return
+        local waiting = false
+        for _, item in ipairs(pending) do
+            local info = api.GetContainerItemInfo(item.bag, item.slot)
+            if not Suite.IsReadable(info) or (info ~= nil and (type(info) ~= "table"
+                or not Number(info.itemID) or not Number(info.stackCount))) then
+                visit.saleDone = true
+                self:Notice("saleNotice", "Junk selling stopped because bag data is unavailable.")
+                return
+            end
+            if info and info.itemID == item.id and info.stackCount == item.count then waiting = true end
         end
-        if info and info.itemID == pending.id and info.stackCount == pending.count then
-            pending.waits = pending.waits + 1
-            if pending.waits < 10 then return self.interval end
-            visit.slowDone = true
-            self:Notice("saleNotice", "The vendor did not complete the last sale. Mark the stack again if needed.")
+        if waiting then
+            visit.waits = visit.waits + 1
+            if visit.waits < 10 then return self.interval end
+            visit.saleDone = true
+            self:Notice("saleNotice", "Some sales were unconfirmed. Check your bags and Buyback before marking stacks again.")
             return
         end
         visit.pendingSale = nil
     end
     if visit.sent >= self.buybackLimit then
-        visit.slowDone = true
+        visit.saleDone = true
         self:Notice("saleNotice", "Stopped after 12 individual sales. Later sales can replace them in Buyback.")
         return
     end
-    -- Never turn a vendor sale into an item use or a manual single-item repair.
-    local cursor, repairing = Read(CursorHasItem), Read(InRepairMode)
-    if not Suite.IsReadable(cursor) or cursor ~= false or not Suite.IsReadable(repairing) or repairing ~= false then return end
+    if not SaleReady(self, visit) then return end
     if not visit.queue then visit.queue, visit.nextItem = self:SnapshotJunk(filter), 1 end
-    while visit.nextItem <= #visit.queue do
+    local batch, remaining = {}, {}
+    local counts = Suite.ItemRules:Enabled() and Suite.ItemRules:Counts()
+    local journal, refresh
+    while visit.nextItem <= #visit.queue and visit.sent < self.buybackLimit do
+        if not SaleReady(self, visit) then break end
         local item = visit.queue[visit.nextItem]
         visit.nextItem = visit.nextItem + 1
-        local info, guid = self:JunkInfo(item.bag, item.slot, filter)
-        -- Revalidate the current slot immediately; sorting/replacing a queued item must not sell its replacement.
+        -- Charge outstanding requests even when bag events have not arrived yet.
+        local total = remaining[item.id]
+        if total == nil then
+            total = counts and counts[item.id]
+            if not Number(total) then total = 0 end
+        end
+        local info, guid = self:JunkInfo(item.bag, item.slot, filter, total)
         if info and guid == item.guid and info.itemID == item.id and info.stackCount == item.count then
-            item.waits = 0
-            visit.pendingSale = item
+            if #batch == 0 then
+                if not Suite.Leveling:Enabled() then visit.journalOff = true end
+                journal = Suite.Journey:BeginVendor("sale", {})
+                visit.pendingSale, visit.waits = batch, 0
+            end
+            batch[#batch + 1] = item
+            remaining[item.id] = total - item.count
             visit.sent = visit.sent + 1
-            if not Suite.Leveling:Enabled() then visit.journalOff = true end
-            local journal = Suite.Journey:BeginVendor("sale", { item })
-            -- Consume once, even if the shop closes before the next bag update or the player buys it back.
-            if item.guid then self.marks[item.guid] = nil end
+            if item.guid then self.marks[item.guid] = nil; refresh = true end
+            if Suite.CountActivity then Suite.CountActivity("vendorSaleRequest") end
             api.UseContainerItem(item.bag, item.slot)
-            Suite.Journey:EndVendor(journal)
-            if item.guid then self:RefreshBadges() end
-            return self.interval
         end
     end
-    visit.slowDone = true
+    if #batch > 0 then
+        Suite.Journey:EndVendor(Suite.Journey:PriceVendorSale(journal, batch))
+        if refresh then self:RefreshBadges() end
+        if self.visit == visit then return self.interval end
+        return
+    end
+    visit.saleDone = true
     if visit.sent > 0 then
         self:Notice("saleNotice", filter == "marked"
             and "Marked stacks sold. Check Buyback before later sales replace them. Instant gray sales are permanent."
-            or "Slow junk selling finished. Sold items can be recovered from Buyback until displaced by later sales.")
+            or "Junk selling finished. Sold items can be recovered from Buyback until displaced by later sales.")
     end
 end
 
@@ -366,6 +390,7 @@ function Vendor:SellInstant(callback)
     if self.visit then self.visit.fastSold = true end
     if self.visit and not Suite.Leveling:Enabled() then self.visit.journalOff = true end
     local journal = Suite.Journey:BeginVendor("sale", self:SnapshotJunk("gray"))
+    if Suite.CountActivity then Suite.CountActivity("vendorBulkRequest") end
     if callback then callback() else C_MerchantFrame.SellAllJunkItems() end
     Suite.Journey:EndVendor(journal)
     self:Queue(0.1)
@@ -398,13 +423,13 @@ function Vendor:Work()
     if not self.visit or not Suite.db.autoSellJunk then return end
     if Suite.db.junkMode == "instant" then
         if not Suite.ItemRules:MayBulkSell() then
-            self:Notice("keepNotice", "Using slow junk selling to honor keep rules and carried reserves.")
-            return self:SlowSale()
+            self:Notice("keepNotice", "Using Buyback selling to honor keep rules and carried reserves.")
+            return self:BatchSale()
         end
         self:InstallPopupHook()
         if not self.visit.fastSold and self:SellInstant() then return self.interval end
-        if next(self.marks) or self.visit.pendingSale then return self:SlowSale("marked") end
-    else return self:SlowSale() end
+        if next(self.marks) or self.visit.pendingSale then return self:BatchSale("marked") end
+    else return self:BatchSale() end
 end
 
 function Vendor:Queue(delay)
@@ -453,7 +478,7 @@ function Vendor:Apply()
         if old.junk ~= settings.junk or old.mode ~= settings.mode then
             self:CancelTimer()
             self.visit.queue, self.visit.pendingSale, self.visit.nextItem = nil, nil, nil
-            self.visit.slowDone, self.visit.fastSold, self.visit.saleNotice = nil, nil, nil
+            self.visit.saleDone, self.visit.fastSold, self.visit.saleNotice = nil, nil, nil
         end
     end
     Suite.AfterCombat("vendor", function()

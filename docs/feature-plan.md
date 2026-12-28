@@ -1,5 +1,57 @@
 # Forever Suite feature plan
 
+## Compact Contacts
+
+Start with Browse groups and the player list. Put New contact above the group names and open the editor on the right. Standalone row selection opens existing details. Send Mail keeps one-click addressing in the compact view and offers Edit contact below the list. Return to browsing on Save, Cancel or confirmed removal. Keep unfinished edits when switching tabs or reopening Contacts in the same session.
+
+## Contacts across guilds
+
+Keep a single Guild shortcut for one roster. With several guilds in the same region and server type, expand Guild to browse named rosters with recipient counts. Guild itself combines unique addresses. Alts retain priority. Show the observation time for a saved roster. Use the existing player column in Contacts and Send Mail with a draggable scrollbar and one-row wheel steps. Group management and sidebar paging stay unchanged.
+
+## One-time Shift-click purchases
+
+Show the Shift-click price in a compact dark strip under the picker. Align the cost label or bundle count on the left and the amount on the right. Omit zero denominations, use coin icons and show Free for zero cost. Give long prices their own line.
+
+Shift-clicking an eligible vendor item focuses and selects the number in the normal picker. Type immediately or click the number to edit it. Keep the arrows synchronized, show bundle count and price beneath the picker and reject empty or invalid input. Escape cancels and Enter accepts.
+
+Vendor → Shift-click bulk purchases is independent and off by default. Type directly into Blizzard’s picker. The typed number counts stacks for bundled offers and individual items for singles. For Ice Cold Milk sold in fives, 20 stacks means 100 additional items. Show the price beneath the picker. Okay or Enter validates the full order before sending any requests. Keep special costs and warning prompts native. No saved target is created or edited. Share the Restock order limit and pending purchase protection.
+
+## Merchant restock batching
+
+Restock fills the gap between carried stock and the saved target. A target of 100 with none carried and a merchant maximum of 20 requests five lots of 20 together. Apply the same rules to approved automatic targets and manual selections. Keep the native per-call maximum, whole bundles, reviewed cost, vendor stock, shared bag space and 100-request ceiling. Wait for every item and the full gold change before confirming the order.
+
+## Vendor Buyback batching
+
+Buyback sends up to 12 individual stack requests in one pass per vendor visit, marked stacks first. Keep the existing saved mode value `slow`. Check each slot and reserve before sending and count attempts even if the merchant rejects them. Instant gray sales remain permanent. When protection rules prevent a native bulk sale, use the same capped Buyback path.
+
+## Deposit Reagents batching
+
+Send all eligible whole stacks across all reagent types in one pass. Keep a separate carried reserve for each item and leave stacks that would cross it for manual splitting. Wait for every requested item count to match before allowing another batch. Report incomplete transfers after four seconds without retrying.
+
+## Random mount rotation
+
+The keybind and retained FS Random Mount macro share a shuffled round. With three consistently usable mounts, each gets one selection per round. Avoid repeating the last pick across rounds unless only one mount is usable. Reloading or relogging starts fresh.
+
+## 1.0.46 inventory performance
+
+For r19, reuse low-space suggestions across harmless cursor and combat events. Keep live validation before pickup and use. Batch post-combat loot with inventory and supply reads, preserve fallback scans for uncertain bag and shortcut changes, and measure duplicate loads, merchant closures, training, equipment and talents with the compressed profiler.
+
+For r18, combine settled inventory work after combat, during loot and on world entry. Keep unknown slots eligible for a fresh check, preserve the final live use checks and release transient links at window closure. Recycle private supply maps, index action buttons by slot, filter mixed cooldown events and share native talent reads within each snapshot. Keep the r17 comparison groups and compress busy diagnostic intervals losslessly.
+
+For r17, preserve completed personal and account bank snapshots independently. Retry loading slots selectively. Share short-lived inventory, restock display and aura reads within a single operation. Keep purchases, confirmations, secure clicks and live combat changes independently validated. Measure repeated work and retained widgets through two minutes after closure.
+
+For r16, pause quest movement notifications in combat and check movement again on exit. Combine duplicate item updates and let delayed Auto Open and Missing Buffs join pending inventory work. Keep the final item-use check live. Compare combat, loot and merchant activity with the hour-long r15 session and collect a bank sample.
+
+Keep existing settings, saved records and item-use rules. Reduce temporary allocations on bag and bank refreshes, merchant visits, supply scans and tooltip display. Compare development profiler r15 with both r14 leveling sessions before drawing conclusions about memory savings.
+
+## Equipment set icon search
+
+Offer a default-off search field in the native new and edit set picker, independent of the slot toggle. Match English gear categories such as dagger, boots and shield within the active dropdown. Keep the current choice when filtered out. Clear the query when the picker closes.
+
+## Mooncloth and Arcanite tracking
+
+Under Characters & Inventory, offer independent, default-off Mooncloth and Arcanite icons. Each shows the next cooldown, a hover list of active characters in finish order, and distinct Ready and Not recorded states. Save each drag position separately. Keep Alt profession cooldown alerts on Once by default. Separate sliders select repeats every 1–60 minutes after expiry, including the current character. Stop each reminder when that character starts a new cooldown in its group. Arcanite uses the shared transmute timer. Keep Iron to Gold and Mithril to Truesilver on one-time alerts.
+
 ## 1.0.45 release scope
 
 Include travel timer presentation, profession reagent availability, combat reminder updates and reduced repeated inventory, window and equipment work. Keep the existing install folder, account preferences and per-character records. Exclude the local Legacy Points guide and development profiler. Revisit item tooltip bursts and longer dungeon sessions in a future development cycle.
@@ -39,11 +91,11 @@ Include travel timer presentation, profession reagent availability, combat remin
 - Filter pure action-bar cooldown events for unchanged unbound spell sources. Compare completed talent spell display data before rebuilding and merge spell notifications.
 - Preserve all memory diagnostics and add deferred work groups, scan reasons, cache decisions, target and pool counts. Retest in game before drawing conclusions about savings.
 
-## Legacy Points guide for local testing
+## Unlisted Legacy Points guide
 
 - Open `/wfslegacy` outside combat. Refresh selects the highest fraction complete among unfinished point rewards. This estimates progress, not travel or play time. Equal percentages use challenge name then ID. Unknown progress and other-character goals follow the measured list.
 - Select a reward for its requirements and ordered steps. Use live class, level and crafting skill, the existing profession routes and trainers, and unfinished native objectives. Dungeon steps follow the client's order. Leveling hubs are suggestions. Unrecognized challenges retain the native text.
-- Keep this experiment out of releases. No settings, saved progress, background scanning or changes to native Legacy filters. Manual refresh and reopen read the current character again.
+- Include the guide in all builds from 1.0.46 onward. Keep it out of menus, help and public release notes during testing. The header drags the guide. Escape and the X close it. Remember the window position across characters and reloads. Scroll the challenge list and details independently with the wheel or their Suite scrollbars. Browsing keeps the current selection and reading position. No saved progress, background scanning or changes to native Legacy filters. Manual refresh and reopen read the current character again.
 
 ## Memory profile revision 10
 
@@ -72,6 +124,10 @@ Include travel timer presentation, profession reagent availability, combat remin
 - Development profiles identify revision 8 and retain legacy samples and counters. No player preference migration.
 
 ## Combat event optimization
+
+Missing Buffs can display another bound rank of the same spell when there is no exact spell or matching macro shortcut. This changes only the displayed key. Keep click targets, cast rank, cooldown source and group variants independent.
+
+Missing Buffs retries unavailable spell names and refreshes the shortcut index after world entry. Outside combat, a missing macro name lookup can fall back to a unique macro list entry. Preserve effective key overrides and existing macro text.
 
 Missing Buffs batches slot and macro notifications for 50 ms and patches known slots while preserving duplicate shortcut priority. Page, stance and binding changes refresh the full index immediately. Native cooldowns follow spell, item, slot and GCD policy independently of the shortcut text. The first combat cooldown notification updates immediately and closely spaced repeats share a trailing check. Complete spell lists ignore unrelated loads. Proc Alerts retains the immediate queued resource check and reserves the retry chain for other triggers.
 
@@ -117,6 +173,8 @@ Pause flight estimates when taxi status is unavailable. Keep the route and depar
 
 ## Transport timers
 
+Ratchet shows the Booty Bay boat throughout the named town. For earlier warnings elsewhere, stand where the countdown should appear and type `/wfs dock`. This hidden command extends the nearest stop’s coverage in every direction. Specify the outbound destination at shared stops, for example `/wfs dock Undercity`. Repeat to replace the range or use `/wfs dock reset Undercity` nearby to restore the default. Custom zeppelin ranges include ground level. The boarding rules below describe default coverage.
+
 One switch under Maps & Interface → World Map controls boats, zeppelins, the Deeprun Tram and flight paths. New profiles start off. Existing profiles with any timer enabled start on.
 
 All four modes show a bold destination above an inset teal progress bar on a rounded slate panel. The wider row determines the panel width. Boats, zeppelins and trams center orange “Arrives” or “Departs” in the left half and the gold time in the right half.
@@ -147,7 +205,7 @@ What's New links to macro creation and edit review, supply targets, Restock, bag
 
 ## Merchant recovery and profession stock
 
-Let slow junk sales and repairs finish before checking automatic purchases. Recheck bag space, stock and funds afterwards. Leave purchases for manual review if the worker fails or stays busy for 30 seconds. Resume normal automation on the next visit. When a live bag scan cannot be matched to a character, show unknown profession stock and retry briefly while the list is visible. Keep saved inventory and purchase preferences intact.
+Let Buyback junk sales and repairs finish before checking automatic purchases. Recheck bag space, stock and funds afterwards. Leave purchases for manual review if the worker fails or stays busy for 30 seconds. Resume normal automation on the next visit. When a live bag scan cannot be matched to a character, show unknown profession stock and retry briefly while the list is visible. Keep saved inventory and purchase preferences intact.
 
 ## Manual macro edits, low bag space and automatic purchases
 
@@ -563,7 +621,7 @@ The user declines roadmap item 3 and requests removal of the gear-comparison fea
 
 ## Shared keep rules and carried reserves November 16 2026
 
-Implement an account-owned rule editor at /wfs keep and Bags & Bank/Supply Checklist settings. Never sell, Never suggest deleting and Pause auto sort are shared per item; carried reserves bind to character.itemReserves. Safety records and the default-off account enable switch stay outside settings profiles; Save & enable explicitly opts in. Preserve and expose the old trash blacklist, clearing its selected entry only on explicit edits/removal. Check fresh carried totals before Suite sales, trash suggestions and reagent deposits. Bulk native junk selling cannot express per-item rules, so affected Instant sales fall back to guarded Slow mode. Retain whole stacks that would cross a reserve and explain manual splitting. Pause Suite automatic cleanup while a marked item is carried; do not promise native slot pinning or intercept manual/third-party actions.
+Implement an account-owned rule editor at /wfs keep and Bags & Bank/Supply Checklist settings. Never sell, Never suggest deleting and Pause auto sort are shared per item; carried reserves bind to character.itemReserves. Safety records and the default-off account enable switch stay outside settings profiles; Save & enable explicitly opts in. Preserve and expose the old trash blacklist, clearing its selected entry only on explicit edits/removal. Check fresh carried totals before Suite sales, trash suggestions and reagent deposits. Bulk native junk selling cannot express per-item rules, so affected Instant sales fall back to guarded Buyback mode. Retain whole stacks that would cross a reserve and explain manual splitting. Pause Suite automatic cleanup while a marked item is carried; do not promise native slot pinning or intercept manual/third-party actions.
 
 Add independent default-off profession material tooltip annotations from the eight modeled guides: Used for <profession> · guide skill <ranges>. Merge overlapping/adjacent recipe bands while preserving real gaps and listing every mapped profession. This describes known primary guide recipes, not all crafting uses or skill-up probabilities. Tooltip and rules processing uses supplied item data without comparison tooltip compatibility methods. Offline validation passes 96 Lua 5.1 files, identical TOCs, 51,232 behavior assertions and the profession material audit. Native checks remain pending; no release/deployment.
 
@@ -2553,13 +2611,13 @@ The October 11 request adds five pages in the original Suite panel, informed by 
 
 | Step | Main choices and guidance |
 | --- | --- |
-| Everyday | Native Auto Loot and modifier explanation; Quick loot; repair/funding; gray junk and Slow/Instant consequences; quest pickup/turn-in/gossip and Shift bypass; native bag sorting |
+| Everyday | Native Auto Loot and modifier explanation; Quick loot; repair/funding; gray junk and Buyback/Instant consequences; quest pickup/turn-in/gossip and Shift bypass; native bag sorting |
 | Bars & HUD | Action/progress/bag/micro skins, range color, short bindings, class health colors, tracker and meters; arrange native HUD in Edit Mode; meter movement/lock guidance |
 | Map & windows | Square minimap, stats, drawer, launcher, world-map reveal and supported window movement; empty header dragging, Ctrl-scroll resizing and Ctrl-right-click reset outside combat |
 | Items & social | Gear icon/tooltip/character/player levels, recorded inventory and bank snapshots, mail/recipient memory, chat and camping; alt logins/bank visits and explicit macro creation |
 | Review | Scrollable actual changes by step, Back, Later and explicit Apply setup; further controls remain in the sidebar |
 
-All 36 choices are independent and staged until the review is applied. Page-local suggestions are optional; original addon defaults remain unchanged. Suggested junk selling, instant sales, gossip, bag sorting, map reveal, drawer, meters, player inspections, recipient memory, chat and camping stay off. Suggested Slow sales and Personal funding disclose consequences without enabling junk sales. Native Auto Loot is an explicit one-time setting, with metadata checks and confirmation; it is never forced at login. Unavailable game settings can be left unchanged while completing the rest. Only edited preferences commit, followed by one Suite.Apply; advanced choices and saved layouts remain intact.
+All 36 choices are independent and staged until the review is applied. Page-local suggestions are optional; original addon defaults remain unchanged. Suggested junk selling, instant sales, gossip, bag sorting, map reveal, drawer, meters, player inspections, recipient memory, chat and camping stay off. Suggested Buyback sales and Personal funding disclose consequences without enabling junk sales. Native Auto Loot is an explicit one-time setting, with metadata checks and confirmation; it is never forced at login. Unavailable game settings can be left unchanged while completing the rest. Only edited preferences commit, followed by one Suite.Apply; advanced choices and saved layouts remain intact.
 
 Native bar positioning, extra bar visibility/bindings, font details, meter appearance, stat comparisons and macro recipes use their existing dedicated/native controls rather than inventing role presets or replacing secure layout management. First guide creation waits outside combat; applying never queues itself through combat. No new timer/hook/global is added. Account welcome/completion state is sanitized and drafts are never serialized. **35 Lua 5.1 files, identical TOCs and 6,355 substitute checks pass**; in-game appearance, action permissions, taint, coexistence and persistence require the new checklist.
 
@@ -2990,7 +3048,7 @@ All 1,573 offline behavior checks and eighteen-file Lua/TOC checks pass against 
 | Camping bar | Small nearby-camp bar, carried camp-object actions with counts/cooldowns, remembered Sit/Kneel/Sleep/Lie down pose, saved position and inactive preview | Live proximity aura, object discovery, all four poses, placement, visuals, persistence and combat taint |
 | Two damage meters | Blizzard meter font/textured bars and class icons in the Suite's slate/teal windows; left arrow/passive title, independent private metric/C/O/history menus, totals with DPS/HPS, player breakdowns, quick reset, lock, sliders, snapping and eight-player test | Native appearance/input, shared-menu error retest, API/widget/source queries in combat, restricted identity, retention/eviction and persistence |
 | Full button range indicator | Independent optional red tint over the entire native action/pet icon, following native range updates and restoring current usability colors | Live spell/item/macro targeting, paging, pet/override/extra bars, combat taint, visuals and persistence |
-| Repair and junk selling | Independent off-by-default automatic repair with personal/guild funding; slow stack-by-stack selling capped at 12 per visit, or automatic Blizzard instant junk sale with settings warning and scoped popup acceptance | Native sales/popups and Buyback, guild permissions/balances, server repair behavior, combat taint, UI fit and persistence |
+| Repair and junk selling | Independent off-by-default automatic repair with personal/guild funding; Buyback batching capped at 12 per visit, or automatic Blizzard instant junk sale with settings warning and scoped popup acceptance | Native sales/popups and Buyback, guild permissions/balances, server repair behavior, combat taint, UI fit and persistence |
 | Upgrade indicator | Teal + on supported item buttons and a tooltip explanation for higher weighted stat scores | User role preferences; custom weights; weapon DPS, unique equipment and special-effect models |
 | More personal QoL features | Extension points through independent modules | Add features as the user identifies them |
 | Mail contacts | Full first/last names, informational rulesets, original docked list/search/sorting/paging, legacy completion, confirmed removal and independent successful-send recipient memory | Native full-name input/autocomplete, ruleset detection/delivery boundaries, combat taint, visuals and persistence |
@@ -3006,11 +3064,11 @@ The later header update removes separate drag bars. Transparent drag regions occ
 
 ## Architecture
 
-Version 0.1.40 adds the user's October 7 **Repair and junk selling** request under **Vendor** and `/wfs vendor`. Automatic repair and junk selling are independent and start off; Personal funding and Slow sale are the initial choices. Funding and sale mode each flip through a visible two-choice control. Guild repair requires full readable permitted guild coverage, since the native guild action can charge personal gold for a shortfall. Insufficient/unavailable guild coverage skips repair. Initially unaffordable personal repair can retry after sales through money events.
+Version 0.1.40 adds the user's October 7 **Repair and junk selling** request under **Vendor** and `/wfs vendor`. Automatic repair and junk selling are independent and start off; Personal funding and Buyback sale are the initial choices. Funding and sale mode each flip through a visible two-choice control. Guild repair requires full readable permitted guild coverage, since the native guild action can charge personal gold for a shortfall. Insufficient/unavailable guild coverage skips repair. Initially unaffordable personal repair can retry after sales through money events.
 
-Slow sends one carried gray stack at a time, at least 0.2 seconds apart, and waits up to two seconds for its bag slot to change before continuing. It stops after 12 attempted stacks per active vendor visit to avoid displacing the beginning of that batch from the native 12-entry Buyback list. Additional manual sales or subsequent visits can still displace earlier Buyback entries; the settings explain that recovery is temporary. The initial queue is a snapshot and each slot's ID/count, gray quality, value, lock and native bag exclusion are checked again immediately before use. Changed replacements, inaccessible data and locked/no-value items stay untouched. Completed visits do not resell bought-back items merely because bag/money events fire.
+Buyback requests eligible stacks together and waits up to ten checks for their slots to change. It stops after 12 attempted stacks per active vendor visit to avoid displacing the beginning of that batch from the native 12-entry Buyback list. Additional manual sales or subsequent visits can still displace earlier Buyback entries; the settings explain that recovery is temporary. The initial queue is a snapshot and each slot's ID/count, gray quality, value, lock and native bag exclusion are checked again immediately before use. Changed replacements, inaccessible data and locked/no-value items stay untouched. Completed visits do not resell bought-back items merely because bag/money events fire.
 
-The user's subsequent October 7 request changes Instant in version 0.1.42 to automatic permanent selling with native junk-popup acceptance. With both automatic junk selling and Instant selected, one automatic native `C_MerchantFrame.SellAllJunkItems` request runs per active visit without a Suite confirmation. Settings retain the explicit no-recovery warning and explain that permanent sales need no confirmation. A post-hook on the native generic-confirmation presenter recognizes only the exact `MerchantFrame_OnSellAllJunkButtonConfirmed` callback, invokes it under the same current setting/combat/merchant/capability guards and hides only that data table's popup. Matching text alone never identifies an action. Repair-only, disabled and Slow settings leave that native popup alone; unrelated popups remain native. Install the observer outside combat only when the permanent option is enabled; late loading is event-driven, and disabled observers have no effect.
+The user's subsequent October 7 request changes Instant in version 0.1.42 to automatic permanent selling with native junk-popup acceptance. With both automatic junk selling and Instant selected, one automatic native `C_MerchantFrame.SellAllJunkItems` request runs per active visit without a Suite confirmation. Settings retain the explicit no-recovery warning and explain that permanent sales need no confirmation. A post-hook on the native generic-confirmation presenter recognizes only the exact `MerchantFrame_OnSellAllJunkButtonConfirmed` callback, invokes it under the same current setting/combat/merchant/capability guards and hides only that data table's popup. Matching text alone never identifies an action. Repair-only, disabled and Buyback settings leave that native popup alone; unrelated popups remain native. Install the observer outside combat only when the permanent option is enabled; late loading is event-driven, and disabled observers have no effect.
 
 Instant retains native junk classification/exclusions. Close, disable, mode change and combat cancel queued automatic work; unsold visits resume after combat, while completed permanent sales do not repeat solely from events/combat. `Vendor.lua` shares one cancellable event worker, guards all action-time contexts and creates its event frame outside combat. It has no idle updater or timer when closed/disabled. Its queue tolerates MERCHANT_SHOW arriving before the native frame shows and retries guild funding through the matching native guild-money events. Actual in-game sales, popup acceptance, recovery, funds, UI and taint remain pending.
 
@@ -3178,7 +3236,7 @@ User requests native Shift-click auction search across profession leveling items
 
 Implement review recommendation #6 as independently optional merchantRestock, off by default. Reuse character supply entries; no second target store, automatic purchases on opening or new inventory recording. First scope is carried food/drink/reagent targets, excluding all-character profession-plan requirements. Settings under Supply Checklist and Vendor, native merchant Restock launcher and `/wfs restock` open a centered review with item icons/tooltips, Carried / Target / Buy / Cost columns, selection, spending limit, Buy selected and Stop.
 
-Only known gold costs purchase. Respect sold bundles, native per-call maximum, actual item stack size, limited stock, fresh complete bags and user-approved total; floor to complete bundles without exceeding targets. General empty slots and unlocked matching partial stacks count as safe space. Currency/special costs, unavailable metadata and duplicate offers remain manual. User review captures identity/price/target/quantity; revalidate before each request. Advance only after both inventory and gold observations; four-second unconfirmed deadline, at most 100 requests per explicit batch, no blind retry. Close, combat, feature disable, Stop, money/space/stock changes and native errors cancel remaining work. Native compatibility remains pending.
+Only known gold costs purchase. Respect sold bundles, native per-call maximum, actual item stack size, limited stock, fresh complete bags and user-approved total; floor to complete bundles without exceeding targets. General empty slots and unlocked matching partial stacks count as safe space. Currency/special costs, unavailable metadata and duplicate offers remain manual. User review captures identity/price/target/quantity; revalidate before each request. Confirm the batch only after both inventory and gold observations, with a four-second unconfirmed deadline, at most 100 requests per explicit batch, no blind retry. Close, combat, feature disable, Stop, money/space/stock changes and native errors cancel remaining work. Native compatibility remains pending.
 
 ## Review recommendation 8: route recipes and intermediate navigation — November 16, 2026
 

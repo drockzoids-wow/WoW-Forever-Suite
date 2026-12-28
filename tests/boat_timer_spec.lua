@@ -104,6 +104,32 @@ equal(bar:IsShown(), true, "approach from 25 yards")
 x = -957.1
 boats:Refresh()
 equal(bar:IsShown(), false, "outside 40-yard boarding range")
+do
+    local oldMap, oldSub = C_Map, GetSubZoneText
+    x = -810
+    C_Map = { GetAreaInfo = function(id) if id == 392 then return "Cabestan" end end }
+    GetSubZoneText = function() return "Cabestan" end
+    bar:OnEvent("ZONE_CHANGED")
+    equal(bar:IsShown(), true, "localized Ratchet town")
+    equal(bar.title:GetText(), "Booty Bay Boat Docks", "town destination")
+    GetSubZoneText = function() return {secret=true} end
+    bar:OnEvent("ZONE_CHANGED")
+    equal(bar:IsShown(), false, "restricted town name")
+    C_Map, GetSubZoneText = oldMap, oldSub
+    SlashCmdList.WOWFOREVERSUITE("dock")
+    equal(bar:IsShown(), true, "saved approach immediately visible")
+    Suite.db = Suite.InitializeDB(Suite.Profiles:Settings(Suite.db))
+    boats:Apply()
+    equal(bar:IsShown(), true, "range survives profile reload")
+    x = -790
+    boats:Refresh()
+    equal(bar:IsShown(), false, "outside saved range")
+    x = -850
+    boats:Refresh()
+    equal(bar:IsShown(), true, "continuous approach")
+    SlashCmdList.WOWFOREVERSUITE("dock reset Booty Bay")
+    equal(bar:IsShown(), false, "restore default dock")
+end
 x, world = -998.1, 0
 boats:Refresh()
 equal(bar:IsShown(), false, "other continent")
@@ -193,6 +219,19 @@ equal(bar.title:GetText(), "Grom'gol Zeppelin Tower", "north platform with altit
 x, y = 1342, -4646
 boats:Refresh()
 equal(bar:IsShown(), false, "between platforms")
+z = 0
+C_NamePlate = nil
+x = 1390
+SlashCmdList.WOWFOREVERSUITE("dock Undercity")
+equal(bar.title:GetText(), "Undercity Zeppelin Tower", "named zeppelin approach")
+x, y, z = 1354.03, -4642.61, 53.63
+boats:Refresh()
+equal(bar.title:GetText(), "Grom'gol Zeppelin Tower", "confirmed platform overrides custom range")
+x, y, z = 1331.11, -4649.45, 0
+boats:Refresh()
+equal(bar:IsShown(), true, "custom approach includes tower base")
+SlashCmdList.WOWFOREVERSUITE("dock reset")
+equal(bar:IsShown(), false, "custom range never confirms platform")
 world, x, y, z, now = 369, -20, 10, 0, 1796741760
 boats:Refresh()
 equal(bar:IsShown(), true, "shared switch includes Ironforge center platform")

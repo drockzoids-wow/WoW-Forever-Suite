@@ -196,6 +196,8 @@ do
     equal(calls, before, "bank consumers reuse the same native read")
 end
 local personal = bank:GetSnapshot(0)
+local fresh = bank:Scan(0, nil, personal)
+equal(fresh.tabs[1].slots[1], personal.tabs[1].slots[1], "unchanged bank slot reused after live validation")
 equal(personal.tabs[2].icon, 6100, "capture uses the equipped bank bag icon ahead of the tab placeholder")
 equal(personal.tabs[2].link, "item:600", "capture keeps the equipped bag link for offline tooltips")
 equal(Suite.db.inventory.characters[identity].realm, nil, "a fresh bank capture needs no realm label")
@@ -495,6 +497,18 @@ BankFrame.rect = { 120, 200, 480, 460 }
 -- Incomplete/restricted records never replace a complete snapshot or serialize hidden data.
 accessible[0], accessible[2] = true, true
 BankFrame:Show(); Fire("BANKFRAME_OPENED"); Flush()
+do
+    local saved = bank:GetSnapshot(2)
+    accessible[2] = false
+    Fire("BANK_TABS_CHANGED"); Flush()
+    equal(bank.captureState.Personal.status, "Complete", "personal capture independent of account access")
+    equal(bank.captureState.Account.status, "Unavailable", "unavailable account has a distinct result")
+    for id = 1, 279 do Fire("ITEM_DATA_LOAD_RESULT", id, true) end
+    equal(TimerCount(), 0, "unrelated item loads cannot wake completed and unavailable bank views")
+    equal(bank:GetSnapshot(2), saved, "unavailable account keeps its saved snapshot")
+    accessible[2] = true
+    Fire("BANK_TABS_CHANGED"); Flush()
+end
 personal = bank:GetSnapshot(0)
 equal(bank.frame:IsShown(), false, "real banker automatically dismisses cached view")
 do
@@ -524,8 +538,14 @@ equal(bank:GetSnapshot(0), personal, "loading occupied slot retains prior comple
 equal(requests[999], 1, "missing item data requested once")
 equal(requests[998], 1, "same pass requests later missing items rather than stopping at the first")
 equal(TimerCount(), 1, "incomplete bank capture schedules a bounded data retry")
-bags[6].pending = nil; bags[6][2] = Item(999, 1)
-Flush()
+equal(bank.captureState.Personal.pending[999], true, "pending item tracked for personal capture")
+do
+    local saved = bank:GetSnapshot(2)
+    bags[6].pending = nil; bags[6][2] = Item(999, 1)
+    Fire("ITEM_DATA_LOAD_RESULT", 999, true)
+    Flush()
+    equal(bank:GetSnapshot(2), saved, "personal loading retry leaves account snapshot alone")
+end
 equal(bank:GetSnapshot(0).tabs[1].slots[2].id, 999, "bounded retry captures newly available data without another native event")
 personal = bank:GetSnapshot(0); bags[6][2] = nil; bags[6].pending = { [2] = 999 }
 Fire("PLAYERBANKSLOTS_CHANGED"); Flush(); equal(requests[999], 1, "event retries cannot duplicate pending request")

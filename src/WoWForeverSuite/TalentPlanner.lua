@@ -95,6 +95,9 @@ function Planner:Snapshot()
     model.hash, model.nodes, model.order, model.native = table.concat(encoded), {}, {}, {}
     model.staged = Read(api.ConfigHasStagedChanges, model.config)
     if type(model.staged) ~= "boolean" then return end
+    -- Rule extraction needs the same node and entry data. Keep native
+    -- records local to this synchronous snapshot and out of the saved model.
+    local capture = { nodes = {}, entries = {} }
     local retired = retiredPositions[model.tree]
     for _, id in ipairs(ids) do
         if Suite.CountActivity then Suite.CountActivity("talentNodeRead") end
@@ -108,22 +111,31 @@ function Planner:Snapshot()
             if not entries or not Integer(node.maxRanks, 0, 100) then return end
             if #entries > 0 and node.maxRanks > 0 then
                 if not Integer(node.ranksPurchased, 0, node.maxRanks) then return end
+                capture.nodes[id] = node
                 local data = { id = id, max = node.maxRanks, entries = {}, order = entries }
                 for _, entryID in ipairs(entries) do
                     local entry = Read(api.GetEntryInfo, model.config, entryID)
                     if not Table(entry) or not Integer(entry.maxRanks, 1, 100) or not Integer(entry.definitionID, 1, 100000000) then return end
+                    capture.entries[entryID] = entry
                     local definition = Read(api.GetDefinitionInfo, entry.definitionID)
                     if not Table(definition) then return end
                     local spell = Integer(definition.spellID, 1, 100000000) and definition.spellID or nil
                     if spell then model.spells[spell] = true end
-                    local info = spell and Read(C_Spell and C_Spell.GetSpellInfo, spell)
+                    -- Several entries can share one display. Only reuse it
+                    -- within this snapshot, never across native tree changes.
+                    local display = spell and model.spellDisplay[spell]
+                    local info = spell and not display and Read(C_Spell and C_Spell.GetSpellInfo, spell)
+                    if spell and Suite.CountActivity then
+                        Suite.CountActivity(display and "talentDisplayReuse" or "talentDisplayRead")
+                    end
                     if spell and Table(info) and Text(info.name, 160) and Integer(info.iconID, 1, 100000000) then
-                        model.spellDisplay[spell] = { name = info.name, icon = info.iconID }
+                        display = { name = info.name, icon = info.iconID }
+                        model.spellDisplay[spell] = display
                     end
                     local name = Text(definition.overrideName, 160) and definition.overrideName
-                        or Table(info) and Text(info.name, 160) and info.name or ("Talent " .. id)
+                        or display and display.name or Table(info) and Text(info.name, 160) and info.name or ("Talent " .. id)
                     local icon = Integer(definition.overrideIcon, 1, 100000000) and definition.overrideIcon
-                        or Table(info) and Integer(info.iconID, 1, 100000000) and info.iconID or 134400
+                        or display and display.icon or Table(info) and Integer(info.iconID, 1, 100000000) and info.iconID or 134400
                     data.entries[entryID] = { max = math.min(node.maxRanks, entry.maxRanks), name = name, icon = icon, spell = spell }
                 end
                 local active = node.activeEntry
@@ -145,7 +157,8 @@ function Planner:Snapshot()
             if Table(group) and Text(group.displayName, 80) then model.groups[#model.groups + 1] = group.displayName end
         end
     end
-    self:CaptureRules(model)
+    capture.groups = groups
+    self:CaptureRules(model, capture)
     CaptureSpec(model)
     return model
 end
@@ -373,6 +386,11 @@ function Planner:Refresh()
     if not self:Enabled() then if self.root then self.root:Hide() end; return end
     self:Attach()
     if not self.root then return end
+    if self.timer then
+        self.timer:Cancel()
+        self.timer = nil
+        if Suite.CountActivity then Suite.CountActivity("talentPendingFold") end
+    end
     local model = self:Snapshot()
     if not model then
         self:CloseImport()
@@ -415,6 +433,10 @@ function Planner:Queue(reason)
     end
     self.timer = C_Timer.NewTimer(reason == "SPELL_DATA_LOAD_RESULT" and 0.15 or 0.05, function()
         self.timer = nil
+        if self.host and Read(self.host.IsVisible, self.host) == false then
+            if Suite.CountActivity then Suite.CountActivity("talentHiddenAfterQueue") end
+            return
+        end
         if Suite.CountActivity then Suite.CountActivity("talentRefresh_" .. (reason or "Show")) end
         self:Refresh()
     end)

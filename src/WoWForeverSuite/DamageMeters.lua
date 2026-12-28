@@ -519,6 +519,10 @@ function Meters:Schedule(metric)
     if self.preview or not Suite.db.damageMeters or not C_Timer or not C_Timer.NewTimer then return end
     if self.timer then
         if Suite.CountActivity then Suite.CountActivity("meterMerged") end
+        if not self.dirtyMetrics or (metric and self.dirtyMetrics[metric]) then
+            if Suite.CountActivity then Suite.CountActivity("meterAlreadyQueued") end
+            return
+        end
         if not metric then self.dirtyMetrics = nil
         elseif self.dirtyMetrics then
             self.dirtyMetrics[metric] = true
@@ -1260,6 +1264,13 @@ function Meters:Apply()
             self.events = CreateFrame("Frame")
             self.events:SetScript("OnEvent", function(_, event, name)
                 if Suite.CountActivity then Suite.CountActivity("meterTrigger_" .. event) end
+                -- Preserve the union of dirty metrics, but only check frame
+                -- visibility and the running clock once per session burst.
+                if event == "DAMAGE_METER_COMBAT_SESSION_UPDATED" and self.timer then
+                    if Suite.CountActivity then Suite.CountActivity("meterSessionMerged") end
+                    self:Schedule(MetricForEvent(name))
+                    return
+                end
                 if event == "DAMAGE_METER_RESET" or event == "DAMAGE_METER_CURRENT_SESSION_UPDATED"
                     or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
                     for _, window in ipairs(self.windows) do window.durationClock = nil end

@@ -3,7 +3,7 @@
 ## Notes: A personal collection of optional tools for WoW Forever.
 ## Author: Drockzoids
 ## IconTexture: Interface\AddOns\WoWForeverSuite\Media\ForeverSuiteIcon.tga
-## Version: 1.0.45
+## Version: 1.0.46
 ## Bindings: Bindings.xml
 ## SavedVariables: WoWForeverSuiteDB
 ## SavedVariablesPerCharacter: WoWForeverSuiteCharDB
@@ -81,6 +81,8 @@ Audio.lua
 Items.lua
 Character.lua
 EquipmentSets.lua
+EquipmentIconGroups.lua
+EquipmentIconSearch.lua
 Inventory.lua
 CharacterDashboard.lua
 ProfessionCooldowns.lua
@@ -116,3 +118,4 @@ FeatureReview.lua
 GUI.lua
 ProfileSettings.lua
 BuffSettings.lua
+LegacyGuide.lua

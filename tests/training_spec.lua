@@ -413,7 +413,14 @@ end
 GetTrainerServiceNumAbilityReq = function() return 0 end
 GetTrainerServiceAbilityReq = function() error("no ability requirement expected") end
 offers = originalOffers; playerLevel = 6
-training:Apply(); Event("TRAINER_SHOW")
+training:Apply()
+do
+    local original, refreshes = training.Refresh, 0
+    training.Refresh = function(self, ...) refreshes = refreshes + 1; return original(self, ...) end
+    Event("TRAINER_SHOW")
+    training.Refresh = original
+    equal(refreshes, 1, "auto-opening the trainer refreshes the planner once")
+end
 equal(training.frame.parent, UIParent, "docking preserves the Suite-owned root parent")
 equal(training.frame.point[1], "TOPLEFT", "planner docks at its top left")
 equal(training.frame.point[2], ClassTrainerFrame, "planner anchors directly to native trainer")

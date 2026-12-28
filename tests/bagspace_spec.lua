@@ -203,6 +203,11 @@ do
     end
     Fire("BAG_UPDATE", 0); Fire("BAG_UPDATE_DELAYED"); Drain()
     equal(reads, 0, "only the changed low-space bag is inspected")
+    Fire("CURSOR_CHANGED"); Drain()
+    equal(reads, 0, "a cursor change alone preserves the display cache")
+    SetCombat(true); Fire("PLAYER_REGEN_DISABLED")
+    SetCombat(false); Fire("PLAYER_REGEN_ENABLED"); Drain()
+    equal(reads, 0, "combat alone preserves the display cache")
     Fire("ITEM_LOCK_CHANGED", 0, 1); Fire("CURSOR_CHANGED"); Drain()
     equal(reads, 0, "a known lock and cursor burst preserves unrelated minima")
     equal(alert.candidate.id, 11, "equal prices preserve the original bag order")

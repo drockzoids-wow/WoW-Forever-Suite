@@ -30,6 +30,7 @@ CreateFrame = function(kind, name, parent, template)
     frame.GetAttribute = function(self, key) return self.attributes[key] end
     frame.SetFrameRef = function(self, key, value) self.references[key] = value end
     frame.RegisterEvent = function(self, event) self.registered[event] = true end
+    frame.UnregisterEvent = function(self, event) self.registered[event] = nil end
     frame.UnregisterAllEvents = function(self) self.registered = {} end
     frame.SetCooldown = function(self, start, duration) self.cooldownStart, self.cooldownDuration = start, duration end
     frame.Clear = function(self) self.cooldownStart, self.cooldownDuration = nil, nil end
@@ -218,8 +219,13 @@ equal(module.moveTimer, nil, "missing movement-stop notification cannot leave an
 local savedX, savedY = Suite.db.questItemPosition.x, Suite.db.questItemPosition.y
 module.button.OnDragStart(); SetCombat(true); module:OnEvent("PLAYER_REGEN_DISABLED"); module.button.OnDragStop()
 equal(module.button:GetAttribute("type1"), nil, "combat interrupting a drag cannot restore an action on its release")
+equal(module.events.registered.PLAYER_STARTED_MOVING, nil, "combat parks start notifications")
+equal(module.events.registered.PLAYER_STOPPED_MOVING, nil, "combat parks stop notifications")
+equal(module.events.registered.BAG_UPDATE_COOLDOWN, true, "combat preserves cooldown notifications")
 equal(module.moving, true, "protected drag cleanup waits for combat exit")
 SetCombat(false); module:OnEvent("PLAYER_REGEN_ENABLED"); Drain()
+equal(module.events.registered.PLAYER_STARTED_MOVING, true, "exit resumes start notifications")
+equal(module.events.registered.PLAYER_STOPPED_MOVING, true, "exit resumes stop notifications")
 equal(module.moving, nil, "combat-exit drag cleanup completes")
 equal(Suite.db.questItemPosition.x, savedX, "interrupted drag does not overwrite saved horizontal placement")
 equal(Suite.db.questItemPosition.y, savedY, "interrupted drag does not overwrite saved vertical placement")

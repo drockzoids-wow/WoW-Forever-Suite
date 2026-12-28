@@ -59,16 +59,61 @@ function Deposit:Current(entry)
 end
 function Deposit:Queue()
     if not self.job or self.timer then return end
-    self.timer = C_Timer.NewTimer(0.2, function() self.timer = nil; self:Step() end)
+    self.timer = C_Timer.NewTimer(0.1, function() self.timer = nil; self:Step() end)
 end
 function Deposit:TransferSettled()
     local transfer = self.transfer
     if not transfer then return true end
     local counts = Suite.ItemRules:Counts()
-    if not counts or (counts[transfer.id] or 0) >= transfer.before then return false end
+    if not counts then return false end
+    for id, expected in pairs(transfer) do
+        local total = counts[id]
+        if not Suite.IsReadable(total) or (total or 0) ~= expected then return false end
+    end
     self.transfer = nil
     self.deadline:Cancel(); self.deadline = nil
     return true
+end
+function Deposit:SendGroup(job, group, counts)
+    local remaining = counts and counts[group[1].id]
+    for _, entry in ipairs(group) do
+        if self.job ~= job then return end
+        if not self:Ready() then self:Cancel(); return end
+        local reagent = Reagent(entry.id)
+        if reagent == nil then job.unavailable = true end
+        if reagent and self:Current(entry) then
+            if not Int(remaining, 0, 1000000000) then
+                self:Cancel(); Suite.Print("Reagent deposit stopped: carried bag data is unavailable."); return
+            end
+            -- Debit each whole stack once, whether bag updates arrive immediately or later.
+            local allowed, reason = Suite.ItemRules:CanRemove(entry.id, "deposit", entry.count, remaining)
+            if not allowed then
+                if reason == "reserve" then job.reserved = true else job.unavailable = true end
+            elseif entry.count > remaining then
+                job.unavailable = true
+            else
+                if not self.transfer then
+                    local transfer = {}
+                    self.transfer = transfer
+                    self.deadline = C_Timer.NewTimer(4, function()
+                        if self.transfer ~= transfer then return end
+                        self.transfer, self.deadline = nil, nil
+                        if self.job == job then
+                            self:Cancel()
+                            Suite.Print("Reagent deposit stopped: some transfers were unconfirmed. Check bags and bank space before trying again.")
+                        end
+                    end)
+                end
+                local ok = pcall(C_Container.UseContainerItem, entry.bag, entry.slot, nil, Enum.BankType.Character, false)
+                if not ok then
+                    -- Earlier requests may still be in flight after this rejection.
+                    self:Cancel(); Suite.Print("Reagent deposit stopped: the game rejected a transfer."); return
+                end
+                remaining = remaining - entry.count
+                self.transfer[entry.id] = remaining
+            end
+        end
+    end
 end
 function Deposit:Step()
     if not self.job then return end
@@ -76,49 +121,23 @@ function Deposit:Step()
     local job = self.job
     if job.loading then
         local pending = false
-        for _, entry in ipairs(job.entries) do
-            if Reagent(entry.id) == nil then pending = true end
+        for _, group in ipairs(job.groups) do
+            if Reagent(group[1].id) == nil then pending = true end
         end
         if pending then return end
         job.loading = nil
         if self.deadline then self.deadline:Cancel(); self.deadline = nil end
     end
     if not self:TransferSettled() then return end
-    while job.index <= #job.entries do
-        local entry = job.entries[job.index]; job.index = job.index + 1
-        local reagent = Reagent(entry.id)
-        if reagent == nil then job.unavailable = true end
-        if reagent == true and self:Current(entry) then
-            if not self:Ready() then self:Cancel(); return end
-            local allowed, reason = Suite.ItemRules:CanRemove(entry.id, "deposit", entry.count)
-            if not allowed then
-                if reason == "reserve" then job.reserved = true else job.unavailable = true end
-            else
-                local counts = Suite.ItemRules:Counts()
-                local before = counts and counts[entry.id]
-                if not Int(before, entry.count, 1000000000) then
-                    self:Cancel(); Suite.Print("Reagent deposit stopped: carried bag data is unavailable."); return
-                end
-                -- A request is not a transfer. Wait for the carried total to fall before
-                -- authorizing another stack, including when the bank only took part of it.
-                self.transfer = { id = entry.id, before = before }
-                self.deadline = C_Timer.NewTimer(4, function()
-                    self.transfer, self.deadline = nil, nil
-                    if self.job == job then
-                        self:Cancel()
-                        Suite.Print("Reagent deposit stopped: the last transfer was unconfirmed. Check bags and bank space before trying again.")
-                    end
-                end)
-                -- Same explicit personal-bank destination as the native bag right-click.
-                -- Native storage rules handle partial stacks, specialty bags and full banks.
-                local ok = pcall(C_Container.UseContainerItem, entry.bag, entry.slot, nil, Enum.BankType.Character, false)
-                if not ok then
-                    self.transfer = nil
-                    self:Cancel(); Suite.Print("Reagent deposit stopped: the game rejected a transfer."); return
-                end
-                self:Queue(); return
-            end
+    if not job.sent then
+        job.sent = true
+        -- One snapshot for the entire synchronous pass. Only confirmation waits for bag updates.
+        local counts = Suite.ItemRules:Counts()
+        for _, group in ipairs(job.groups) do
+            self:SendGroup(job, group, counts)
+            if self.job ~= job then return end
         end
+        if self.transfer then self:Queue(); return end
     end
     local unavailable = job.unavailable
     local reserved = job.reserved
@@ -134,7 +153,7 @@ function Deposit:Start()
     end
     local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS
     if not Int(last, 0, 32) then return end
-    local entries, pending = {}, {}
+    local groups, byID, pending = {}, {}, {}
     for bag = 0, last do
         local size = Read(C_Container.GetContainerNumSlots, bag)
         if not Int(size, bag == 0 and 1 or 0, 200) then return end
@@ -146,14 +165,20 @@ function Deposit:Start()
                 and Suite.IsReadable(item.isLocked) and item.isLocked == false then
                 local reagent = Reagent(item.itemID)
                 if reagent ~= false then
-                    entries[#entries + 1] = { bag = bag, slot = slot, id = item.itemID, link = item.hyperlink, count = item.stackCount }
+                    local group = byID[item.itemID]
+                    if not group then
+                        group = {}
+                        byID[item.itemID] = group
+                        groups[#groups + 1] = group
+                    end
+                    group[#group + 1] = { bag = bag, slot = slot, id = item.itemID, link = item.hyperlink, count = item.stackCount }
                     if reagent == nil then pending[item.itemID] = true end
                 end
             end
         end
     end
     if not self:Ready() then return end
-    self.job = { entries = entries, index = 1, loading = next(pending) ~= nil }
+    self.job = { groups = groups, loading = next(pending) ~= nil }
     if self.button then self.button:SetEnabled(false); self.button:SetText("Depositing...") end
     if self.job.loading then
         self.deadline = C_Timer.NewTimer(5, function()

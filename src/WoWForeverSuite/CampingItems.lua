@@ -64,6 +64,10 @@ end
 
 function Items:Scan(pass)
     local reader = pass and pass.read
+    if reader and Suite.CountWork then
+        if pass.macroScan and not pass.campScan then Suite.CountWork("campMacroShared") end
+        pass.campScan = true
+    end
     local snapshot = { list = {}, byID = {}, carried = {}, incomplete = false }
     if InCombatLockdown() then snapshot.incomplete = true; return snapshot end
     local api = C_Container or {}
@@ -74,7 +78,7 @@ function Items:Scan(pass)
     if not Number(last) then last = NUM_BAG_SLOTS end
     if not Number(last) then last = 4 end
     for bag = 0, math.min(5, last) do
-        local slots = Read(api.GetContainerNumSlots, bag)
+        local slots = Read(pass and pass.slots or api.GetContainerNumSlots, bag)
         if not Number(slots) then snapshot.incomplete = true; slots = 0 end
         for slot = 1, math.min(200, slots) do
             local ok, info = pcall(reader or api.GetContainerItemInfo, bag, slot)

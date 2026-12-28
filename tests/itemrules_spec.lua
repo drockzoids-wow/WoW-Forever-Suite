@@ -89,7 +89,7 @@ equal(bagspace:ReadSlot(0, 1, false), nil, "low-space suggestion path consults s
 local bulkCalls, slowCalls = 0, 0
 Override(vendor, "InstantAvailable", function() return true end)
 Override(vendor, "MerchantOpen", function() return true end)
-Override(vendor, "SlowSale", function() slowCalls = slowCalls + 1 end)
+Override(vendor, "BatchSale", function() slowCalls = slowCalls + 1 end)
 Override(vendor, "Repair", function() end)
 Override(Suite.Journey, "ReconcileVendor", function() end)
 local oldVisit = vendor.visit; vendor.visit = { sent = 0 }
@@ -106,7 +106,7 @@ Override(sorter, "HasOpenBag", function() return true end)
 local sorts = 0; CursorHasItem = function() return false end
 C_Container.SortBags = function() sorts = sorts + 1 end
 sorter:Queue(); Flush(); equal(sorts, 0, "native SortBags is not called around a carried pause-sort item")
--- Re-evaluate fresh total before every whole-stack bank request.
+-- Budget the whole group before delayed bag updates arrive.
 rules:Save(100, {}, 20)
 local transfers = 0
 Enum = { BankType = { Character = 0 } }
@@ -116,22 +116,29 @@ C_Container.UseContainerItem = function(_, _, _, bankType)
     equal(bankType, 0, "reserve-aware deposit retains explicit personal bank destination")
     transfers = transfers + 1
 end
-counts = { [100] = 60 }
-deposit.job = { entries = { {id=100,count=20,bag=0,slot=1}, {id=100,count=20,bag=0,slot=2}, {id=100,count=20,bag=0,slot=3} }, index = 1 }
-deposit:Step(); Flush(0.2)
-equal(transfers, 1, "a timer cannot advance while the prior transfer is unconfirmed")
-deposit:OnEvent("BAG_UPDATE_DELAYED"); Flush(0.2)
-equal(transfers, 1, "an unrelated bag update cannot advance the batch")
+rules:Save(300, {}, 5)
+counts = { [100] = 60, [300] = 15 }
+deposit.job = { groups = { { {id=100,count=20,bag=0,slot=1}, {id=100,count=20,bag=0,slot=2}, {id=100,count=20,bag=0,slot=3} }, { {id=300,count=10,bag=1,slot=1}, {id=300,count=5,bag=1,slot=2} } } }
+deposit:Step()
+equal(transfers, 3, "both item types transfer surplus before any feedback")
+equal(deposit.transfer[300], 5, "second reagent retains its own reserve")
+deposit:OnEvent("BAG_UPDATE_DELAYED"); Flush(0.1)
+equal(deposit.transfer[100], 20, "an unrelated bag update cannot settle the group")
 counts[100] = 40
-deposit:OnEvent("BAG_UPDATE_DELAYED"); Flush(0.2)
-equal(transfers, 2, "the first confirmed transfer releases the next surplus stack")
+deposit:OnEvent("BAG_UPDATE_DELAYED"); Flush(0.1)
+equal(deposit.transfer[100], 20, "partial feedback leaves the group outstanding")
 counts[100] = 20
-deposit:OnEvent("BAG_UPDATE_DELAYED"); Flush(0.2)
-equal(transfers, 2, "the last stack cannot transfer past the reserve")
+deposit:OnEvent("BAG_UPDATE_DELAYED"); Flush(0.1)
+equal(deposit.transfer[300], 5, "first reagent cannot settle the other")
+counts[300] = 5
+deposit:OnEvent("BAG_UPDATE_DELAYED"); Flush(0.1)
+equal(deposit.job, nil, "confirmation of every reagent completes the batch")
+rules:Save(300, {}, 0)
+equal(transfers, 3, "the last stack cannot transfer past the reserve")
 equal(counts[100], 20, "carried reserve remains after transfer")
 counts[100] = 60
-deposit.job = { entries = { {id=100,count=60,bag=0,slot=1} }, index = 1 }
-deposit:Step(); equal(transfers, 2, "crossing stack remains intact rather than manipulating the cursor")
+deposit.job = { groups = { { {id=100,count=60,bag=0,slot=1} } } }
+deposit:Step(); equal(transfers, 3, "crossing stack remains intact rather than manipulating the cursor")
 equal(messages[#messages]:find("Split off excess manually", 1, true) ~= nil, true, "retained excess has clear user feedback")
 -- Real guide facts, with gaps retained and adjacent ranges merged.
 rules.usage = nil

@@ -278,7 +278,11 @@ equal(#second.rows, 8, "default second meter allocates only its eight visible ro
 do
     meters:CancelTimer(); Flush()
     local beforeQueries, beforeHistory, beforeFrames = #calls, historyCalls, created
+    local visibility, checks = meters.UpdateVisibility, 0
+    meters.UpdateVisibility = function(self) checks = checks + 1; return visibility(self) end
     for _ = 1, 500 do meters.events:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED") end
+    meters.UpdateVisibility = visibility
+    equal(checks, 1, "metric bursts check visibility once while preserving dirty metrics")
     equal(#timers, 1, "native update burst allocates only one worker")
     equal(timers[1].delay, 0.2, "native data snapshots are coalesced over a fifth of a second")
     equal(#calls, beforeQueries, "queued burst does not fetch intermediate native snapshots")

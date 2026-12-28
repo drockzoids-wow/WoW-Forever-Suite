@@ -46,6 +46,7 @@ Add("itemLevels", "Item levels on icons", "Items", { "C_Item.GetItemInfo" }, "it
 Add("itemTooltipLevels", "Item levels in tooltips", "Tooltips", tooltip, "tooltipInitialize")
 Add("characterItemLevel", "Character item level", "Character", { "C_Item.GetItemInfo", "GetInventoryItemLink" }, "characterItemLevel")
 Add("equipmentSetToggle", "Equipment-set slot controls", "EquipmentSets", {}, "equipmentSetToggle", true)
+Add("equipmentIconSearch", "Equipment set icon search", "EquipmentIconSearch", {}, "equipmentIconSearch", true)
 Add("playerItemLevel", "Player item-level inspection", "Tooltips", { "NotifyInspect", "C_PaperDollInfo.GetInspectItemLevel" }, "tooltipInitialize", true)
 Add("classNames", "Class-colored tooltip names", "Tooltips", tooltip, "tooltipInitialize")
 Add("unitLevelColors", "Tooltip level difficulty colors", "Tooltips", { "TooltipDataProcessor.AddTooltipPostCall", "UnitLevel", "C_PlayerInfo.GetContentDifficultyCreatureForPlayer", "GetDifficultyColor" }, "tooltipInitialize")

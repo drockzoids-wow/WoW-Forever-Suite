@@ -646,12 +646,19 @@ end
 
 function Combat:UpdateCooldowns(cooldownEvent, rebind, batch)
     batch = batch or {}
+    local lastID, lastSlot
     for _, key in ipairs(self.order or {}) do
         local record = self.records[key]
         for index, member in ipairs(record.descriptor.members) do
             local row = record.rangeGates[index]
             local id = member.spellID or record.descriptor.spell.id
-            local _, slot = Suite.MissingBuffs:ActionBinding(id)
+            -- A group can have many recipients for the same spell. Reuse
+            -- the binding only within this dispatch, never a duration value.
+            local slot = lastSlot
+            if not id or id ~= lastID then
+                local _, current = Suite.MissingBuffs:ActionBinding(id)
+                slot, lastID, lastSlot = current, id, current
+            elseif Suite.CountActivity then Suite.CountActivity("cooldownBindingReuse") end
             if Suite.CountActivity then Suite.CountActivity("cooldownNativeTarget") end
             Timers:UpdateCooldown(row.cooldownPlate, id, nil, cooldownEvent, rebind, slot, true, nil, batch)
         end

@@ -209,6 +209,12 @@ resumed:OnEvent("PLAYER_MONEY")
 equal(resumed.session.journey.soldCopper, 28, "money events reconcile a delayed native sale without another worker")
 resumed:OnEvent("PLAYER_MONEY")
 equal(resumed.session.journey.soldCopper, 28, "completed vendor observations are consumed once")
+sale = journal:BeginVendor("sale", {})
+money = money + 21
+sale = journal:PriceVendorSale(sale, { { bag = 0, slot = 1, id = 101, count = 2 }, { bag = 0, slot = 2, id = 101, count = 1 } })
+journal:EndVendor(sale)
+equal(resumed.session.journey.soldCopper, 49, "one money update confirms the whole batch once")
+equal(resumed.session.journey.soldItems, 7, "batch counts every sold unit")
 GetRepairAllCost = function() return 0 end
 local repair = journal:BeginVendor("repair", nil, 50, false); money = money - 50; journal:EndVendor(repair)
 equal(resumed.session.journey.repairCopper, 50, "personal repairs require both money and completion evidence")

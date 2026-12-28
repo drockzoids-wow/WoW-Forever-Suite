@@ -156,7 +156,7 @@ function BagSpace:CancelDelete()
     if guid and self:CursorGUID() == guid and type(ClearCursor) == "function" then ClearCursor() end
 end
 
-function BagSpace:ReadSlot(bag, slot, request, reader)
+function BagSpace:ReadSlot(bag, slot, request, reader, summary)
     local api = C_Container
     local info = (reader or api.GetContainerItemInfo)(bag, slot)
     if not Suite.IsReadable(info) then return nil, "unavailable" end
@@ -177,8 +177,14 @@ function BagSpace:ReadSlot(bag, slot, request, reader)
     local blocked = blacklist[info.itemID]
     if not Suite.IsReadable(blocked) then return nil, "unavailable" end
     if blocked == true then return nil end
+    -- A reserve depends on stacks in other bags, even when this bag
+    -- did not change. Recheck those bags after any carried item change.
+    if summary and Suite.ItemRules:Enabled() and Suite.ItemRules:Reserve(info.itemID) ~= 0 then
+        summary.reserve = true
+    end
     local removable, reason = Suite.ItemRules:CanRemove(info.itemID, "delete", info.stackCount)
     if not removable then return nil, reason == "unavailable" and "unavailable" or nil end
+    if summary then summary.questSensitive = true end
     local quest = api.GetContainerItemQuestInfo(bag, slot)
     if not Suite.IsReadable(quest) or type(quest) ~= "table" or not Suite.IsReadable(quest.isQuestItem)
         or not Suite.IsReadable(quest.questID) or not Suite.IsReadable(quest.isActive) then return nil, "unavailable" end
@@ -199,6 +205,7 @@ function BagSpace:ReadSlot(bag, slot, request, reader)
     end
     if not Integer(quality, 8) or (info.quality ~= nil and quality ~= info.quality) or not Integer(class, 30)
         or not Integer(price, 100000000000) then return nil, "unavailable" end
+    if request then self.requests[info.itemID] = nil end
     if quality > 1 or class == 12 or price == 0 then return nil end -- Quest class includes inactive quest starters.
     local value = price * info.stackCount
     if not Integer(value, 9007199254740991) then return nil, "unavailable" end
@@ -253,14 +260,16 @@ function BagSpace:Snapshot(request, reader)
     end
     self.requestBudget = 32
     for index, bag in ipairs(bags) do
-        if reuse and not dirty[bag.id] and previous[index].free == bag.free then
-            bag.best = previous[index].best
+        local prior = reuse and previous[index]
+        if prior and not dirty[bag.id] and prior.free == bag.free and not (prior.reserve and next(dirty)) then
+            bag.best, bag.reserve, bag.questSensitive = prior.best, prior.reserve, prior.questSensitive
+            if Suite.CountWork then Suite.CountWork("bagSpaceBagReuse") end
             if Suite.CountWork then Suite.CountWork("bagSpaceSlotSkips", bag.slots) end
             if Suite.CountActivity and bag.best then Suite.CountActivity("bagSpaceCandidateReuse") end
         else
             if Suite.CountWork then Suite.CountWork("bagSpaceSlotReads", bag.slots) end
             for slot = 1, bag.slots do
-                local item, unknown = self:ReadSlot(bag.id, slot, request, reader)
+                local item, unknown = self:ReadSlot(bag.id, slot, request, reader, bag)
                 if unknown == "loading" then status = "loading"
                 elseif unknown and status ~= "loading" then status = "unavailable" end
                 if item and (not bag.best or item.value < bag.best.value) then bag.best = item end
@@ -385,7 +394,9 @@ function BagSpace:Click(mouse)
     if not self.active or not Enabled() or InCombatLockdown() or not CursorEmpty() or not self.candidate then return end
     local offered = self.candidate
     local free, current = self:Snapshot(false)
-    if free == nil or free > 2 or not Same(offered, current) then self:Queue(); return end
+    local verified = free ~= nil and free <= 2 and Same(offered, current)
+    if Suite.CountWork then Suite.CountWork(verified and "bagSpaceVerified" or "bagSpaceRejected") end
+    if not verified then self:Queue(); return end
     if mouse == "RightButton" then
         Suite.db.bagSpaceBlacklist[offered.id] = true
         Suite.Print(offered.name .. " added to the trash blacklist.")
@@ -434,24 +445,40 @@ end
 function BagSpace:OnEvent(event, id, success)
     if not self.active then return end
     if event == "ITEM_DATA_LOAD_RESULT" then
-        local needed = Integer(id, 2147483647) and self.requests[id]
-        if Suite.CountItemLoad then Suite.CountItemLoad("BagSpace", needed) end
+        local state = Integer(id, 2147483647) and self.requests[id]
+        local needed = state and (state == "pending" or not self.work or not Suite.IsReadable(success)
+            or (success == true) ~= (state == "done"))
+        if not needed and Integer(id, 2147483647) and self.requests[id] and Suite.CountActivity then
+            Suite.CountActivity("bagSpaceRepeatLoad")
+        end
+        if Suite.CountItemLoad then Suite.CountItemLoad("BagSpace", needed, id) end
         if not needed then return end
     end
     local populated = self.bagCache ~= nil
     if event == "QUEST_LOG_UPDATE" then
-        if populated and Suite.CountActivity then Suite.CountActivity("bagDiscard_QUEST_LOG_UPDATE") end
-        self.bagCache = nil
+        if populated then
+            self.changedBags = self.changedBags or {}
+            for _, bag in ipairs(self.bagCache) do
+                if bag.questSensitive then self.changedBags[bag.id] = true end
+            end
+            if Suite.CountActivity then Suite.CountActivity("bagQuestTargeted") end
+        end
         return
     end
     if event == "BAG_UPDATE" then
-        if Integer(id, 32) then
+        local signal = Suite.Inventory:BagSignal(id)
+        if signal == "External" then
+            if Suite.CountActivity then Suite.CountActivity("bagExternalIgnored") end
+            return
+        end
+        if signal == "Carried" then
             self.pendingBags = self.pendingBags or {}
             self.pendingBags[id] = true
         else
             self.bagCache = nil
             if Suite.CountActivity then
                 Suite.CountActivity("bagSpaceUnreadableBag")
+                Suite.CountActivity("bagSignal_" .. signal)
                 if populated then Suite.CountActivity("bagDiscard_unknown") end
             end
         end
@@ -466,8 +493,20 @@ function BagSpace:OnEvent(event, id, success)
         self.changedBags = self.changedBags or {}
         self.changedBags[id] = true
         if Suite.CountActivity then Suite.CountActivity("bagLockTargeted") end
-    elseif event == "CURSOR_CHANGED" and (not CursorEmpty() or self.pendingBags or self.changedBags) then
-        if Suite.CountActivity then Suite.CountActivity("bagCursorPreserve") end
+    elseif event == "CURSOR_CHANGED" or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+        -- Cursor and combat state alone cannot change a stack. Continue
+        -- collecting dirty bags during combat and recheck capacity on exit.
+        if populated then
+            self.changedBags = self.changedBags or {}
+            if Suite.CountActivity then Suite.CountActivity(event == "CURSOR_CHANGED" and "bagCursorPreserve" or "bagCombatPreserve") end
+        end
+    elseif event == "ITEM_LOCK_CHANGED" and Integer(id, 1000) and Suite.IsReadable(success) and success == nil then
+        -- A one-argument inventory-slot lock has no carried bag location.
+        if populated then
+            self.changedBags = self.changedBags or {}
+            if Suite.Inventory:BagSignal(id) == "Carried" then self.changedBags[id] = true end
+        end
+        if Suite.CountActivity then Suite.CountActivity("bagInventoryLock") end
     else
         self.bagCache, self.changedBags = nil, nil
         if Suite.CountActivity then Suite.CountActivity("bagSpaceReset_" .. event) end

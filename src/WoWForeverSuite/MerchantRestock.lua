@@ -23,8 +23,11 @@ local function Key(row)
         row.price or "?", row.bundle or "?", row.stack or "?", row.maximum or "?", row.reason or "" }, ":")
 end
 function Restock:Enabled() return Suite.db and Suite.IsReadable(Suite.db.merchantRestock) and Suite.db.merchantRestock == true end
-function Restock:Ready()
-    if not self:Enabled() or InCombatLockdown() or not Suite.Vendor:MerchantOpen() then return false end
+function Restock:BulkEnabled()
+    return Suite.db and Read(Suite.db.merchantBulkBuy, "boolean") and Suite.db.merchantBulkBuy
+end
+function Restock:Ready(once)
+    if (once and not self:BulkEnabled()) or (not once and not self:Enabled()) or InCombatLockdown() or not Suite.Vendor:MerchantOpen() then return false end
     local guid = Call(UnitGUID, "npc")
     return Text(guid) and guid == self.merchant and Suite.IsReadable(MerchantFrame.selectedTab) and MerchantFrame.selectedTab == 1
 end
@@ -136,7 +139,9 @@ function Restock:Offer(index)
 end
 -- A fresh, complete carried-bag observation, independent of recording preferences.
 -- Only general empty slots and unlocked partial stacks count as safe purchase space.
-function Restock:Bags(stacks)
+function Restock:Bags(stacks, offers, purpose)
+    if Suite.CountWork then Suite.CountWork(purpose or "restockDisplayScan") end
+    if Suite.CountWork then Suite.CountWork("restockBagScans") end
     local maximum = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS
     local api = C_Container
     if not Int(maximum, 0, 5) or not api or not Read(api.GetContainerNumFreeSlots, "function") then return end
@@ -163,8 +168,11 @@ function Restock:Bags(stacks)
             else
                 if not Read(info, "table") or not Int(info.itemID, 1, 2147483647) or not Int(info.stackCount, 1, 100000)
                     or not Suite.IsReadable(info.isLocked) or info.isLocked ~= false then return end
-                counts[info.itemID] = (counts[info.itemID] or 0) + info.stackCount
+                -- Validate every slot, even when only a few offers need totals.
                 local stack = stacks[info.itemID]
+                if stack or offers and offers[info.itemID] then
+                    counts[info.itemID] = (counts[info.itemID] or 0) + info.stackCount
+                elseif Suite.CountWork then Suite.CountWork("restockUnrelatedSlots") end
                 if stack then partial[info.itemID] = (partial[info.itemID] or 0) + math.max(0, stack - info.stackCount) end
             end
         end
@@ -173,7 +181,7 @@ function Restock:Bags(stacks)
     end
     return { counts = counts, partial = partial, empty = empty }
 end
-function Restock:Rows()
+function Restock:Rows(purpose)
     if not self:Ready() then return {}, "Open a merchant's Buy tab outside combat." end
     local count = Call(GetMerchantNumItems)
     if not Int(count, 0, 2000) then return {}, "Merchant list unavailable.", true end
@@ -192,7 +200,7 @@ function Restock:Rows()
         end
     end
     if #offers == 0 then return offers, nil, count == 0 end
-    local bags = self:Bags(stacks)
+    local bags = self:Bags(stacks, seen, purpose)
     for _, row in ipairs(offers) do
         local target = targets[row.id]
         row.target = target.wanted
@@ -254,26 +262,33 @@ function Restock:Stop(message)
             local items = entry and #entry.name <= 48 and " × " .. entry.name or (job.bought == 1 and " item" or " items")
             message = "Bought " .. job.bought .. items .. ". " .. message
         end
-        self.message = message
+        if job and job.once then Suite.Print(message) else self.message = message end
     end
+    if job and job.once then self.bulkOwner = nil end
 end
-function Restock:ReconcileUnconfirmed()
+local function Confirmed(pending, bags, money)
+    if not bags or not Int(money, 0, 1000000000000) or money > pending.money - pending.cost then return false end
+    for id, expected in pairs(pending.expected) do
+        if (bags.counts[id] or 0) < expected then return false end
+    end
+    return true
+end
+function Restock:ReconcileUnconfirmed(once)
     local pending = self.unconfirmed
-    if not pending or not self:Ready() then return end
-    local bags, money = self:Bags({ [pending.id] = pending.entry.stack }), Call(GetMoney)
-    if bags and Int(money, 0, 1000000000000) and (bags.counts[pending.id] or 0) >= pending.before + pending.quantity
-        and money <= pending.money - pending.cost then self.unconfirmed, self.confirmClear = nil, nil end
+    if not pending or not self:Ready(once) then return end
+    local bags = self:Bags(pending.stacks, nil, "restockConfirmScan")
+    if Confirmed(pending, bags, Call(GetMoney)) then self.unconfirmed, self.confirmClear = nil, nil end
 end
-function Restock:ClearUnconfirmed()
-    if self.job or not self:Ready() then return end
-    self:ReconcileUnconfirmed()
+function Restock:ClearUnconfirmed(once)
+    if self.job or not self:Ready(once) then return end
+    self:ReconcileUnconfirmed(once)
     if self.unconfirmed then
         if self.confirmClear then
             self.unconfirmed, self.confirmClear, self.selected = nil, nil, {}
             self.message = "Pending purchase cleared. Review and select items again before buying."
         else self.confirmClear = true end
     end
-    self:Refresh()
+    if once then self:UpdateBulk() else self:Refresh() end
 end
 function Restock:QueueView()
     if self.viewTimer or InCombatLockdown() or not self.frame or not self.frame:IsShown() then return end
@@ -292,11 +307,11 @@ function Restock:Schedule()
     end)
 end
 function Restock:Start(automatic)
-    if self.job or self.view ~= "vendor" or not self:Ready() then return false end
+    if self.bulkOffer or self.job or self.view ~= "vendor" or not self:Ready() then return false end
     self:ReconcileUnconfirmed()
     if self.unconfirmed then self:Refresh(); return false end
     if self.viewTimer then self.viewTimer:Cancel(); self.viewTimer = nil end
-    local fresh, reason, _, bags = self:Rows()
+    local fresh, reason, _, bags = self:Rows("restockVerifyScan")
     AllocateSlots(fresh, self.selected, bags)
     local byID = {}; for _, row in ipairs(fresh) do byID[row.id] = row end
     local entries, total, quantity = {}, 0, 0
@@ -305,7 +320,7 @@ function Restock:Start(automatic)
         if not current or current.key ~= row.key or row.reason or current.quantity ~= row.quantity or automatic and not current.automatic then
             self.message = "Stock, targets or prices changed. Review and select again."; self:Refresh(); return false
         end
-        -- Advance skips zero allocations, but the final shortage still includes them.
+        -- Dispatch skips zero allocations, but the final shortage still includes them.
         entries[#entries + 1] = Suite.Copy(row)
         total, quantity = total + row.cost, quantity + row.quantity
     end end
@@ -315,10 +330,10 @@ function Restock:Start(automatic)
         self.message = reason or "Check available gold and select an affordable purchase."
         self:Refresh(); return false
     end
-    self.job = { entries = entries, index = 1, budget = total, spent = 0, bought = 0, visit = Suite.Vendor.visit,
+    self.job = { window = self.frame, entries = entries, budget = total, spent = 0, bought = 0, visit = Suite.Vendor.visit,
         requests = 0, merchant = self.merchant, automatic = automatic }
     self.message = "Buying selected items · waiting for observed bag and money changes."
-    self:Advance(); self:Refresh(); return true
+    self:Dispatch(); self:Refresh(); return true
 end
 local function PurchaseResult(entries, counts)
     local short, remaining = 0, 0
@@ -334,55 +349,100 @@ local function PurchaseResult(entries, counts)
     if entry.limit then return message .. " Purchase limited by " .. entry.limit:lower() .. "." end
     return message
 end
-function Restock:Advance()
-    local job = self.job; if not job then return end
-    if not self:Ready() or self.merchant ~= job.merchant or not self.frame or not self.frame:IsShown() then self:Stop("Restocking stopped: merchant unavailable or combat."); return end
-    local stacks = {}; for _, entry in ipairs(job.entries) do stacks[entry.id] = entry.stack end
-    local bags, money = self:Bags(stacks), Call(GetMoney)
-    if not bags and job.pending then return end
-    if not bags or not Int(money, 0, 1000000000000) then self:Stop("Restocking stopped: bags or money unavailable."); return end
-    if job.pending then
-        local pending = job.pending
-        if (bags.counts[pending.id] or 0) < pending.before + pending.quantity or money > pending.money - pending.cost then return end
-        if self.deadline then self.deadline:Cancel(); self.deadline = nil end
-        pending.entry.quantity = pending.entry.quantity - pending.quantity
-        job.bought = job.bought + pending.quantity
-        Suite.Vendor:Confirmed("restock", pending.cost, job.visit)
-        job.pending = nil
+-- Reserve room for requests that have not appeared in the latest bag scan.
+-- Matching partial stacks are private to an item, but all items share empty slots.
+local function SpaceFor(entry, bags, pending)
+    local empty = bags.empty
+    for id, expected in pairs(pending.expected) do
+        if id ~= entry.id then
+            local outstanding = expected - (bags.counts[id] or 0) - (bags.partial[id] or 0)
+            empty = empty - math.ceil(math.max(0, outstanding) / pending.stacks[id])
+        end
     end
-    local entry = job.entries[job.index]
-    while entry and (entry.quantity == 0 or (bags.counts[entry.id] or 0) >= entry.target) do
-        job.index = job.index + 1; entry = job.entries[job.index]
+    local carried = bags.counts[entry.id] or 0
+    local reserved = math.max(0, (pending.expected[entry.id] or carried) - carried)
+    return (bags.partial[entry.id] or 0) + empty * entry.stack - reserved
+end
+function Restock:NextQuantity(job, entry, pending, left)
+    if job.requests >= 100 then return nil, "Purchase batch limit reached. Review the remaining targets before buying again." end
+    if not self:Ready(job.once) or self.merchant ~= job.merchant or not job.window:IsShown() then
+        return nil, "Restocking stopped: merchant unavailable or combat."
     end
-    if not entry then
-        self:Stop(PurchaseResult(job.entries, bags.counts)); self.selected = {}
-        if job.automatic then self:Refresh("confirm") end
-        return
+    local currentTarget
+    if job.once then
+        if not self:BulkOwner(entry) then return nil, "Vendor item changed. Shift-click it again." end
+        currentTarget = { wanted = entry.target }
+    else
+        currentTarget = self:Targets()[entry.id]
     end
-    if job.requests >= 100 then self:Stop("Purchase batch limit reached. Review the remaining targets before buying again."); return end
-    local currentTarget = self:Targets()[entry.id]
     local offer = self:Offer(entry.index)
     if not currentTarget or currentTarget.wanted ~= entry.target
         or job.automatic and not (Read(currentTarget.automatic, "boolean") and currentTarget.automatic == true)
         or not offer or offer.id ~= entry.id or offer.reason or offer.price ~= entry.price
         or offer.bundle ~= entry.bundle or offer.stack ~= entry.stack or offer.maximum ~= entry.maximum then
-        self:Stop("Restocking stopped: target, merchant item or price changed. Review again."); return
+        return nil, "Restocking stopped: target, merchant item or price changed. Review again."
     end
-    local before = bags.counts[entry.id] or 0
-    local capacity = (bags.partial[entry.id] or 0) + bags.empty * entry.stack
-    local stock = offer.stock == -1 and entry.quantity or offer.stock
-    local quantity = math.floor(math.min(entry.quantity, entry.target - before, stock, entry.maximum, capacity) / entry.bundle) * entry.bundle
-    if quantity <= 0 then self:Stop("Restocking stopped: no safe space or purchasable bundle remains."); return end
+    local bags, money = self:Bags(pending.stacks, nil, "restockAdvanceScan"), Call(GetMoney)
+    if not bags or not Int(money, 0, 1000000000000) then return nil, "Restocking stopped: bags or money unavailable." end
+    local carried = bags.counts[entry.id] or 0
+    local expected = pending.expected[entry.id] or entry.carried
+    if carried < entry.carried or carried > expected then return nil, "Carried quantity changed. Review again." end
+    local stock = offer.stock == -1 and left or offer.stock
+    local capacity = SpaceFor(entry, bags, pending)
+    local limit = math.min(left, entry.target - expected, stock, entry.maximum, entry.stack, capacity)
+    local quantity = math.floor(limit / entry.bundle) * entry.bundle
+    if quantity <= 0 then return nil, "Restocking stopped: no safe space or purchasable bundle remains." end
     local cost = quantity / entry.bundle * entry.price
-    if cost > money or job.spent + cost > job.budget then self:Stop("Restocking stopped: available gold or planned total reached."); return end
-    job.pending = { id = entry.id, entry = entry, before = before, quantity = quantity, cost = cost, money = money }
-    job.spent = job.spent + cost
-    job.requests = job.requests + 1
-    self.deadline = C_Timer.NewTimer(4, function()
-        if self.job == job then self:Stop("Purchase not confirmed. Stopped; check your bags before trying again."); self:Refresh() end
-    end)
-    local ok = pcall(BuyMerchantItem, entry.index, quantity)
-    if not ok then self:Stop("The game rejected the purchase. Restocking stopped.") end
+    if cost > money or pending.cost + cost > math.min(job.budget, pending.money) then
+        return nil, "Restocking stopped: available gold or planned total reached."
+    end
+    return quantity, cost
+end
+function Restock:Dispatch()
+    local job = self.job
+    local pending = { stacks = {}, expected = {}, money = Call(GetMoney), cost = 0, quantity = 0 }
+    if not Int(pending.money, 0, 1000000000000) then self:Stop("Restocking stopped: money unavailable."); return end
+    for _, entry in ipairs(job.entries) do pending.stacks[entry.id] = entry.stack end
+    for _, entry in ipairs(job.entries) do
+        local left = entry.quantity
+        while left > 0 and self.job == job do
+            local quantity, cost = self:NextQuantity(job, entry, pending, left)
+            if not quantity then
+                if not job.pending then self:Stop(cost) else job.halt = cost end
+                return
+            end
+            if not job.pending then
+                job.pending = pending
+                self.deadline = C_Timer.NewTimer(4, function()
+                    if self.job == job then self:Stop("Purchase not confirmed. Check your bags before trying again."); self:Refresh() end
+                end)
+            end
+            -- Record before calling the client so a synchronous interruption retains the receipt.
+            pending.expected[entry.id] = (pending.expected[entry.id] or entry.carried) + quantity
+            pending.quantity, pending.cost = pending.quantity + quantity, pending.cost + cost
+            job.spent, job.requests = pending.cost, job.requests + 1
+            left = left - quantity
+            if Suite.CountActivity then Suite.CountActivity("restockPurchaseRequest") end
+            local ok = pcall(BuyMerchantItem, entry.index, quantity)
+            if self.job ~= job then return end
+            if not ok then self:Stop("The game rejected the purchase. Restocking stopped."); return end
+        end
+    end
+end
+function Restock:Advance()
+    local job = self.job
+    if not job or not job.pending then return end
+    if not self:Ready(job.once) or self.merchant ~= job.merchant or not job.window:IsShown() then self:Stop("Restocking stopped: merchant unavailable or combat."); return end
+    local pending = job.pending
+    local bags = self:Bags(pending.stacks, nil, "restockAdvanceScan")
+    if not Confirmed(pending, bags, Call(GetMoney)) then return end
+    job.bought, job.pending = pending.quantity, nil
+    if Suite.CountActivity then Suite.CountActivity("restockConfirmed") end
+    Suite.Vendor:Confirmed("restock", pending.cost, job.visit)
+    if job.once then self:Stop(job.halt or "Purchase confirmed."); return end
+    self:Stop(job.halt or PurchaseResult(job.entries, bags.counts))
+    self.selected = {}
+    if job.automatic then self:Refresh("confirm") end
 end
 function Restock:HideTooltip()
     local tip, row = self.tooltip, self.hovered
@@ -403,7 +463,242 @@ local function Label(parent, text, x, y, width, size)
     label:SetPoint("TOPLEFT", x, y); label:SetWidth(width); label:SetJustifyH("LEFT"); label:SetText(text)
     return label
 end
-function Restock:Refresh(selection)
+-- Only take over an actual vendor quantity picker. Chat links, Buyback,
+-- special costs and native confirmations keep their original click path.
+function Restock:BulkOwner(row)
+    local button = self.bulkOwner
+    if not button or not Suite.IsReadable(button.showNonrefundablePrompt) then return false end
+    -- The native confirmation handler buys inexpensive gold-only items directly
+    -- even when this flag is set. Leave unknown or special costs to Blizzard.
+    if button.showNonrefundablePrompt and not (Int(button.price, 1, 1000000000)
+        and button.price == row.price and Int(MERCHANT_HIGH_PRICE_COST, 1, 1000000000000)
+        and button.price < MERCHANT_HIGH_PRICE_COST and Call(GetMerchantItemCostInfo, row.index) == 0) then return false end
+    return Call(button.IsShown, button) == true and Call(button.GetID, button) == row.index
+        and Suite.IsReadable(button.extendedCost) and not button.extendedCost
+        and Call(GetMerchantItemID, row.index) == row.id
+end
+function Restock:BulkQuote(row, quantity)
+    if not row or not self:Ready(true) or not self:BulkOwner(row) then return nil, "Shift-click the item again." end
+    local offer = self:Offer(row.index)
+    if not offer or offer.reason or offer.id ~= row.id or offer.price ~= row.price or offer.bundle ~= row.bundle
+        or offer.maximum ~= row.maximum or offer.stack ~= row.stack then return nil, "Offer changed. Shift-click the item again." end
+    if not Int(quantity, 1, 2147483647) then return nil, "Invalid purchase quantity." end
+    if quantity % row.bundle ~= 0 then return nil, "Enter a multiple of " .. row.bundle .. "." end
+    local perCall = math.floor(math.min(row.maximum, row.stack) / row.bundle) * row.bundle
+    if quantity > perCall * 100 then return nil, "Maximum per order: " .. perCall * 100 .. "." end
+    if offer.stock ~= -1 and offer.stock < quantity then return nil, "Only " .. offer.stock .. " available." end
+    local cost, money = quantity / row.bundle * row.price, Call(GetMoney)
+    if not Int(money, 0, 1000000000000) or cost > money then return nil, "Not enough gold or balance unavailable." end
+    local bags = self:Bags({ [row.id] = row.stack }, nil, "restockVerifyScan")
+    if not bags then return nil, "Bags busy or unavailable. Try again." end
+    if quantity > (bags.partial[row.id] or 0) + bags.empty * row.stack then return nil, "Not enough bag space." end
+    offer.carried = bags.counts[row.id] or 0
+    offer.target, offer.quantity, offer.cost = offer.carried + quantity, quantity, cost
+    return offer
+end
+-- The picker reports item units, including the multiplier for bundled offers.
+-- Keep the native arrows and confirmation buttons. Only the Suite
+-- owner receives the approved amount, never the merchant's single-call handler.
+function Restock:CloseBulk()
+    local split = StackSplitFrame
+    if self.bulkOffer and split and Suite.IsReadable(split.owner) and split.owner == self.bulkProxy then
+        split:Hide()
+    end
+    self.bulkOffer, self.bulkAccept, self.confirmClear = nil, nil, nil
+    if self.bulk then self.bulk.input:ClearFocus(); self.bulk.input:Hide(); self.bulk:Hide() end
+end
+-- Keep the vendor price compact even when the picker only costs a few copper.
+local function BulkPrice(copper)
+    if copper == 0 then return "Free" end
+    local parts = {}
+    local function Coin(value, texture, suffix)
+        if value == 0 then return end
+        local icon = Read(texture, "string") and Call(string.format, texture, value, 12, 12)
+        parts[#parts + 1] = Read(icon, "string") and icon or (value .. suffix)
+    end
+    Coin(math.floor(copper / 10000), GOLD_AMOUNT_TEXTURE, "g")
+    Coin(math.floor(copper / 100) % 100, SILVER_AMOUNT_TEXTURE, "s")
+    Coin(math.floor(copper % 100), COPPER_AMOUNT_TEXTURE, "c")
+    return table.concat(parts, "  ")
+end
+local function ShowBulkPrice(frame, caption, amount)
+    frame.caption:SetText(caption)
+    frame.total:SetText(BulkPrice(amount))
+    local width = Call(frame.total.GetUnboundedStringWidth, frame.total)
+    local label = Call(frame.caption.GetUnboundedStringWidth, frame.caption)
+    local stacked = not width or not label or width + label + 10 > 130
+    local panelWidth = math.max(152, math.ceil(width or 0) + 22)
+    frame:SetSize(panelWidth, stacked and 46 or 28)
+    frame.total:SetWidth(panelWidth - 22)
+    frame.caption:SetWidth(panelWidth - 22)
+    frame.caption:Show()
+    frame.caption:SetJustifyH(stacked and "CENTER" or "LEFT")
+    frame.total:SetJustifyH(stacked and "CENTER" or "RIGHT")
+    frame.total:ClearAllPoints()
+    frame.total:SetPoint("TOPRIGHT", -11, stacked and -23 or -5)
+end
+function Restock:UpdateBulk()
+    local row, split = self.bulkOffer, StackSplitFrame
+    if not row or self.job then return end
+    if not Suite.IsReadable(split.owner) or split.owner ~= self.bulkProxy then self:CloseBulk(); return end
+    local frame = self.bulk
+    local quantity = split.split
+    if not self.bulkInvalid and Int(quantity, 1, 2147483647) and quantity % row.bundle == 0 then
+        local stacks = math.floor(quantity / row.bundle)
+        if tonumber(frame.input:GetText()) ~= stacks then frame.input:SetText(tostring(stacks)) end
+    end
+    frame.clear:SetShown(self.unconfirmed ~= nil)
+    local notice
+    local perCall = math.floor(math.min(row.maximum, row.stack) / row.bundle) * row.bundle
+    if self.unconfirmed then
+        notice = "Check bags and gold before clearing."
+        frame.clear:SetText(self.confirmClear and "Confirm clear" or "Clear pending")
+    elseif self.bulkInvalid or not Int(quantity, 1, 2147483647) or quantity % row.bundle ~= 0 then
+        notice = "Enter whole stacks."
+    elseif quantity > perCall * 100 then
+        notice = "Order limit: " .. perCall * 100 .. " items"
+    end
+    if notice then
+        frame.caption:Hide()
+        frame.total:SetText(notice)
+        frame.total:ClearAllPoints()
+        frame.total:SetPoint("TOP", 0, -7)
+        frame.total:SetJustifyH("CENTER")
+        local width = math.max(152, math.ceil(Call(frame.total.GetUnboundedStringWidth, frame.total) or 228) + 22)
+        frame:SetSize(self.unconfirmed and math.max(164, width) or width, self.unconfirmed and 64 or 30)
+        frame.total:SetWidth(width - 22)
+        return
+    end
+    local stacks = math.floor(quantity / row.bundle)
+    local caption = row.bundle == 1 and "Cost" or (stacks == 1 and "1 stack" or stacks .. " stacks")
+    ShowBulkPrice(frame, caption, stacks * row.price)
+end
+function Restock:BuyOnce(quantity)
+    -- Blizzard hides the picker just before calling its owner's SplitStack.
+    local row = self.bulkAccept
+    self.bulkAccept = nil
+    if self.job or not row or not self:Ready(true) then return end
+    if self.unconfirmed then Suite.Print("Previous purchase unconfirmed. Check bags and gold before clearing."); return end
+    local entry, reason = self:BulkQuote(row, quantity)
+    if not entry then Suite.Print(reason); return end
+    self.job = { once = true, window = MerchantFrame, entries = { entry }, budget = entry.cost, spent = 0,
+        bought = 0, requests = 0, merchant = self.merchant, visit = Suite.Vendor.visit }
+    self:Dispatch()
+end
+function Restock:PrepareBulk(split)
+    if self.bulkProxy then return end
+    local proxy = CreateFrame("Frame", nil, UIParent)
+    self.bulkProxy = proxy
+    proxy.SplitStack = function(_, quantity) self:BuyOnce(quantity) end
+    local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    self.bulk = frame
+    frame:Hide(); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true)
+    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    frame:SetBackdropColor(0.055, 0.05, 0.045, 0.97)
+    frame:SetBackdropBorderColor(0.50, 0.40, 0.24, 0.92)
+    frame.caption = Label(frame, "", 11, -6, 130, 11)
+    frame.caption:SetTextColor(1, 0.82, 0.46)
+    frame.total = Label(frame, "", 0, 0, 130, 12)
+    frame.total:SetWordWrap(false)
+    frame.clear = Suite.Theme:ActionButton(frame, "Clear pending", 142, 24, function()
+        if self.bulkOffer and self.unconfirmed then self:ClearUnconfirmed(true) end
+    end)
+    frame.clear:SetPoint("BOTTOM", 0, 7)
+    -- StackSplitText is a FontString. Give just this merchant split a real
+    -- keyboard focus target, independent of the frame's OnChar delivery.
+    local input = CreateFrame("EditBox", nil, UIParent)
+    frame.input = input
+    input:Hide(); input:SetAutoFocus(false); input:SetNumeric(true)
+    input:SetFrameStrata("DIALOG"); input:SetSize(104, 19)
+    input:SetJustifyH("CENTER"); Suite.Theme:Font(input, 13)
+    local background = input:CreateTexture(nil, "BACKGROUND")
+    background:SetAllPoints(input); background:SetColorTexture(0.025, 0.025, 0.025, 1)
+    input:SetScript("OnTextChanged", function(box, user)
+        local row = self.bulkOffer
+        if not user or not row or self.job or not Suite.IsReadable(split.owner) or split.owner ~= proxy then return end
+        local text = box:GetText()
+        local stacks = Read(text, "string") and tonumber(text)
+        self.bulkInvalid = not Int(stacks, 1, math.floor(2147483647 / row.bundle))
+        if self.bulkInvalid then self:UpdateBulk(); return end
+        split.split = stacks * row.bundle
+        split:UpdateStackText()
+        if split.LeftButton then split.LeftButton:SetEnabled(stacks > 1) end
+        if split.RightButton then split.RightButton:SetEnabled(split.split < split.maxStack) end
+    end)
+    input:SetScript("OnEscapePressed", function() self:CloseBulk() end)
+    input:SetScript("OnEnterPressed", function()
+        if self.bulkInvalid or not self.bulkOffer or not Suite.IsReadable(split.owner) or split.owner ~= proxy then return end
+        local quantity = split.split
+        split:Hide()
+        self:BuyOnce(quantity)
+    end)
+    hooksecurefunc(split, "UpdateStackText", function()
+        if self.bulkOffer then self.bulkInvalid = nil; self:UpdateBulk() end
+    end)
+    split:HookScript("OnHide", function()
+        local row = self.bulkOffer
+        if not row then return end
+        self.bulkOffer, self.confirmClear = nil, nil
+        input:ClearFocus(); input:Hide(); frame:Hide()
+        if not self.bulkInvalid and Suite.IsReadable(split.owner) and split.owner == proxy then
+            self.bulkAccept = row
+            C_Timer.NewTimer(0, function() if self.bulkAccept == row then self.bulkAccept = nil end end)
+        end
+    end)
+end
+function Restock:OpenBulk(button)
+    if not self:BulkEnabled() or not self:Ready(true) or not Suite.IsReadable(button) or not button then return end
+    local split = StackSplitFrame
+    if not split or Call(split.IsShown, split) ~= true or not Suite.IsReadable(split.owner) or split.owner ~= button
+        or Call(split.IsForbidden, split) ~= false or Call(split.IsProtected, split) ~= false
+        or not Read(split.OpenStackSplitFrame, "function") or not Read(split.UpdateStackText, "function")
+        or not Read(split.HookScript, "function") or not Read(split.Hide, "function") or not Read(BuyMerchantItem, "function")
+        or not C_Timer or not Read(C_Timer.NewTimer, "function") then return end
+    local index = Call(button.GetID, button)
+    local row = Int(index, 1, 2000) and self:Offer(index)
+    if not row or row.reason or row.maximum <= 1 or row.stack <= 1
+        or not Int(MERCHANT_HIGH_PRICE_COST, 1, 1000000000000) or row.price >= MERCHANT_HIGH_PRICE_COST then return end
+    if self.job then split:Hide(); Suite.Print("Wait for the current purchase to finish."); return end
+    self.bulkOwner = button
+    if not self:BulkOwner(row) then self.bulkOwner = nil; return end
+    self:PrepareBulk(split)
+    self:CancelVisit()
+    if self.frame and self.frame:IsShown() then self.frame:Hide() end
+    self:ReconcileUnconfirmed(true)
+    self.bulkOffer, self.bulkAccept, self.confirmClear, self.bulkInvalid = row, nil, nil, nil
+    local proxy = self.bulkProxy
+    proxy:ClearAllPoints(); proxy:SetAllPoints(button)
+    -- Keep native integer formatting in range, independently of the order limit.
+    local maximum = math.floor(2147483647 / row.bundle) * row.bundle
+    split:OpenStackSplitFrame(maximum, proxy, "BOTTOMLEFT", "TOPLEFT", row.bundle)
+    self.bulk:ClearAllPoints()
+    self.bulk:SetPoint("TOP", split, "BOTTOM", 0, 9)
+    self:UpdateBulk()
+    self.bulk:Show()
+    local input = self.bulk.input
+    input:ClearAllPoints()
+    input:SetPoint("CENTER", split, "CENTER", 4, row.bundle > 1 and 30 or 18)
+    input:Show(); input:SetFocus(); input:HighlightText()
+end
+function Restock:InstallBulkHook()
+    if self.bulkHook or not Read(hooksecurefunc, "function") then return end
+    local split = StackSplitFrame
+    if not split or not Read(split.OpenStackSplitFrame, "function") then return end
+    -- Observe the actual picker opening instead of rechecking the Shift key
+    -- after the merchant's modified-click handler has returned.
+    hooksecurefunc(split, "OpenStackSplitFrame", function(_, _, owner)
+        if not self:BulkEnabled() or not Suite.IsReadable(owner) or not owner or owner == self.bulkProxy then return end
+        if self.bulkOffer then self:CloseBulk() end
+        for slot = 1, 20 do
+            if owner == _G["MerchantItem" .. slot .. "ItemButton"] then
+                self:OpenBulk(owner)
+                return
+            end
+        end
+    end)
+    self.bulkHook = true
+end
+function Restock:Refresh(selection, review)
     self:HideTooltip()
     if not self.frame or not self.frame:IsShown() then return end
     if InCombatLockdown() then self:Stop("Paused in combat. Review again afterward.") end
@@ -419,7 +714,11 @@ function Restock:Refresh(selection)
     for _, control in ipairs(frame.vendorControls) do control:SetShown(vendor) end
     local old = {}; for _, row in ipairs(self.rows or {}) do old[row.id] = row.key end
     local reason, waiting, available, bags
-    if vendor then self.rows, reason, waiting, bags = self:Rows() else self.rows = {} end
+    if vendor and ready and review and not self.job and not self.unconfirmed then
+        self.rows, bags = review.rows, review.bags
+        if Suite.CountWork then Suite.CountWork("restockDisplayReuse") end
+    elseif vendor then self.rows, reason, waiting, bags = self:Rows()
+    else self.rows = {} end
     if selection then self.selected = {} end
     for _, row in ipairs(self.rows) do
         if selection then
@@ -513,13 +812,14 @@ function Restock:Refresh(selection)
         or (next(self:Targets()) and "Your targets stay saved when you switch merchants.")
         or "Drop an item above to add a restock target.")
 end
-function Restock:Open(owner, selection)
+function Restock:Open(owner, selection, review)
     if not self:Enabled() then
         local settings = Suite.GUI:NavigationPreviewEnabled() and "Supplies → Restock" or "/wfs supplies"
         Suite.Print("Enable Merchant restocking in " .. settings .. " first.")
         return
     end
     if InCombatLockdown() then Suite.Print("Open Restock outside combat."); return end
+    if self.bulkOffer or self.job and self.job.once then return end
     self:CancelVisit()
     self:Stop()
     if not self.frame then
@@ -662,7 +962,7 @@ function Restock:Open(owner, selection)
         self.frame:SetPoint("CENTER", UIParent, "CENTER")
     end
     self.openedAtVendor = ready
-    Suite.ShowToolWindow(self.frame); self:Refresh(selection)
+    Suite.ShowToolWindow(self.frame); self:Refresh(selection, review)
     if ready then self:Launcher() end
     return true
 end
@@ -702,7 +1002,7 @@ function Restock:ReviewVisit()
     local busy = vendor.working or vendor.timer
     local canRetry = C_Timer and Read(C_Timer.NewTimer, "function")
     -- Selling can free slots and change funds. Allow up to 30 seconds for
-    -- 12 slow sales with confirmation delays, separate from item-data retries.
+    -- vendor actions and sale confirmations, separate from item-data retries.
     if ready and busy and canRetry and (self.vendorWaits or 0) < 120 then
         for _, target in pairs(self:Targets()) do
             if Read(target.automatic, "boolean") and target.automatic then
@@ -712,7 +1012,7 @@ function Restock:ReviewVisit()
             end
         end
     end
-    local rows, _, waiting = self:Rows()
+    local rows, _, waiting, bags = self:Rows()
     local automatic, missing
     for _, row in ipairs(rows) do
         if row.carried == nil or row.carried < row.target then missing = true end
@@ -726,13 +1026,20 @@ function Restock:ReviewVisit()
     self:CancelVisit()
     if not ready or not missing then return end
     self:ReconcileUnconfirmed()
+    -- Only the synchronous initial display may borrow this visit's complete scan.
+    local review = bags and not waiting and not self.unconfirmed and { rows = rows, bags = bags }
     if automatic and not busy and not (vendor.visit and vendor.visit.failed) and not waiting and not self.unconfirmed then
-        if self:Open(MerchantFrame, "automatic") and not self:Start(true) then self:Refresh("all") end
+        if self:Open(MerchantFrame, "automatic", review) and not self:Start(true) then self:Refresh("all") end
     else
-        self:Open(MerchantFrame, "all")
+        self:Open(MerchantFrame, "all", review)
     end
 end
 function Restock:OnEvent(event, id)
+    if self.bulkOffer then
+        if event == "MERCHANT_CLOSED" or event == "PLAYER_REGEN_DISABLED" or event == "MERCHANT_SHOW"
+            or not self:Ready(true) or not self:BulkOwner(self.bulkOffer) then self:CloseBulk()
+        elseif event == "MERCHANT_UPDATE" and not self.job then self:UpdateBulk() end
+    end
     if event == "ITEM_DATA_LOAD_RESULT" then
         local needed = self.job or self.frame and self.frame:IsShown()
             and (not Int(id, 1, 2147483647) or self.requested and self.requested[id])
@@ -740,16 +1047,26 @@ function Restock:OnEvent(event, id)
         if not needed then return end
     end
     if event == "MERCHANT_SHOW" then
+        self.closedHandled = nil
+        if self:BulkEnabled() and not InCombatLockdown() then self:InstallBulkHook() end
         local guid = Call(UnitGUID, "npc")
         if self.visitOpen and Text(guid) and self.merchant == guid then return end
         self:CancelVisit()
         if self.frame and self.openedAtVendor then self.frame:Hide() end
         self:Stop()
         self.visitOpen, self.merchant, self.requested = true, Text(guid) and guid or nil, {}
+        if not self:Enabled() then return end
         self.visitAttempts = 1
         -- Let the native panel lay out and the initial vendor tasks run first.
         if C_Timer and Read(C_Timer.NewTimer, "function") then self:QueueVisit() else self:ReviewVisit() end
     elseif event == "MERCHANT_CLOSED" then
+        if self.closedHandled and not (self.visitOpen or self.job or self.launchTimer or self.viewTimer
+            or self.frame and self.frame:IsShown() or self.launcher and self.launcher:IsShown()) then
+            if Suite.CountActivity then Suite.CountActivity("restockDuplicateClose") end
+            return
+        end
+        self.closedHandled = true
+        if Suite.CountActivity then Suite.CountActivity("restockCloseWork") end
         self:CancelVisit()
         self:Stop(); self.visitOpen, self.merchant, self.requested = nil, nil, {}; self:HideTooltip()
         if self.frame and self.openedAtVendor then self.frame:Hide()
@@ -765,18 +1082,24 @@ function Restock:OnEvent(event, id)
     if event == "PLAYER_REGEN_ENABLED" or event == "MERCHANT_UPDATE" then self:Launcher() end
 end
 function Restock:Apply()
+    if not self:BulkEnabled() then
+        if self.bulkOffer then self:CloseBulk() end
+        if self.job and self.job.once then self:Stop() end
+    end
     if not self:Enabled() then
         Suite.pending.merchantRestock = nil
         self:CancelVisit()
         self.visitOpen = nil
-        self:Stop(); self:HideTooltip()
+        if not self.job or not self.job.once then self:Stop() end
+        self:HideTooltip()
         if self.events then self.events:UnregisterAllEvents() end
         if self.frame then self.frame:Hide() end
         if self.launcher then self.launcher:Hide() end
-        return
+        if not self:BulkEnabled() then return end
     end
     Suite.AfterCombat("merchantRestock", function()
-        if not self:Enabled() then return end
+        if not self:Enabled() and not self:BulkEnabled() then return end
+        if self:BulkEnabled() then self:InstallBulkHook() end
         if not self.events then
             self.events = CreateFrame("Frame"); self.events:SetScript("OnEvent", function(_, event, id) self:OnEvent(event, id) end)
         end

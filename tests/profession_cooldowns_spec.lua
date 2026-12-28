@@ -2,7 +2,7 @@ local Suite, equal, Frame, SetCombat = ...
 local cooldowns = Suite.ProfessionCooldowns
 local globals = { "C_Timer", "C_TradeSkillUI", "C_SpellBook", "C_Spell", "C_Secrets", "CreateFrame", "GetTime",
     "GetServerTime", "GetCurrentRegion", "UnitGUID", "UnitName", "UnitClass", "GetProfessions", "GetProfessionInfo",
-    "PlaySound", "SOUNDKIT" }
+    "PlaySound", "SOUNDKIT", "GameTooltip" }
 local saved = {}; for _, key in ipairs(globals) do saved[key] = _G[key] end
 local previousDB, previousPending, previousPrint, previousGuid = Suite.db, Suite.pending, Suite.Print, Suite.Inventory.guid
 Suite.db, Suite.pending = Suite.InitializeDB(nil), {}
@@ -12,7 +12,9 @@ local learned, seconds, charges = {}, {}, {}
 CreateFrame = function()
     assert(not InCombatLockdown(), "create warning geometry outside combat")
     frames = frames + 1
-    return Frame()
+    local frame = Frame()
+    frame.SetClampRectInsets = function() end
+    return frame
 end
 C_Timer = { NewTimer = function(delay, callback)
     local timer = { delay = delay, callback = callback, Cancel = function(self) self.cancelled = true end }
@@ -167,6 +169,108 @@ equal(cooldowns:Readiness(records, now).mooncloth, 0, "dashboard recording reads
 equal(records.mooncloth.alerted, true, "observing an elapsed timer preserves delivery state")
 equal(cooldowns.deadlineTimer, nil, "dashboard-only recording schedules no warnings")
 equal(#messages, 4, "dashboard-only recording does not print to chat")
+equal(cooldowns:Reminder("moonclothReminder"), 0, "older profiles default to once")
+Suite.db.characterDashboard, Suite.db.moonclothIcon = false, true
+Suite.db.inventory.characters = {}
+local roster = Suite.db.inventory.characters
+roster["Player-Main"] = { name = "Main", region = 110, professionCooldowns = { mooncloth = { readyAt = now + 120 } } }
+roster["Player-Other"] = { name = "Other", region = 1, professionCooldowns = { mooncloth = { readyAt = now + 1 } } }
+local lines, owner = {}
+GameTooltip = {
+    IsForbidden = function() return false end,
+    SetOwner = function(_, value) owner = value end,
+    IsOwned = function(_, value) return owner == value end,
+    ClearLines = function() lines = {} end,
+    AddLine = function() end, Show = function() end, Hide = function() owner = nil end,
+    AddDoubleLine = function(_, name, left) lines[#lines + 1] = name .. " " .. left end,
+}
+cooldowns:Apply()
+seconds[18560] = 61
+cooldowns:Capture()
+local icon = cooldowns.trackers.mooncloth.icon
+icon:OnEnter()
+equal(lines[1], "Mira Oak 2m", "icon-only tracking includes current tailor")
+equal(lines[2], "Main 2m", "tooltip includes other timers sorted by deadline")
+equal(#lines, 2, "other regions are excluded")
+Fire(cooldowns.trackers.mooncloth.iconTimer, now + 1)
+equal(icon.time.text, "1m", "icon tracks the earliest deadline")
+icon:OnDragStart(); icon:OnDragStop()
+equal(Suite.db.moonclothPosition.x, 0.5, "drag saves relative position")
+local row = Frame()
+row.value = Frame()
+Suite.GUI:ShowCooldownSlider(row, "moonclothReminder")
+equal(row.reminder.high, 60, "repeat slider stops at one hour")
+row.reminder:SetValue(5)
+equal(row.value.text, "Every 5 min", "drag previews the new interval")
+equal(cooldowns:Reminder("moonclothReminder"), 0, "dragging through shorter intervals does not send reminders")
+row.reminder:OnMouseUp()
+equal(cooldowns:Reminder("moonclothReminder"), 5, "release commits whole minutes")
+Suite.db.altProfessionCooldowns = true
+cooldowns:Apply()
+equal(#messages, 4, "no reminders before expiry")
+Fire(cooldowns.deadlineTimer, now + 60)
+equal(messages[5], "Mira Oak can craft Mooncloth again.", "repeat mode includes the logged-in character")
+Fire(cooldowns.deadlineTimer, now + 59)
+equal(messages[6], "Main can craft Mooncloth again.", "second timer expires independently")
+Suite.db = Suite.InitializeDB(Suite.Copy(Suite.db))
+cooldowns:Apply()
+equal(math.floor(cooldowns.deadlineTimer.delay), 241, "reload preserves the remaining repeat interval")
+Fire(cooldowns.deadlineTimer, now + 241)
+equal(messages[7], messages[5], "repeat uses the original message")
+seconds[18560] = 3600
+cooldowns:Capture()
+Fire(cooldowns.deadlineTimer, now + 59)
+equal(messages[8], messages[6], "recrafting leaves other repeats intact")
+equal(math.floor(cooldowns.deadlineTimer.delay), 300, "recrafted character no longer repeats")
+Suite.db.moonclothReminder = 0
+cooldowns:CheckAlts()
+equal(cooldowns.deadlineTimer, nil, "once stops repeats and restores alt-only delivery")
+equal(Suite.db.arcaniteIcon, false, "existing profiles do not enable the second icon")
+equal(cooldowns:Reminder("arcaniteReminder"), 0, "Arcanite starts at Once")
+Suite.db.arcaniteIcon, Suite.db.altProfessionCooldowns = true, false
+book, seconds[17187], seconds[1317279] = 171, 90, 90
+local main = Suite.db.inventory.characters["Player-Main"].professionCooldowns
+main.transmute = { readyAt = now + 180 }
+main.ironToGold = { readyAt = now + 5, alerted = true }
+cooldowns:Apply()
+cooldowns:Capture()
+local arc = cooldowns.trackers.transmute
+arc.icon:OnEnter()
+equal(arc.icon.time.text, "2m", "Arcanite ignores shorter independent metal cooldowns")
+equal(lines[1], "Mira Oak 2m", "Alchemy capture works with only icons enabled")
+equal(lines[2], "Main 3m", "shared cooldown tooltip lists the other alchemist")
+equal(#lines, 2, "multiple shared recipes count once per character")
+arc.icon.centerX = 700
+arc.icon:OnDragStart(); arc.icon:OnDragStop()
+equal(Suite.db.arcanitePosition.x, 0.7, "Arcanite has a separate saved position")
+equal(Suite.db.moonclothPosition.x, 0.5, "moving Arcanite leaves Mooncloth alone")
+Suite.GUI:ShowCooldownSlider(row, "arcaniteReminder")
+row.reminder:OnMouseWheel(1)
+equal(Suite.db.arcaniteReminder, 1, "Arcanite slider commits its own interval")
+equal(Suite.db.moonclothReminder, 0, "Arcanite does not change Mooncloth repeats")
+Suite.db.altProfessionCooldowns = true
+cooldowns:Apply()
+Fire(cooldowns.deadlineTimer, now + 90)
+equal(messages[9], "Mira Oak now has a shared transmute available (Arcanite).", "shared expiry sends one Arcanite alert")
+Suite.db = Suite.InitializeDB(Suite.Copy(Suite.db))
+cooldowns:Apply()
+Fire(cooldowns.deadlineTimer, now + 60)
+equal(messages[10], messages[9], "Arcanite repeat survives reload")
+seconds[17187], seconds[1317279] = nil, 3600
+cooldowns:Capture()
+equal(math.floor(cooldowns.deadlineTimer.delay), 30, "another shared craft leaves the other alchemist scheduled")
+Fire(cooldowns.deadlineTimer, now + 30)
+equal(messages[11], "Main now has a shared transmute available (Arcanite).", "other alchemist alerts independently")
+equal(math.floor(cooldowns.deadlineTimer.delay), 60, "the first alchemist no longer repeats")
+Suite.db.arcaniteIcon = false
+cooldowns:Apply()
+equal(arc.iconTimer, nil, "Arcanite opt-out stops only its refresh timer")
+equal(icon:IsShown(), true, "Mooncloth stays visible")
+arc.icon = nil
+Suite.db.moonclothIcon, Suite.db.altProfessionCooldowns, Suite.db.characterDashboard = false, false, true
+cooldowns:Apply()
+equal(cooldowns.trackers.mooncloth.iconTimer, nil, "hiding the icon stops refreshes")
+cooldowns.trackers.mooncloth.icon = nil
 cooldowns:OnEvent("PLAYER_LOGOUT")
 cooldowns:OnEvent("TRADE_SKILL_LIST_UPDATE")
 equal(cooldowns.captureTimer, nil, "teardown ignores late profession data events")

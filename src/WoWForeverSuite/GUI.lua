@@ -1,6 +1,7 @@
 local addonName, Suite = ...
 local GUI = { rows = {}, tabs = {} }
 Suite.GUI = GUI
+GUI.newsVersion = "1.0.46"
 local LOGO_TEXTURE = "Interface\\AddOns\\" .. addonName .. "\\Media\\ForeverSuiteLogo.tga"
 local Catalog = Suite.SettingsCatalog
 local CONTENT_WIDTH, BODY_HEIGHT = 816, 640
@@ -37,22 +38,19 @@ local pages = {
         { action = "enabledFeatures", label = "Review enabled features", help = "See enabled switches and options, their settings scope and links to their controls.\nSaved On options include preferences waiting for a main feature." },
         { action = "addonOverlap", label = "Review possible addon overlap", help = "Check known addons that may offer the same tools as your enabled Suite features.\nPresence is only a hint; matching options may be off. No settings change automatically." },
     }, note = "Reports are snapshots. Refresh to capture current reasons. Ready means capabilities are present;\nit does not verify gameplay, visuals or taint safety. Nothing is uploaded automatically." },
-    whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. Suite.version .. " · Choose a feature to find its controls.", rows = {
-        { action = "newsTransit", label = "Time boats, zeppelins and the Deeprun Tram", help = "Turn on Transport timers. Shift-click on arrival to correct a route until reload.\nDrag the timer to move it or Ctrl-right-click to reset." },
-        { action = "newsFlight", label = "See where and when you’ll land", help = "Transport timers also show flight destinations, distance and estimated time left.\nThe route survives a reload. Request an early stop to see the next landing." },
-        { action = "newsCamping", label = "Place your Cozy Sleeping Bag", help = "Carry the bag and click its icon on the camping bar to place it at your feet." },
-        { action = "newsWarnings", label = "Get Well-Rested reminders", help = "Sleeping bag warnings appear at 30, 15 and 5 minutes left and at expiry.\nThey work even with the camping bar and Buff Reminders off." },
-        { action = "newsTest", label = "Try a reminder before enabling it", help = "Choose Test notification and drag the sample into place. Ctrl-right-click the sample\nto follow Buff Reminders again." },
-        { action = "newsUpgrade", label = "Keep buff buttons at highest rank", help = "Opt in to replace lower ranks on your bars now, at login and after training.\nMacros stay unchanged. Turning this off leaves upgraded buttons in place." },
-        { action = "newsBuffRank", label = "Automatically downrank buffs (experimental)", help = "Outside combat, supported Blizzard buttons and simple mouseover macros can\nchoose the highest eligible rank for a friendly mouseover or target." },
-        { action = "newsHealRank", label = "Automatically downrank heals (experimental)", help = "Outside combat, limit supported heals to ranks learned by the recipient’s level\nplus ten. Lower ranks you chose stay lower." },
-        { action = "newsMacros", label = "Preview updated friendly macros", help = "51 spells and combinations across six classes favor a living friendly mouseover,\nthen a friendly target. Check form changes and fallbacks before replacing a macro." },
-        { action = "newsRecipes", label = "Try eight new class recipes", help = "Paladin: Light’s Vigil and Light Strike. Priest: Prayer Nova and Quick Heal.\nDruid: Swipe Growth, Bite or Mend, Feral Star and Feral Moon." },
-        { action = "newsBuffs", label = "See cooldowns and shortcuts on buff reminders", help = "Missing Buffs shows spell and item cooldowns, including weapon buffs.\nExpiring buffs such as Shadow Protection show their shortcut in combat." },
-        { action = "newsChat", label = "Keep hidden names out of chat history", help = "Saved history skips lines with hidden-name markers, including during replay." },
-        { action = "newsRep", label = "Recover missed reputation switches", help = "Zone tracking retries a failed faction change and respects a new manual choice." },
-        { action = "newsBags", label = "Reduce repeated bag scans", help = "Background tools share bag counts and keep the last complete view while bags load." },
-        { action = "newsMap", label = "Reduce background work", help = "Map outlines reuse space for unexplored areas. Item and unit updates skip\nunrelated work in leveling, quest items and combat displays." },
+    whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. GUI.newsVersion .. " · Choose an update to open its related page.", rows = {
+        { action = "newsContacts", label = "Browse contacts across guilds", help = "Expand Guild to pick a roster or browse everyone together. Scroll with the wheel\nor scrollbar. In Send Mail, choose Edit contact to open the editor." },
+        { action = "newsBulk", label = "Buy several stacks with Shift-click", help = "Enable Shift-click bulk purchases for gold. Type the number of bundles in the\nmerchant picker and check the total price before confirming." },
+        { action = "newsRestock", label = "Restock several stacks at once", help = "Restock can fill a saved target in one batch. Shift-click purchases are separate\nand leave your saved targets unchanged." },
+        { action = "newsBuyback", label = "Sell up to 12 stacks per visit", help = "Slow is now called Buyback. Marked stacks go first. Instant gray sales\nare still permanent." },
+        { action = "newsDeposit", label = "Deposit several kinds of reagents together", help = "Deposit Reagents moves eligible whole stacks in one pass. Stacks that would\ncut into a reserve stay in your bags." },
+        { action = "newsCooldowns", label = "Track Mooncloth and Arcanite", help = "Move each icon separately and hover to see recorded cooldowns by character.\nArcanite tracks the shared transmute cooldown." },
+        { action = "newsAlerts", label = "Choose how often to repeat crafting alerts", help = "Turn on Alt profession cooldown alerts. Choose Once or repeat every 1–60\nminutes separately for Mooncloth and Arcanite." },
+        { action = "newsIcons", label = "Search for equipment set icons", help = "Turn on Equipment set icon search. Try dagger, boots or shield in the icon\npicker to narrow the current list using English gear names." },
+        { action = "newsDock", label = "Adjust where transport timers appear", help = "Stand near a dock or zeppelin tower and type /wfs dock to set the range.\nUse /wfs dock reset at that stop to restore the default." },
+        { action = "newsMount", label = "Cycle through your usable mounts", help = "Random mount shuffles your mounts and avoids immediate repeats when possible.\nAssign Random mount / dismount under Keybindings → Forever Suite." },
+        { action = "newsBuffs", label = "See shortcuts across buff ranks", help = "Missing Buffs can show a shortcut for another rank of the same spell,\nincluding Divine Spirit. Your action bars stay unchanged." },
+        { action = "newsBags", label = "Fewer repeated checks after combat and loot", help = "Bag tools share more inventory reads. Bag Space still checks every eligible\nbag before picking up a suggested stack." },
         { action = "newsProject", label = "Find the project on CurseForge", help = "Choose Visit Project Page in Support to copy the link for downloads and release notes." },
     }, note = "Open What's New from the sidebar or type /wfs whatsnew. Opening a settings page keeps your choices." },
     supplies = { title = "Supply Checklist", singleColumn = true, description = "Plan the items you want to carry for your next trip.", rows = {
@@ -154,6 +152,7 @@ local pages = {
         { key = "itemTooltipLevels", label = "Item levels in tooltips", help = "Show item levels for equipment and weapons only." },
         { key = "characterItemLevel", label = "Character frame item level", help = "Show your equipped average above the character model.\nThe level and class line keeps its full space." },
         { key = "equipmentSetToggle", label = "Equipment set slot toggle", help = "Show a small button when an existing equipment set is selected.\nIgnore or include non-weapon slots; weapons and ammo stay unchanged. Use Save to keep changes." },
+        { key = "equipmentIconSearch", label = "Equipment set icon search", help = "Search the icon picker by type, such as dagger, boots or shield.\nSearch uses English icon names and the current dropdown filter." },
     }, note = "Show item levels without scoring or upgrade recommendations." },
     tooltips = { title = "Useful details, right on hover.", description = "A few additions to the tooltips you already use.", rows = {
         { key = "itemTooltipLevels", label = "Item level", help = "Show item levels for equipment and weapons, including comparisons." },
@@ -239,11 +238,12 @@ local pages = {
         { key = "autoRepair", label = "Automatically repair", help = "Repair when you visit a vendor who offers repairs." },
         { action = "repairSource", label = "Repair funding", help = "Personal uses your gold. Guild requires full permitted guild funds.\nGuild mode skips repairs if those funds are unavailable." },
         { key = "autoSellJunk", label = "Automatically sell junk", help = "Sell grays and marked stacks at your next vendor.\nShift + middle-click a bag item to mark or unmark it.\nExcluded bags and keep rules still apply." },
-        { action = "junkMode", label = "Junk sale mode", help = "Slow sells one stack at a time, up to 12 per vendor visit.\nInstant permanently sells grays, then sells up to 12 marked stacks." },
+        { action = "junkMode", label = "Junk sale mode", help = "Buyback sells up to 12 stacks together per vendor visit.\nInstant permanently sells grays, then sells up to 12 marked stacks." },
         { action = "junkDetails", label = "Sale and recovery", help = "", passive = true },
         { key = "autoVendor", label = "Automatically open vendor shops", help = "Open the shop when it is the only service and no quests remain listed.\nInformational chat is ignored; quests and several services wait for your choice.\nHold Shift when talking to keep the menu open." },
         { key = "vendorKnownItems", label = "Highlight already-known vendor items", help = "Green highlights and a checkmark mark learned or collected items.\nIncludes already-known recipes and collected pets; not ordinary bag contents." },
         { key = "merchantRestock", label = "Merchant restocking", help = "Review carried shortages and their cost when you open a merchant.\nOnly targets marked Automatic Purchase can buy without confirmation." },
+        { key = "merchantBulkBuy", label = "Shift-click bulk purchases", help = "Shift-click a vendor item to buy several stacks at once for gold.\nType a stack count in the normal picker. Check the total before buying." },
     }, note = "Instant gray sales are permanent. Marked stacks use Buyback, which keeps only the last 12 individual sales.\nShop opening pauses for confirmations and menus with more than one shop." },
     quests = { title = "Keep your journey moving.", description = "Style your tracker and choose how conversations and looting are handled.", rows = {
         { key = "autoQuestPickup", label = "Automatically pick up quests", help = "Open and accept available quests, including low-level quests.\nIgnored quests and PvP confirmations stay manual." },
@@ -309,26 +309,26 @@ function GUI:ShowProjectPage()
     edit:SetText(PROJECT_URL); edit:SetFocus(); edit:HighlightText()
 end
 
+local news = {
+    newsContacts = "mail",
+    newsBulk = "vendor",
+    newsRestock = "restock",
+    newsBuyback = "vendor",
+    newsDeposit = "bags",
+    newsCooldowns = "characters",
+    newsAlerts = "characters",
+    newsIcons = "items",
+    newsDock = "worldmap",
+    newsMount = "macros",
+    newsBuffs = "buffs",
+    newsBags = "bags",
+    newsProject = "support",
+}
+
 function GUI:Action(action, anchor)
-    local news = {
-        newsTransit = "worldmap",
-        newsFlight = "worldmap",
-        newsCamping = "camping",
-        newsWarnings = "camping",
-        newsTest = "camping",
-        newsUpgrade = "actionbars",
-        newsBuffRank = "actionbars",
-        newsHealRank = "actionbars",
-        newsMacros = "macros",
-        newsRecipes = "macros",
-        newsBuffs = "buffs",
-        newsChat = "chat",
-        newsRep = "quests",
-        newsBags = "bags",
-        newsMap = "worldmap",
-        newsProject = "support",
-    }
-    if news[action] then self:OpenPage(news[action])
+    local destination = news[action]
+    if destination then
+        self:OpenPage(destination, destination == "characters" and "characters" or nil)
     elseif action == "navigationPreview" then self:ToggleNavigationPreview()
     elseif action == "settingsScale" then
         local options = {}
@@ -416,7 +416,7 @@ function GUI:Action(action, anchor)
         self:Choose(anchor,{{value="personal",label="Personal gold"},{value="guild",label="Guild gold"}},Suite.db.repairSource,
             function(value) Suite.Set("repairSource",value);self:Select("vendor") end)
     elseif action == "junkMode" then
-        self:Choose(anchor,{{value="slow",label="Slow (Buyback available)"},{value="instant",label="Instant (permanent grays)"}},Suite.db.junkMode,
+        self:Choose(anchor,{{value="slow",label="Buyback (up to 12 stacks)"},{value="instant",label="Instant (permanent grays)"}},Suite.db.junkMode,
             function(value) Suite.Set("junkMode",value);self:Select("vendor") end)
     end
 end
@@ -634,6 +634,7 @@ function GUI:Select(key, view)
                 end
             end
             local height = top + labelHeight + gap + helpHeight + bottom
+            if data.cooldownSlider then height = height + 30 end
             row.help:SetHeight(helpHeight)
             if data.key then height = math.max(54, height) end
             row:SetHeight(height)
@@ -650,6 +651,7 @@ function GUI:Select(key, view)
             row.help:SetText(help)
             row.switch:SetShown(data.key ~= nil)
             row.value:SetShown(data.key == nil)
+            if row.reminder then row.reminder:Hide() end
             if data.key then
                 local active = Suite.db[data.key]
                 Fill(row.switch, active and palette.accent or { 0.2, 0.27, 0.3 })
@@ -658,6 +660,7 @@ function GUI:Select(key, view)
                 row:SetScript("OnClick", function() Suite.Set(data.key, not Suite.db[data.key]); self:Select(key) end)
             else
                 row.value:SetText((data.action == "bankColumns" or data.action == "combinedBagColumns") and (Suite.db[data.action] .. " slots")
+                    or data.cooldownSlider and Suite.ProfessionCooldowns:ReminderLabel(data.action)
                     or data.action == "buffWarning" and (Suite.db.missingBuffWarning .. "s")
                     or data.action == "inventoryDetail" and (Suite.db.inventoryDetail == "total" and "Totals only"
                         or Suite.db.inventoryDetail == "shift" and "Shift for owners" or "All owners")
@@ -669,10 +672,13 @@ function GUI:Select(key, view)
                     or data.action == "sleepingBagTest" and "Test"
                     or (data.action == "nameplateDebuffs" or data.action == "nameplateCastHeight") and Suite.Nameplates:Option(data.action).label
                     or data.action == "repairSource" and (Suite.db.repairSource == "guild" and "Guild gold" or "Personal gold")
-                    or data.action == "junkMode" and (Suite.db.junkMode == "instant" and "Instant" or "Slow")
+                    or data.action == "junkMode" and (Suite.db.junkMode == "instant" and "Instant" or "Buyback")
                     or data.action == "levelingLock" and (Suite.Leveling.db and Suite.Leveling.db.locked and "Locked" or "Unlocked")
                     or data.action == "levelingMinimize" and (Suite.Leveling.db and Suite.Leveling.db.minimized and "Minimized" or "Expanded") or ">")
-                if data.passive then row.value:Hide(); row:SetScript("OnClick", nil)
+                if data.cooldownSlider then
+                    self:ShowCooldownSlider(row, data.action)
+                    row:SetScript("OnClick", nil)
+                elseif data.passive then row.value:Hide(); row:SetScript("OnClick", nil)
                 else row:SetScript("OnClick", function() self:Action(data.action, row) end) end
             end
             row:Show()
@@ -691,6 +697,50 @@ function GUI:Select(key, view)
         tab.label:SetTextColor(unpack(tabKey == key and palette.accent or palette.muted))
         end
     end
+end
+
+function GUI:ShowCooldownSlider(row, key)
+    local cooldowns = Suite.ProfessionCooldowns
+    if not row.reminder then
+        local slider = CreateFrame("Slider", nil, row)
+        row.reminder = slider
+        slider:SetPoint("BOTTOMLEFT", 14, 8); slider:SetPoint("BOTTOMRIGHT", -14, 8); slider:SetHeight(22)
+        slider:SetOrientation("HORIZONTAL"); slider:SetMinMaxValues(0, 60)
+        slider:SetValueStep(1); slider:SetObeyStepOnDrag(true)
+        slider:EnableMouse(true); slider:EnableMouseWheel(true)
+        slider:SetThumbTexture("Interface\\Buttons\\WHITE8X8")
+        local thumb = slider:GetThumbTexture()
+        thumb:SetSize(10, 16); thumb:SetColorTexture(unpack(palette.accent))
+        local track = slider:CreateTexture(nil, "BACKGROUND")
+        track:SetPoint("LEFT", 5, 0); track:SetPoint("RIGHT", -5, 0)
+        track:SetHeight(3); track:SetColorTexture(0.24, 0.36, 0.4)
+        local function Commit()
+            if slider.pending then
+                Suite.db[slider.setting] = slider.pending
+                slider.pending = nil
+                cooldowns:CheckAlts()
+            end
+        end
+        slider:SetScript("OnMouseUp", Commit)
+        slider:SetScript("OnHide", Commit)
+        slider:SetScript("OnMouseWheel", function(_, step)
+            if Suite.IsReadable(step) and type(step) == "number" then
+                slider:SetValue(math.max(0, math.min(60, cooldowns:Reminder(slider.setting) + step)))
+                Commit()
+            end
+        end)
+        slider:SetScript("OnValueChanged", function(_, value)
+            if slider.syncing or not Suite.IsReadable(value) or type(value) ~= "number" or not (value >= 0 and value <= 60) then return end
+            -- Dragging past shorter intervals must not deliver a premature alert.
+            slider.pending = math.floor(value + 0.5)
+            row.value:SetText(cooldowns:ReminderLabel(slider.setting, slider.pending))
+        end)
+    end
+    row.reminder.setting = key
+    row.reminder.syncing = true
+    row.reminder:SetValue(cooldowns:Reminder(key))
+    row.reminder.syncing = nil
+    row.reminder:Show()
 end
 
 function GUI:FitToScreen()

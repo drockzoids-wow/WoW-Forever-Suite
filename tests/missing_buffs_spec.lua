@@ -264,10 +264,12 @@ do
     equal(bookReads, before, "unrelated spell loads leave a complete book alone")
     local visit, info, key, action = Suite.ActionBars.VisitButtons, GetActionInfo, GetBindingKey, GetBindingAction
     local reads, removed = 0, false
+    local buttons = {}
+    for i = 1, 2 do
+        buttons[i] = { action=i, bindingAction="ACTIONBUTTON"..i, IsVisible=function() return true end }
+    end
     Suite.ActionBars.VisitButtons = function(_, visitButton)
-        for i = 1, 2 do
-            visitButton({ action=i, bindingAction="ACTIONBUTTON"..i, IsVisible=function() return true end })
-        end
+        for _, button in ipairs(buttons) do visitButton(button) end
     end
     GetBindingKey = function(command) return command:match("(%d+)$") end
     GetBindingAction = function(k) return "ACTIONBUTTON"..k end
@@ -285,6 +287,12 @@ do
     local labels = buffs.bindingLabels
     buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 2); buffs.bindingTimer.callback()
     equal(buffs.bindingLabels, labels, "an unchanged slot preserves the label index")
+    reads = 0
+    buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 99); buffs.bindingTimer.callback()
+    equal(reads, 0, "an untracked slot on unchanged bars needs no action reads")
+    buttons[2].action = 99
+    buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 99); buffs.bindingTimer.callback()
+    equal(reads, 2, "a remapped button forces fresh binding reads")
     Suite.ActionBars.VisitButtons, GetActionInfo, GetBindingKey, GetBindingAction = visit, info, key, action
     SetCombat(false); buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
 end
@@ -917,6 +925,13 @@ do
         Flush()
         equal(itemReads, reads + 1, "one supply scan covers the exit and bag notification")
         equal(buffs.bar:IsShown(), true, "updated coating actions become visible after the shared pass")
+        Suite.Inventory:QueueRead(function() end)
+        buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
+        equal(buffs.work and buffs.work.shared, true, "clean exit joins an already pending supply pass")
+        buffs.events:OnEvent("BAG_UPDATE_DELAYED")
+        Flush()
+        equal(itemReads, reads + 2, "following loot and exit refresh use one supply read")
+        equal(buffs.bar:IsShown(), true, "joined exit restores the coating action")
     end
     local coating
     for _, item in ipairs(buffs.entries) do if item.kind == "coating" then coating = item end end
@@ -1178,8 +1193,8 @@ do
         C_Item.GetItemCooldown = function() return clock, 1.5, true end
         buffs.events:OnEvent("BAG_UPDATE_COOLDOWN")
         equal(extra.combatButtons[1].cooldownSwipe.timing[2], 1.5, "passive combat coatings respond to item cooldown events")
-        local update, passes, onlyItems = extra.UpdateCombatCooldowns, 0
-        extra.UpdateCombatCooldowns = function(_, _, _, itemsOnly) passes, onlyItems = passes + 1, itemsOnly end
+        local update, passes, onlyItems, mixed = extra.UpdateCombatCooldowns, 0
+        extra.UpdateCombatCooldowns = function(_, _, _, itemsOnly, _, both) passes, onlyItems, mixed = passes + 1, itemsOnly, both end
         buffs.events:OnEvent("BAG_UPDATE_COOLDOWN")
         equal(extra.cooldownBagOnly, true, "a bag-only trailing pass can omit spell reminders")
         for i=1,20 do buffs.events:OnEvent("SPELL_UPDATE_COOLDOWN") end
@@ -1187,6 +1202,11 @@ do
         extra.cooldownTimer.callback()
         equal(passes, 1, "the trailing check sees the final cooldown state")
         equal(onlyItems, false, "spell events promote a pending bag update to a full GCD check")
+        equal(mixed, false, "a real spell notification prevents mixed-only filtering")
+        buffs.events:OnEvent("BAG_UPDATE_COOLDOWN")
+        buffs.events:OnEvent("ACTIONBAR_UPDATE_COOLDOWN")
+        extra.cooldownTimer.callback()
+        equal(mixed, true, "a mixed bag and bar burst can skip unchanged spell-only sources")
         extra.UpdateCombatCooldowns = update
         C_Item.GetItemCooldown = oldCooldown
         SetCombat(false); native.count = oldCount; combatAura = nil; extra:PlaceCombat()
@@ -1332,7 +1352,14 @@ do
     Suite.db.missingBuffCampfire=true;buffs.events:OnEvent("UNIT_AURA","player");Flush()
     equal(#buffs.entries,0,"campfire aura event hides out-of-combat reminders")
     equal(buffs.bar:IsShown(),false,"campfire hiding removes the normal bar")
+    local original, scans = buffs.Auras, 0
+    buffs.Auras = function(self, unit, ...)
+        if unit == "player" then scans = scans + 1 end
+        return original(self, unit, ...)
+    end
     auras.player={};buffs.events:OnEvent("UNIT_AURA","player");Flush()
+    buffs.Auras = original
+    equal(scans,1,"campfire check shares the refresh's complete player scan")
     equal(Find("incoming","intellect")~=nil,true,"campfire aura removal restores normal reminders")
     auras.player={{name="Localized campfire",spellId=1283391}}
     equal(buffs:Context(),false,"campfire hiding recognizes the ID in other languages")

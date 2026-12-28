@@ -31,10 +31,11 @@ end
 
 -- Enum values are from pinned TraitConstantsDocumentation. Do not use the live
 -- canPurchaseRank/isActive/isMet gate results to validate a different draft.
-function Planner:CaptureRules(model)
+function Planner:CaptureRules(model, capture)
     local api = C_Traits
     model.rules, model.groupInfo, model.edges, model.groupCurrencies = {}, {}, {}, {}
-    local groupMap, displays = {}, Read(api.GetGroupDisplayInfoByTreeID, model.tree)
+    local groupMap, displays = {}, capture and capture.groups or Read(api.GetGroupDisplayInfoByTreeID, model.tree)
+    local conditionsByID = {}
     if Table(displays) and #displays <= 8 then
         for _, group in ipairs(displays) do
             if Table(group) and Int(group.groupID, 1, 100000000) and Suite.IsReadable(group.displayName)
@@ -58,7 +59,11 @@ function Planner:CaptureRules(model)
         end
     end
     for _, id in ipairs(model.order) do
-        local raw = Read(api.GetNodeInfo, model.config, id)
+        local raw = capture and capture.nodes[id] or Read(api.GetNodeInfo, model.config, id)
+        if capture then
+            capture.nodes[id] = nil
+            if Suite.CountActivity then Suite.CountActivity("talentNodeReuse") end
+        end
         local rule = { groups = {}, costs = {}, conditions = {}, incoming = {} }
         model.rules[id] = rule
         if not Table(raw) then rule.unknown = true else
@@ -95,7 +100,11 @@ function Planner:CaptureRules(model)
                 if not list then rule.unknown = true; return end
                 local levelTracks = {}
                 for _, conditionID in ipairs(list) do
-                    local c = Read(api.GetConditionInfo, model.config, conditionID)
+                    local c = conditionsByID[conditionID]
+                    if not c then
+                        c = Read(api.GetConditionInfo, model.config, conditionID)
+                        if Table(c) then conditionsByID[conditionID] = c end
+                    elseif Suite.CountActivity then Suite.CountActivity("talentConditionReuse") end
                     if not Table(c) or not Int(c.type, 0, 5) then rule.unknown = true else
                         if c.type == 2 or c.type == 3 then rule.unknown = true end
                         if c.type == 0 or c.type == 5 then
@@ -139,7 +148,11 @@ function Planner:CaptureRules(model)
             end
             CaptureConditions(conditions, rule.conditions)
             for _, entryID in ipairs(model.nodes[id].order) do
-                local entry = Read(api.GetEntryInfo, model.config, entryID)
+                local entry = capture and capture.entries[entryID] or Read(api.GetEntryInfo, model.config, entryID)
+                if capture and capture.entries[entryID] then
+                    capture.entries[entryID] = nil
+                    if Suite.CountActivity then Suite.CountActivity("talentEntryReuse") end
+                end
                 local entryConditions = Table(entry) and IDs(entry.conditionIDs, 32)
                 rule[entryID] = {}; CaptureConditions(entryConditions, rule[entryID])
             end

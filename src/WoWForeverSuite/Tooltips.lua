@@ -96,7 +96,8 @@ function Tips:PrepareItem(tooltip, data)
         if levelIndex < titleIndex then titleIndex = titleIndex - 1 end
     end
     table.insert(lines, titleIndex + 1, levelLine)
-    self:Record(tooltip).itemLevelPrepared = true
+    local record = self:Record(tooltip)
+    record.itemLevelPrepared, record.preparedItem = true, item
 end
 
 function Tips:Item(tooltip, data)
@@ -106,7 +107,11 @@ function Tips:Item(tooltip, data)
     local item = GetItem(tooltip, data)
     if not item then return end
     local record = self:Record(tooltip)
-    if not record.itemDone and Suite.db.itemTooltipLevels then
+    if record.itemLevelPrepared and record.preparedItem == item then
+        if not record.itemDone and Suite.CountActivity then Suite.CountActivity("tooltipPreparedReuse") end
+        record.itemDone = true
+    elseif not record.itemDone and Suite.db.itemTooltipLevels then
+        if Suite.CountActivity then Suite.CountActivity("tooltipPostLookup") end
         local info = Suite.Items:GetInfo(item)
         if Suite.Items:IsEquipment(info) then
             record.itemDone = true

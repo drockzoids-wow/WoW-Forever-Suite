@@ -247,7 +247,8 @@ end
 equal(Suite.IsReadable({ secret = true }), false, "secret values rejected")
 assert(loadfile("tests/core_spec.lua"))(Suite, equal)
 assert(loadfile("tests/test_diagnostics_spec.lua"))(Suite, equal)
-if Suite.TestLegacyGuide then assert(loadfile("tests/legacy_guide_spec.lua"))(Suite, equal) end
+equal(SLASH_WFSLEGACY1, "/wfslegacy", "Legacy Points command registered in all builds")
+assert(loadfile("tests/legacy_guide_spec.lua"))(Suite, equal)
 
 local calls = 0
 combat = true
@@ -818,7 +819,12 @@ equal(retailData.lines[3].leftText, "Binds when picked up", "native binding line
 equal(retailData.lines[4].rightText, "Head", "native right-column equipment text is preserved")
 tooltipPreCallbacks[0](retailTooltip, retailData)
 equal(#retailData.lines, 4, "reprocessing does not duplicate the inserted item-level line")
-tooltipCallbacks[0](retailTooltip, retailData)
+do
+    local lookup = Suite.Items.GetInfo
+    Suite.Items.GetInfo = function() error("prepared equipment must not request metadata twice") end
+    tooltipCallbacks[0](retailTooltip, retailData)
+    Suite.Items.GetInfo = lookup
+end
 equal(#retailTooltip.lines, 0, "post-call does not add a second item-level footer")
 local nativeLevelData = { hyperlink = "weapon", lines = {
     { type = 22, leftText = "A Weapon" }, { type = 0, leftText = "Two-Hand" },
@@ -900,6 +906,12 @@ do
     Suite.Items:Track(secondSlot)
     equal(reads, 0, "recycled widgets reuse confirmed same-frame bag metadata")
     equal(Suite.Items.buttons[secondSlot].level.text, 20, "a new widget still paints its own level")
+    for _, event in ipairs({"BAG_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED"}) do
+        Suite.Items.frameLinks = { link = true }
+        Suite.Items.events:OnEvent(event)
+        equal(Suite.Items.frameLinks, nil, "closing a window retires transient links")
+        equal(Suite.Items.buttons[secondSlot].level.text, 20, "clearing scratch links preserves visible levels")
+    end
     Suite.Items.events:OnEvent("PLAYER_ENTERING_WORLD")
     Suite.Items:Update(secondSlot, Suite.Items.buttons[secondSlot])
     equal(reads, 1, "world entry invalidates both layers of item metadata")
@@ -1069,6 +1081,11 @@ do
             local callbacks = queued; queued = {}
             for _, callback in ipairs(callbacks) do callback() end
         end
+        local savedClock = GetTime
+        GetTime = function() return record.checked end
+        ContainerFrameCombinedBags:UpdateItems()
+        GetTime = savedClock
+        equal(updates, 0, "duplicate same-frame container notification skips validated non-gear")
         BagEvent(0)
         equal(updates, 0, "a delayed bag refresh skips unchanged non-gear")
         link = "better"
@@ -1942,6 +1959,7 @@ assert(loadfile("tests/training_catalog_spec.lua"))(Suite, equal, Frame, functio
 assert(loadfile("tests/combat_indicator_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/proc_alerts_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/equipment_sets_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
+assert(loadfile("tests/equipment_icon_search_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/talent_planner_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/shortcuts_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)
 assert(loadfile("tests/release_tools_spec.lua"))(Suite, equal, Frame, function(value) combat = value end)

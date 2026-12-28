@@ -1,5 +1,18 @@
 # Forever Suite
 
+## 1.0.46 — December 28, 2026
+
+- **Contacts** now opens in a compact layout. Browse guild rosters across characters, scroll with the mouse wheel or scrollbar, and open the editor from Contacts or Send Mail.
+- **Shift-click bulk purchases** lets you type a bundle count at eligible gold vendors. Check the total before confirming. This optional feature leaves saved restock targets unchanged.
+- **Restock** can fill a shortage across multiple stacks in one batch. The Slow junk sale option is now called Buyback and sells up to 12 stacks per visit, marked stacks first. Instant gray sales remain permanent.
+- **Deposit Reagents** moves eligible whole stacks of several materials together while respecting each reserve.
+- **Mooncloth and Arcanite** have separate movable cooldown icons and repeat reminders under Characters & Inventory. Arcanite tracks the shared transmute cooldown.
+- **Equipment set icon search** filters the picker by English gear names such as dagger, boots or shield. Enable it under `/wfs items`.
+- **Transport timers** support custom ranges near boat docks and zeppelin towers. Use `/wfs dock` near a stop and `/wfs dock reset` to undo.
+- **Random mount** shuffles usable mounts in rounds and avoids immediate repeats when possible.
+- **Missing Buffs** recognizes shortcuts across ranks of the same spell, including Divine Spirit, and handles loading macro and spell names more reliably.
+- Reduced repeated work during combat, looting, bank and merchant visits, and training. Bag Space still checks all eligible bags before picking up a suggested stack.
+
 ## 1.0.45 — December 26, 2026
 
 - **Missing Buffs** checks whether party members have moved into range without repeatedly scanning the whole group. Reminders also update more efficiently when buffs expire, combat ends or you change action bar shortcuts.

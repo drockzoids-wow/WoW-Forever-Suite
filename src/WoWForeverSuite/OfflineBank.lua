@@ -224,14 +224,16 @@ function Bank:RequestItem(id)
     end
 end
 
-function Bank:Scan(bankType, reader)
+function Bank:Scan(bankType, reader, previous, pending)
     if not self.bankOpen or not C_Bank or not C_Container or not Enum or not Enum.BankType
         or not C_Bank.CanViewBank or not C_Bank.FetchPurchasedBankTabIDs
         or not C_Bank.FetchNumPurchasedBankTabs or not C_Bank.FetchPurchasedBankTabData
         or not C_Bank.ShouldUsePlayerBagsInBank or not C_Container.GetContainerNumSlots
         or not C_Container.GetContainerItemInfo or not C_Container.GetContainerItemID then return nil, "Bank closed or required API missing" end
     local allowed, bagMode = C_Bank.CanViewBank(bankType), C_Bank.ShouldUsePlayerBagsInBank()
-    if not Suite.IsReadable(allowed) or allowed ~= true or not Suite.IsReadable(bagMode) or bagMode ~= true then return nil, "Bank access or bag mode unavailable" end
+    if not Suite.IsReadable(allowed) or not Suite.IsReadable(bagMode) then return nil, "Restricted bank access" end
+    if allowed ~= true then return nil, "Bank access unavailable" end
+    if bagMode ~= true then return nil, "Bank bag mode unavailable" end
     local ids, purchased = C_Bank.FetchPurchasedBankTabIDs(bankType), C_Bank.FetchNumPurchasedBankTabs(bankType)
     local metadata = C_Bank.FetchPurchasedBankTabData(bankType)
     if not Suite.IsReadable(ids) or type(ids) ~= "table" or not Integer(purchased, 0, 32)
@@ -253,6 +255,7 @@ function Bank:Scan(bankType, reader)
         if not Integer(size, 0, 1000) or snapshot.totalSlots + size > 2816 then return nil, "Invalid bank capacity" end
         if size == 0 and not Suite.Inventory:IsEmptyBankBag(bankType, index) then return nil, "Bank bag capacity still loading" end
         local tab = { bag = bag, size = size, slots = {} }
+        local prior = Suite.Inventory:PreviousSlots(previous, index, bag)
         tab.name = Text(metadataTab.name) and metadataTab.name or (BANK_BAG or "Bank bag")
         tab.icon = BagIcon(metadataTab.icon)
         if index > 1 and C_Bank.BankBagTypeAndIDToInvSlot then
@@ -271,7 +274,10 @@ function Bank:Scan(bankType, reader)
                 local id = C_Container.GetContainerItemID(bag, slot)
                 if not Suite.IsReadable(id) then return nil, "Restricted bank slot" end
                 if id ~= nil then
-                    if Integer(id, 1, 2147483647) then self:RequestItem(id) end
+                    if Integer(id, 1, 2147483647) then
+                        if pending then pending[id] = true end
+                        self:RequestItem(id)
+                    end
                     incomplete = "Occupied bank slot still loading"
                 end
             else
@@ -279,16 +285,13 @@ function Bank:Scan(bankType, reader)
                     or not Integer(info.stackCount, 1, 1000000000) then return nil, "Invalid bank item ID or count" end
                 if not Suite.IsReadable(info.hyperlink) or not Suite.IsReadable(info.iconFileID) then return nil, "Restricted bank item link or icon" end
                 if not Text(info.hyperlink) or not Integer(info.iconFileID, 1, 2147483647) then
+                    if pending then pending[info.itemID] = true end
                     self:RequestItem(info.itemID); incomplete = "Bank item link or icon still loading"
                 else
                     -- Keep the full instance link: enchants, gems and random properties matter to tooltips.
                     if tonumber(info.hyperlink:match("item:(%d+)")) ~= info.itemID then return nil, "Bank link does not match item ID" end
-                    tab.slots[slot] = { id = info.itemID, count = info.stackCount, link = info.hyperlink,
-                        icon = info.iconFileID, quality = Integer(info.quality, 0, 8) and info.quality or nil,
-                        name = Text(info.itemName) and info.itemName or info.hyperlink:match("%[(.-)%]") }
-                    if Suite.IsReadable(info.isBound) and type(info.isBound) == "boolean" then
-                        tab.slots[slot].isBound = info.isBound
-                    end
+                    local name = Text(info.itemName) and info.itemName or info.hyperlink:match("%[(.-)%]")
+                    tab.slots[slot] = Suite.Inventory:SlotRecord(info, prior and prior[slot], true, name)
                 end
             end
         end
@@ -347,7 +350,34 @@ local function CompareTabs(old, snapshot)
     elseif tabs then Suite.CountWork("bankDuplicateView") end
 end
 
-function Bank:Capture(pass)
+-- Only native bank changes start a fresh capture of both sides. A metadata
+-- retry cannot make an inaccessible bank readable or invalidate a good view.
+local reasons = {
+    ["Bank access unavailable"] = "Unavailable", ["Bank bag mode unavailable"] = "BagMode",
+    ["Bank closed or required API missing"] = "MissingAPI", ["Purchased bank lists incomplete"] = "Tabs",
+    ["Bank bag capacity still loading"] = "Capacity", ["Occupied bank slot still loading"] = "Item",
+    ["Bank item link or icon still loading"] = "Artwork",
+    ["Restricted bank access"] = "Restricted", ["Restricted bank slot"] = "Restricted",
+    ["Restricted bank item link or icon"] = "Restricted",
+}
+local function CaptureSide(self, side, kind, reader, old, retry)
+    local state = self.captureState[side]
+    if retry and state and not state.loading then
+        if Suite.CountWork then Suite.CountWork("bank" .. side .. "RetrySkip") end
+        return
+    end
+    local pending = {}
+    local view, reason = self:Scan(kind, reader, old, pending)
+    local status = view and "Complete" or reasons[reason] or "Invalid"
+    self.captureState[side] = {
+        status = status, pending = pending,
+        loading = status == "Tabs" or status == "Capacity" or status == "Item" or status == "Artwork",
+    }
+    if Suite.CountWork then Suite.CountWork("bank" .. side .. status) end
+    return view
+end
+
+function Bank:Capture(pass, retry)
     if not Suite.db.offlineBank or not self.bankOpen then return end
     local character, accounts, region = self:Context()
     if not character then return end
@@ -355,9 +385,12 @@ function Bank:Capture(pass)
     self:CaptureLayout(character)
     local types = Enum and Enum.BankType
     if not types or not Integer(types.Character, 0, 2) or not Integer(types.Account, 0, 2) then return end
-    local personal, personalReason = self:Scan(types.Character, pass and pass.read)
-    local account, accountReason = self:Scan(types.Account, pass and pass.read)
-    self.viewsComplete = personal and account and true or nil
+    self.captureState = self.captureState or {}
+    local personal = CaptureSide(self, "Personal", types.Character, pass and pass.read, character.bankView, retry)
+    local account = CaptureSide(self, "Account", types.Account, pass and pass.read, accounts[region], retry)
+    local p, a = self.captureState.Personal, self.captureState.Account
+    self.viewsComplete = p.status == "Complete" and a.status == "Complete"
+    if Suite.CountWork then Suite.CountWork(self.viewsComplete and "bankComplete" or "bankPartial") end
     if personal then
         CompareTabs(character.bankView, personal)
         character.bankView = personal
@@ -374,11 +407,7 @@ function Bank:Capture(pass)
     end
     if Suite.InventorySearch then Suite.InventorySearch:InventoryChanged() end
     if Suite.CharacterDashboard then Suite.CharacterDashboard:RefreshView() end
-    local function Loading(reason)
-        return reason == "Purchased bank lists incomplete" or reason == "Bank bag capacity still loading"
-            or reason == "Occupied bank slot still loading" or reason == "Bank item link or icon still loading"
-    end
-    return Loading(personalReason) or Loading(accountReason)
+    return p.loading or a.loading
 end
 
 function Bank:CaptureLayout(character)
@@ -876,18 +905,25 @@ end
 
 function Bank:RetryCapture()
     if not self.bankOpen or (self.captureRetries or 0) >= 4 then return end
+    if Suite.CountWork then Suite.CountWork("bankRetryScheduled") end
     self.captureRetries = (self.captureRetries or 0) + 1
-    self:Schedule(0.5)
+    self:Schedule(0.5, true)
 end
 
-function Bank:Schedule(delay)
-    if self.timer or not Suite.db.offlineBank or not C_Timer or not C_Timer.NewTimer then return end
+function Bank:Schedule(delay, retry)
+    if self.timer then
+        if not retry then self.retryOnly = false end
+        if Suite.CountWork then Suite.CountWork("bankCaptureMerged") end
+        return
+    end
+    self.retryOnly = retry
+    if not Suite.db.offlineBank or not C_Timer or not C_Timer.NewTimer then return end
     local function Run(pass)
         self.timer = nil
         if pass and pass.read and Suite.CountActivity then Suite.CountActivity("bankSharedPass") end
         if not Suite.db.offlineBank then return end
         if self.bankOpen then self:WatchLayout() end
-        if self:Capture(pass) then self:RetryCapture() end
+        if self:Capture(pass, self.retryOnly) then self:RetryCapture() end
         if Visible(self.frame) then self:Refresh() end
     end
     if delay then self.timer = C_Timer.NewTimer(delay, function() Run() end)
@@ -897,11 +933,20 @@ end
 function Bank:OnEvent(event, id)
     if not Suite.db.offlineBank then return end
     if event == "ITEM_DATA_LOAD_RESULT" then
-        local needed = self.bankOpen and (not self.viewsComplete or not Integer(id, 1, 2147483647) or self.requested[id])
-            or Visible(self.frame)
-        if Suite.CountItemLoad then Suite.CountItemLoad("OfflineBank", needed) end
-        if not needed then return end
-    elseif event ~= "MODIFIER_STATE_CHANGED" then self.viewsComplete = nil end
+        local states = self.bankOpen and self.captureState
+        local personal, account = states and states.Personal, states and states.Account
+        local known = Integer(id, 1, 2147483647)
+        local matches = personal and (known and personal.pending[id] or not known and next(personal.pending))
+            or account and (known and account.pending[id] or not known and next(account.pending))
+        local visible = Visible(self.frame)
+        if Suite.CountItemLoad then Suite.CountItemLoad("OfflineBank", matches or visible) end
+        if Suite.CountWork and self.bankOpen then
+            Suite.CountWork(matches and "bankPendingLoad" or "bankLoadFiltered")
+        end
+        if not matches and not visible then return end
+    elseif event ~= "MODIFIER_STATE_CHANGED" then
+        self.viewsComplete, self.captureState = nil, nil
+    end
     if event == "MODIFIER_STATE_CHANGED" then
         if self.hovered and self.hovered.bankItem then self:ShowTooltip(self.hovered) end
         return
@@ -929,10 +974,10 @@ function Bank:OnEvent(event, id)
         end)
         if self.frame then self.frame:Hide() end
     end
-    self.captureRetries = 0
+    if event ~= "ITEM_DATA_LOAD_RESULT" then self.captureRetries = 0 end
     if self.bankOpen or Visible(self.frame) then
         if Suite.CountActivity then Suite.CountActivity("bankTrigger_" .. event) end
-        self:Schedule()
+        self:Schedule(nil, event == "ITEM_DATA_LOAD_RESULT")
     end
 end
 
@@ -973,6 +1018,7 @@ function Bank:Apply()
         self:HideTooltip(); Suite.pending.bankViewRefresh = nil
         if self.frame then self.frame:Hide() end
         self.active, self.bankOpen, self.requested = nil, nil, {}
+        self.captureState, self.retryOnly = nil, nil
         return
     end
     Suite.AfterCombat("bankViewEnable", function()

@@ -399,7 +399,9 @@ function Training:Capture(allowEmpty)
                 end
             end
             if snapshot.kind == "class" or weaponPage then
-                self.autoPending = nil; self.view, self.page = snapshot.kind, weaponPage or 1; self:Open()
+                self.autoPending = nil; self.view, self.page = snapshot.kind, weaponPage or 1
+                if Suite.CountActivity then Suite.CountActivity("trainingAutoMerged") end
+                return self:Open()
             end
         end
     end
@@ -501,9 +503,11 @@ function Training:Refresh()
     local frame = self.frame
     if not frame or not frame:IsShown() then return end
     self.view = self.view == "weapons" and "weapons" or "class"
-    local snapshot = Suite.TrainingCatalog:Snapshot(self.db and self.db.snapshot, self:CurrentLevel(), self.recordedCosts)
+    if Suite.CountActivity then Suite.CountActivity("trainingVisibleRefresh") end
+    local level = self:CurrentLevel()
+    local snapshot = Suite.TrainingCatalog:Snapshot(self.db and self.db.snapshot, level, self.recordedCosts)
     local currentVisit = self.live and self.fresh and self.visitKind == "class"
-    local groups = self.view == "weapons" and self:WeaponGroups() or self:Groups(snapshot, self:CurrentLevel(), not currentVisit)
+    local groups = self.view == "weapons" and self:WeaponGroups() or self:Groups(snapshot, level, not currentVisit)
     local wishes, wishCost, wishUnknown, wishLearned = self:Wishlist(snapshot)
     if self.wishlistOnly and self.view ~= "weapons" then groups = { { title = "Pinned training", rows = wishes } } end
     if self.view ~= "weapons" then groups = self:FilterClassGroups(groups, snapshot) end
@@ -925,7 +929,10 @@ function Training:OnEvent(event, value)
     elseif event == "PLAYER_REGEN_ENABLED" then
         self:StopDrag(false); self:Place()
         if self.pending and self.live then self:Queue(false) end
-    elseif event == "PLAYER_MONEY" then self:Refresh()
+    elseif event == "PLAYER_MONEY" then
+        if self.work and self.live then
+            if Suite.CountActivity then Suite.CountActivity("trainingMoneyMerged") end
+        else self:Refresh() end
     elseif self.live then self:Queue(event == "TRAINER_UPDATE" and self.fresh == true) end
 end
 function Training:Apply()

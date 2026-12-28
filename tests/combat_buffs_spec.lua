@@ -345,6 +345,8 @@ do
         equal(calls, 2, "separated recipients share a duration without conflating action slots")
         Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, { actionOnly = true })
         equal(calls, 2, "pure action notifications skip an already bound spell-only source")
+        Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, { bagAndAction = true })
+        equal(calls, 2, "merged bag and action events keep the spell-only skip")
         Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, {})
         equal(calls, 3, "mixed or spell notifications refresh the same source")
         C_ActionBar = oldBar
@@ -384,6 +386,62 @@ do
     GetActionInfo = function() return "macro", 588, "spell" end
     buffs:RefreshBindingLabels()
     equal(buffs:ActionBinding(588), "CR", "a macro's tooltip spell ID is resolved through the action's macro name")
+    do
+        local oldInfo, oldName, oldIndices = C_Spell.GetSpellInfo, C_Spell.GetSpellName, Suite.Macros.BuffMacroIndices
+        local oldKeyReader = GetBindingKey
+        SetCombat(false)
+        macro = "#showtooltip Divine Spirit\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] Divine Spirit"
+        GetBindingKey = function() return "CTRL-E" end
+        GetActionInfo = function() return "macro", 14752, "spell" end
+        C_ActionBar.GetActionText = function() return "CE" end
+        GetMacroIndexByName = function() return 0 end
+        Suite.Macros.BuffMacroIndices = function() return { CE = 9 } end
+        C_Spell.GetSpellName = function() end
+        C_Spell.GetSpellInfo = function() end
+        buffs:RefreshBindingLabels()
+        equal(buffs:ActionBinding(14818), nil, "unloaded rank cannot guess a shortcut")
+        C_Spell.GetSpellInfo = function(id) if id == 14818 then return {name="Divine Spirit"} end end
+        equal(buffs:ActionBinding(14818), "CE", "rank two recovers a character macro after a temporary spell name miss")
+        GetMacroIndexByName = function(name) if name == "CE" then return 9 end end
+        SetCombat(true)
+        buffs:RefreshBindingLabels()
+        equal(buffs:ActionBinding(14818), "CE", "Divine Spirit mouseover resolves in a fresh combat index")
+        -- Live Ctrl+E reports a plain spell in slot 46 with no action text.
+        SetCombat(false)
+        local member = record.descriptor.members[1]
+        local priorID, priorBar = member.spellID, C_ActionBar
+        member.spellID = 14818
+        ActionButton1.action = 46
+        C_ActionBar = nil
+        GetActionInfo = function(slot) if slot == 46 then return "spell", 14752 end end
+        buffs:RefreshBindingLabels()
+        local shortcut, cooldownSlot = buffs:ActionBinding(14818)
+        equal(shortcut, "CE", "rank one Divine Spirit key labels rank two")
+        equal(cooldownSlot, nil, "a different rank cannot supply the cooldown slot")
+        equal(select(2, buffs:ActionBinding(14752)), 46, "the exact rank keeps its cooldown slot")
+        equal(buffs:ActionBinding(27681), nil, "Prayer of Spirit cannot borrow Divine Spirit's key")
+        equal(warningKey.text, "CE", "prepare the shared rank shortcut for the countdown")
+        local button = { entry = { kind = "self", spell = { id = 14818 } }, bindingLabel = { SetText = function(self, text) self.text = text end } }
+        buffs:UpdateButtonBinding(button)
+        equal(button.bindingLabel.text, "CE", "out-of-combat Divine Spirit displays the same key")
+        SetCombat(true)
+        buffs:RefreshBindingLabels()
+        equal(row.expiryKeyHost:IsShown(), true, "combat retains the matching countdown shortcut")
+        equal(label.text, "CE", "fully missing combat reminder has the shared rank shortcut")
+        SetCombat(false)
+        command = "ACTIONBUTTON2"
+        buffs:RefreshBindingLabels()
+        equal(buffs:ActionBinding(14818), nil, "binding override drops the cached rank shortcut")
+        command = "ACTIONBUTTON1"
+        member.spellID, ActionButton1.action, C_ActionBar = priorID, 1, priorBar
+        GetActionInfo = function() return "macro", 588, "spell" end
+        buffs:RefreshBindingLabels()
+        SetCombat(true)
+        C_Spell.GetSpellInfo, C_Spell.GetSpellName, Suite.Macros.BuffMacroIndices = oldInfo, oldName, oldIndices
+        GetBindingKey = oldKeyReader
+        C_ActionBar.GetActionText = function() return "Buff" end
+        GetMacroIndexByName = function(name) return name == "Buff" and 9 end
+    end
     macro = "#showtooltip item:9001\n/use item:9001\n/use 16"
     GetActionInfo = function() return "macro", 9001, "item" end
     buffs:RefreshBindingLabels()

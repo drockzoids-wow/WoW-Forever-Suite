@@ -329,12 +329,23 @@ training.db, training.wishlistOnly, training.view = oldTrainingDB, oldWishlist, 
 Suite.TrainingCatalog.Snapshot, training.ClassIcon = oldSnapshot, oldIcon
 local page = Suite.GUI.page
 Suite.GUI:OpenPage("whatsnew"); equal(Suite.GUI.page, "whatsnew", "What's New has a normal navigation route")
-for index, page in ipairs({ "worldmap", "worldmap", "camping", "camping", "camping", "actionbars", "actionbars", "actionbars",
-    "macros", "macros", "buffs", "chat", "quests", "bags", "worldmap", "support" }) do
-    Suite.GUI.rows[index].OnClick()
-    equal(Suite.GUI.page, page, "What's New opens " .. page)
+equal(Suite.GUI.newsVersion, Suite.version, "What's New covers the current release")
+local oldPreview, oldView = Suite.db.navigationPreview, Suite.CharacterDashboard.view
+for _, preview in ipairs({ false, true }) do
+    Suite.db.navigationPreview = preview
     Suite.GUI:OpenPage("whatsnew")
+    for index, target in ipairs({ "mail", "vendor", preview and "restock" or "supplies", "vendor", "bags",
+        "characters", "characters", "items", "worldmap", "macros", "buffs", "bags", "support" }) do
+        if target == "characters" then Suite.CharacterDashboard.view = "inventory" end
+        Suite.GUI.rows[index].OnClick()
+        equal(Suite.GUI.page, target, "What's New opens " .. target)
+        if target == "characters" then
+            equal(Suite.CharacterDashboard.view, "characters", "cooldown controls are visible after browsing inventory")
+        end
+        Suite.GUI:OpenPage("whatsnew")
+    end
 end
+Suite.db.navigationPreview, Suite.CharacterDashboard.view = oldPreview, oldView
 Suite.GUI:OpenPage(page)
 for _, key in ipairs(globals) do _G[key] = old[key] end
 Suite.Inventory.Character, Suite.Inventory.ScanContainers = oldCharacter, oldScan

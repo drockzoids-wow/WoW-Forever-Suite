@@ -211,6 +211,7 @@ function Profiles:Review(id,personal)
         meterWindows="Meter layout and appearance",meterDock="Meter docking",castbars="Castbar sizes",
         campingPosition="Camping bar position",missingBuffPosition="Buff bar position",
         sleepingBagPosition="Sleeping bag warning position",transportTimerPosition="Transport timer position",
+        transportDockRanges="Boat and zeppelin timer ranges",
         procAlertPosition="Proc popup position",combatIndicatorPosition="Combat indicator position",
         questItemPosition="Quest item position",bagSpacePosition="Bag alert position",
         missingBuffChoices="Buff choices",missingBuffCustom="Custom buff spells"}

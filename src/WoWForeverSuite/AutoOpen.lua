@@ -49,6 +49,9 @@ function Open:Idle()
     if Read(GetNumLootItems) ~= 0 then return false, "loot present or count unavailable" end
     return true, "ready"
 end
+-- Only the shape is shared. Every walk still reads current space, family
+-- and slot counts. Replace a resized bag without changing an active walk.
+local bagShapes = {}
 function Open:Bags()
     local api = C_Container
     if not api or type(api.GetContainerNumFreeSlots) ~= "function" then return nil, nil, "bag API unavailable" end
@@ -59,7 +62,13 @@ function Open:Bags()
     for bag = 0, last do
         local count = Read(api.GetContainerNumSlots, bag)
         if not Int(count, 200) then return nil, nil, "bag " .. bag .. " size unavailable" end
-        bags[#bags + 1] = { id = bag, count = count }
+        local shape = bagShapes[bag]
+        if not shape or shape.count ~= count then
+            shape = { id = bag, count = count }
+            bagShapes[bag] = shape
+            if Suite.CountWork then Suite.CountWork("autoShapeBuild") end
+        elseif Suite.CountWork then Suite.CountWork("autoShapeReuse") end
+        bags[#bags + 1] = shape
         if count > 0 then
             local ok, available, family = pcall(api.GetContainerNumFreeSlots, bag)
             if not ok or not Int(available, count) or not Int(family, 2147483647) then return nil, nil, "bag " .. bag .. " space/type unavailable" end
@@ -125,15 +134,36 @@ function Open:Openable(info, bag, slot, inspect)
         and Int(data.dataInstanceID, 2147483647) and data.dataInstanceID
     return false, "native opening prompt absent, loading or restricted", negative
 end
-function Open:Candidate(bag, slot, inspect, carried)
-    local info, status = Probe(C_Container and C_Container.GetContainerItemInfo, bag, slot)
+-- One private cursor per synchronous walk. Never pass it to item use,
+-- store it in a candidate, or share it with a reentrant walk.
+local function ScanCursor()
+    local cursor = Read(ItemLocation and ItemLocation.CreateEmpty, ItemLocation)
+    if type(cursor) == "table" and type(cursor.SetBagAndSlot) == "function"
+        and type(cursor.GetBagAndSlot) == "function" then return cursor end
+end
+
+local function BagLocation(cursor, bag, slot)
+    if cursor and pcall(cursor.SetBagAndSlot, cursor, bag, slot) then
+        local ok, currentBag, currentSlot = pcall(cursor.GetBagAndSlot, cursor)
+        if ok and Suite.IsReadable(currentBag) and Suite.IsReadable(currentSlot)
+            and currentBag == bag and currentSlot == slot then
+            if Suite.CountWork then Suite.CountWork("autoLocationReuse") end
+            return cursor
+        end
+    end
+    if Suite.CountWork then Suite.CountWork("autoLocationBuild") end
+    return Read(ItemLocation and ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+end
+
+function Open:Candidate(bag, slot, inspect, carried, cursor, pass)
+    local info, status = Probe(pass and pass.read or C_Container and C_Container.GetContainerItemInfo, bag, slot)
     local key = bag * 1024 + slot
     if carried then
         local id = type(info) == "table" and info.itemID
         if Int(id, 10000000) and id > 0 then carried[id] = true
         elseif info ~= nil or status ~= "readable" then carried.unknown = true
         elseif C_Container.GetContainerItemID then
-            local pending, state = Probe(C_Container.GetContainerItemID, bag, slot)
+            local pending, state = Probe(pass and pass.readID or C_Container.GetContainerItemID, bag, slot)
             if Int(pending, 10000000) and pending > 0 then carried[pending] = true; id = pending
             elseif state ~= "readable" or pending ~= nil then carried.unknown = true end
         else carried.unknown = true end
@@ -143,10 +173,13 @@ function Open:Candidate(bag, slot, inspect, carried)
     if not Suite.IsReadable(info.isLocked) or info.isLocked ~= false then return nil, "item locked or lock state unavailable" end
     if not Int(info.itemID, 10000000) or info.itemID == 0
         or not Int(info.stackCount, 1000000000) or info.stackCount == 0 then return nil, "item ID/count unavailable" end
-    local location = Read(ItemLocation and ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+    local location = BagLocation(cursor, bag, slot)
     if not location then return nil, "item location unavailable" end
     local guid, state = Probe(C_Item and C_Item.GetItemGUID, location)
     if type(guid) ~= "string" or guid == "" then return nil, "item GUID " .. (state == "readable" and "missing" or state) end
+    if carried and carried.trace then
+        carried.trace.counts[key], carried.trace.guids[key] = info.stackCount, guid
+    end
     -- One attempt per unchanged physical stack. Sorting/moving cannot cause an
     -- unopenable lockbox or a rejected native request to loop indefinitely.
     if self.attempted and self.attempted[guid] == info.stackCount then return nil, "unchanged stack already attempted" end
@@ -162,6 +195,15 @@ function Open:Candidate(bag, slot, inspect, carried)
     end
     if carried and self.negatives then self.negatives[key] = nil end
     local openable, reason, token = self:Openable(info, bag, slot, inspect)
+    if carried and not openable and not token and carried.slots then
+        if Suite.CountWork then
+            Suite.CountWork(carried.unresolved and carried.unresolved[info.itemID] and "autoUnresolvedExtraStack" or "autoUnresolvedFirst")
+        end
+        -- An unresolved result is never a negative. Keep it eligible for
+        -- a fresh probe on the next matching load, unlock or tooltip event.
+        carried.unresolved = carried.unresolved or {}
+        carried.unresolved[info.itemID] = true
+    end
     if carried and token then
         self.negatives = self.negatives or {}
         self.negatives[key] = { guid = guid, id = info.itemID, count = info.stackCount, token = token,
@@ -178,7 +220,7 @@ function Open:Cancel(keepConfirmed)
     for _, key in ipairs({ "timer", "settle" }) do
         if self[key] then self[key]:Cancel(); self[key] = nil end
     end
-    self.combatBags = nil
+    self.combatBags, self.castWake, self.merchantWake = nil, nil, nil
     self.inFlight = nil
     self.retryIDs, self.carried = nil, nil
     self.pendingBags, self.changedBags, self.unknownBag, self.softWake = nil, nil, nil, nil
@@ -192,7 +234,7 @@ end
 function Open:PruneAttempts(bags)
     if not self.attempted or not next(self.attempted) then return end
     local api, item = C_Container or {}, C_Item or {}
-    local present = {}
+    local present, cursor = {}, ScanCursor()
     for _, bag in ipairs(bags) do
         -- A temporarily unavailable backpack must not look like an empty inventory.
         if bag.id == 0 and bag.count == 0 then return end
@@ -203,7 +245,7 @@ function Open:PruneAttempts(bags)
             if state ~= "readable" or equipped ~= nil then return end
         end
         for slot = 1, bag.count do
-            local location = Read(ItemLocation and ItemLocation.CreateFromBagAndSlot, ItemLocation, bag.id, slot)
+            local location = BagLocation(cursor, bag.id, slot)
             if not location then return end
             local exists = Read(item.DoesItemExist, location)
             local info, state = Probe(api.GetContainerItemInfo, bag.id, slot)
@@ -223,7 +265,7 @@ function Open:PruneAttempts(bags)
         if not present[guid] then self.attempted[guid] = nil end
     end
 end
-function Open:Run(retryIDs, changed)
+function Open:Run(retryIDs, changed, pass)
     if not self.active or not self:Enabled() or self.inFlight then return end
     if not self:Idle() then
         if Suite.CountActivity then Suite.CountActivity("autoBlockedInteraction") end
@@ -250,13 +292,24 @@ function Open:Run(retryIDs, changed)
     end
     -- A metadata-only retry can revisit the last known matching slots.
     -- A known bag change can reuse the other bags from a completed walk.
-    local carried = retryIDs and self.carried
+    local prior = self.carried
+    local carried = retryIDs and prior
     local old = changed and self.carried
     if old and old.sizes and #old.sizes == #bags then
         for index, bag in ipairs(bags) do
             if old.sizes[index] ~= bag.count then old = nil; break end
         end
     else old = nil end
+    if carried then
+        local sizes = carried.sizes
+        if not sizes or #sizes ~= #bags then carried = nil
+        else
+            for index, bag in ipairs(bags) do
+                if sizes[index] ~= bag.count then carried = nil; break end
+            end
+        end
+        if not carried and Suite.CountActivity then Suite.CountActivity("autoRetryResize") end
+    end
     if Suite.CountActivity and not carried and not old then
         Suite.CountActivity(not self.carried and "autoFullNoIndex" or changed and "autoFullSize" or "autoFullBroad")
     end
@@ -271,6 +324,12 @@ function Open:Run(retryIDs, changed)
     if Suite.CountWork then Suite.CountWork((carried or old) and "autoTargetedScans" or "autoFullScans") end
     if Suite.CountActivity and old then Suite.CountActivity("autoChangedBagPass") end
     if carried then
+        if carried.unresolved then
+            for id in pairs(retryIDs) do
+                if carried.unresolved[id] and Suite.CountWork then Suite.CountWork("autoUnresolvedRetry") end
+                carried.unresolved[id] = nil
+            end
+        end
         for token, id in pairs(self.tooltipWait or {}) do
             if retryIDs[id] then self.tooltipWait[token] = nil end
         end
@@ -287,20 +346,28 @@ function Open:Run(retryIDs, changed)
             for _, entry in pairs(self.negatives) do self.tooltipWait[entry.token] = entry.id end
         end
         carried = { slots = {}, sizes = {} }
+        if not old and Suite.ProfileStacks then carried.trace = Suite.ProfileStacks() end
         for index, bag in ipairs(bags) do carried.sizes[index] = bag.count end
     end
     self.carried = nil
+    local cursor = ScanCursor()
     for _, bag in ipairs(bags) do
         for slot = 1, bag.count do
             local item
             local key = bag.id * 1024 + slot
             if old and not changed[bag.id] then
                 local id = old.slots[key]
-                if id then carried.slots[key], carried[id] = id, true end
+                if id then
+                    carried.slots[key], carried[id] = id, true
+                    if old.unresolved and old.unresolved[id] then
+                        carried.unresolved = carried.unresolved or {}
+                        carried.unresolved[id] = true
+                    end
+                end
                 if Suite.CountActivity then Suite.CountActivity("autoSlotSkip") end
             elseif not retryIDs or retryIDs[carried.slots[key]] then
                 if Suite.CountActivity then Suite.CountActivity("autoSlotRead") end
-                item = self:Candidate(bag.id, slot, false, carried)
+                item = self:Candidate(bag.id, slot, false, carried, cursor, pass)
                 if old and old.slots[key] ~= carried.slots[key] and Suite.CountActivity then Suite.CountActivity("autoSlotChanged") end
             end
             if item then
@@ -331,22 +398,51 @@ function Open:Run(retryIDs, changed)
     end
     if carried.unknown and Suite.CountActivity then Suite.CountActivity("autoIndexIncomplete") end
     if not carried.unknown then
+        if carried.trace and Suite.ProfileStacks then
+            Suite.ProfileStacks(carried)
+            carried.trace = nil
+        end
+        if Suite.CountWork and not retryIDs and not old then
+            local same = prior and prior.sizes and #prior.sizes == #bags
+            if same then
+                for i, bag in ipairs(bags) do
+                    if prior.sizes[i] ~= bag.count then same = false; break end
+                    for slot = 1, bag.count do
+                        local key = bag.id * 1024 + slot
+                        if prior.slots[key] ~= carried.slots[key] then same = false; break end
+                    end
+                    if not same then break end
+                end
+            end
+            Suite.CountWork(not prior and "autoFullNoBaseline" or same and "autoFullSameIDs" or "autoFullChangedIDs")
+        end
+        if retryIDs and carried.unresolved and Suite.CountWork then
+            for id in pairs(retryIDs) do
+                if carried.unresolved[id] then Suite.CountWork("autoRetryStillUnresolved") end
+            end
+        end
         self.carried = carried
         if self.tooltipWait then
             for token, id in pairs(self.tooltipWait) do
-                if not carried[id] then self.tooltipWait[token] = nil end
+                if not carried[id] then
+                    self.tooltipWait[token] = nil
+                    if Suite.CountWork then Suite.CountWork("autoTokenPruned") end
+                end
             end
         end
         if not retryIDs and self.negatives then
             for key, old in pairs(self.negatives) do
-                if carried.slots[key] ~= old.id then self.negatives[key] = nil end
+                if carried.slots[key] ~= old.id then
+                    self.negatives[key] = nil
+                    if Suite.CountWork then Suite.CountWork("autoNegativePruned") end
+                end
             end
         end
     end
 end
 local closing = { MERCHANT_CLOSED=true, BANKFRAME_CLOSED=true, MAIL_CLOSED=true, TRADE_CLOSED=true, AUCTION_HOUSE_CLOSED=true }
 local blockers = { "MerchantFrame", "BankFrame", "MailFrame", "TradeFrame", "AuctionHouseFrame", "AuctionFrame" }
-function Open:Queue(id, changed, wake, closingFrame)
+function Open:Queue(id, changed, wake, closingFrame, settleEvent)
     if not self.active or not self:Enabled() or self.inFlight or InCombatLockdown()
         or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
     -- Only park work for frames with a registered close event. Keep a
@@ -365,6 +461,10 @@ function Open:Queue(id, changed, wake, closingFrame)
     -- behind a partial bag walk. Unknown bags always promote to a full walk.
     -- Loot closure and cast completion wake a blocked worker. A settled
     -- bag delta in the same timer window already covers these signals.
+    if id and self.timer and self.retryIDs and self.retryIDs[id] then
+        if Suite.CountActivity then Suite.CountActivity("autoRetryCoalesced") end
+        return
+    end
     if wake and self.timer and (self.changedBags or self.softWake) then
         if Suite.CountActivity then Suite.CountActivity("autoWakeMerged") end
         return
@@ -373,9 +473,14 @@ function Open:Queue(id, changed, wake, closingFrame)
     -- bags containing the requested IDs. A broad request still wins.
     if self.carried and self.timer and (changed and self.retryIDs or id and self.changedBags) then
         local bags = self.changedBags or changed
+        local added = false
         for key, cached in pairs(self.carried.slots) do
-            if cached == id or self.retryIDs and self.retryIDs[cached] then bags[math.floor(key / 1024)] = true end
+            if cached == id or self.retryIDs and self.retryIDs[cached] then
+                local bag = math.floor(key / 1024)
+                if not bags[bag] then bags[bag], added = true, true end
+            end
         end
+        if not added and Suite.CountActivity then Suite.CountActivity("autoRetryCovered") end
         self.changedBags, self.retryIDs = bags, nil
         if Suite.CountActivity then Suite.CountActivity("autoMixedTargeted") end
         return
@@ -395,15 +500,36 @@ function Open:Queue(id, changed, wake, closingFrame)
     end
     if self.timer then return end
     local now = Read(GetTime)
-    local recent = self.carried and type(now) == "number" and self.lastRun and now >= self.lastRun and now - self.lastRun < 0.5
+    local recent = type(now) == "number" and self.lastRun and now >= self.lastRun and now - self.lastRun < 0.5
     if recent and Suite.CountActivity then Suite.CountActivity("autoBurstWait") end
-    self.timer = C_Timer.NewTimer(recent and 0.4 or 0.25, function()
+    local unresolved = id and self.carried and self.carried.unresolved and self.carried.unresolved[id]
+    if unresolved and Suite.CountWork then Suite.CountWork("autoUnresolvedBatch") end
+    local function Finish(pass)
+        if pass and pass.read and Suite.CountWork then Suite.CountWork("autoSharedWalk") end
         local ids, dirty = self.retryIDs, self.changedBags
         if self.softWake and Suite.CountActivity then Suite.CountActivity("autoWakeFull") end
-        self.softWake = nil
+        self.softWake, self.castWake, self.merchantWake = nil, nil, nil
         self.timer, self.retryIDs, self.changedBags = nil, nil, nil
-        self:Run(ids, dirty)
+        self:Run(ids, dirty, pass)
+    end
+    if settleEvent and not unresolved then
+        local delayed = recent and settleEvent == "BAG_UPDATE_DELAYED"
+        local job = Suite.Inventory:QueueSettled(Finish, delayed and 0.4 or 0.25)
+        if job and settleEvent == "PLAYER_REGEN_ENABLED" then Suite.Inventory:MarkExit() end
+        if delayed and job and Suite.CountWork then Suite.CountWork("autoBurstShared") end
+        if job then
+            self.timer = job
+            if Suite.CountActivity then Suite.CountActivity("autoSettled_" .. settleEvent) end
+            return
+        end
+    end
+    local timer
+    timer = C_Timer.NewTimer((recent or unresolved) and 0.4 or 0.25, function()
+        if self.timer ~= timer then return end
+        local joined = Suite.Inventory:JoinPending(Finish)
+        if joined then self.timer = joined else Finish() end
     end)
+    self.timer = timer
 end
 function Open:WatchLoot()
     if self.lootRegistry or not Suite.IsReadable(EventRegistry) or type(EventRegistry) ~= "table"
@@ -463,13 +589,32 @@ end
 function Open:OnEvent(event, value, slot)
     if not self.active then return end
     if Suite.CountActivity then Suite.CountActivity("dispatchAutoOpen") end
+    if event == "MERCHANT_CLOSED" then
+        if self.merchantWake and self.timer == self.merchantWake then
+            if Suite.CountActivity then Suite.CountActivity("autoMerchantCloseMerged") end
+            return
+        end
+    else self.merchantWake = nil end
     local retry, changed
     if event == "BAG_UPDATE" then
-        if self.carried and Int(value, 32) and self.carried.sizes and self.carried.sizes[value + 1] then
+        local signal = Suite.Inventory:BagSignal(value)
+        if signal == "External" then
+            -- Never widen an otherwise known carried delta for a native
+            -- bank or keyring event. A missing carried delta still scans.
+            if Suite.CountActivity then Suite.CountActivity("autoBagExternal") end
+            return
+        end
+        if signal == "Carried" and self.carried and self.carried.sizes and self.carried.sizes[value + 1] then
             self.pendingBags = self.pendingBags or {}
             self.pendingBags[value] = true
             if Suite.CountActivity then Suite.CountActivity("autoBagChanged") end
-        else self.unknownBag = true end
+        else
+            self.unknownBag = true
+            if Suite.CountActivity then
+                Suite.CountActivity(signal ~= "Carried" and "autoBag" .. signal
+                    or not self.carried and "autoBagNoIndex" or "autoBagNoSize")
+            end
+        end
         return
     elseif event == "CURSOR_CHANGED" then
         -- A finished walk has nothing to resume. A blocked worker clears
@@ -488,10 +633,10 @@ function Open:OnEvent(event, value, slot)
         end
     elseif event == "ITEM_DATA_LOAD_RESULT" and Int(value, 10000000) then
         if self.carried and not self.carried[value] then
-            if Suite.CountItemLoad then Suite.CountItemLoad("AutoOpen", false) end
+            if Suite.CountItemLoad then Suite.CountItemLoad("AutoOpen", false, value) end
             return
         end
-        if Suite.CountItemLoad then Suite.CountItemLoad("AutoOpen", true) end
+        if Suite.CountItemLoad then Suite.CountItemLoad("AutoOpen", true, value) end
         retry = value
     elseif event == "TOOLTIP_DATA_UPDATE" then
         if not Suite.IsReadable(value) or not self.tooltipWait then return end
@@ -500,6 +645,8 @@ function Open:OnEvent(event, value, slot)
             retry = self.tooltipWait[value]
         end
     end
+    -- A pending full walk will read all slots. Still process every
+    -- native invalidation below before coalescing the wake.
     if self.negatives and (event == "TOOLTIP_DATA_UPDATE" or event == "ITEM_DATA_LOAD_RESULT") then
         if not Suite.IsReadable(value) then return end
         for key, entry in pairs(self.negatives) do
@@ -516,6 +663,10 @@ function Open:OnEvent(event, value, slot)
                 end
             end
         end
+    end
+    if retry and self.timer and not self.softWake and not self.retryIDs and not self.changedBags and not InCombatLockdown() then
+        if Suite.CountActivity then Suite.CountActivity("autoLoadCoveredByFull_" .. event) end
+        return
     end
     if event == "ITEM_DATA_LOAD_RESULT" and retry and self.carried and self.negatives
         and Suite.IsReadable(slot) and slot == true and not self.pendingBags and not self.unknownBag then
@@ -549,8 +700,12 @@ function Open:OnEvent(event, value, slot)
     if event == "PLAYER_REGEN_DISABLED" then
         -- Only freeze a completed, settled walk. Record subsequent public bag
         -- deltas without scanning slots or attempting use during lockdown.
-        local index = not self.timer and not self.pendingBags and not self.unknownBag
+        -- A queued cast-stop wake has no new bag information. Preserve the
+        -- settled index and include unresolved stacks in combat recovery.
+        local castOnly = self.timer and self.softWake and self.castWake
+        local index = (not self.timer or castOnly) and not self.pendingBags and not self.unknownBag
             and not self.inFlight and not self.settle and self.carried
+        if castOnly and index and Suite.CountActivity then Suite.CountActivity("autoCombatCastRetained") end
         self:Cancel(true)
         if index then
             self.carried, self.combatBags = index, {}
@@ -595,7 +750,9 @@ function Open:OnEvent(event, value, slot)
         self.lootOpen = nil
         self:Cancel()
     end
-    local wake = event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "LOOT_CLOSED"
+    local castStop = event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP"
+    local wake = castStop or event == "LOOT_CLOSED"
+    if not castStop then self.castWake = nil end
     if event == "LOOT_CLOSED" then
         self.lootOpen = nil
         if self.inFlight or self.settle then
@@ -613,7 +770,11 @@ function Open:OnEvent(event, value, slot)
         if Suite.CountActivity then Suite.CountActivity("autoUnlockMerged") end
         return
     end
-    self:Queue(retry, changed, wake, closing[event])
+    local freshCast = castStop and not self.timer
+    local settle = event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED"
+    self:Queue(retry, changed, wake, closing[event], settle and event)
+    if event == "MERCHANT_CLOSED" then self.merchantWake = self.timer end
+    if freshCast and self.timer and self.softWake then self.castWake = true end
 end
 function Open:Apply()
     Suite.pending.autoOpen = nil

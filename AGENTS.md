@@ -27,6 +27,8 @@ Define success in terms of what the player can observe. Use your judgment on rev
 
 ### Release preparation
 
+- For every release, compare all player-facing changes since the previous tag against the in-game What’s New page and CHANGELOG.md. Include every new public feature, link each news row to its related page, update GUI.newsVersion, and test all destinations. Keep explicitly unlisted features private.
+
 - Review the affected player flows for regressions, saved-data loss and unreachable code before preparing a release. Keep cleanup tied to confirmed findings in scope. Run addon and packaging checks on the exact release snapshot and state which in-game checks remain outstanding.
 - Keep the version and changelog in sync. Verify that the package contains only addon files and preserves the existing install folder and SavedVariables names for in-place updates. Publish only with user authorization. Check upload success and public download availability, and report the status of each.
 

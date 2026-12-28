@@ -1,5 +1,132 @@
 # WoW Forever addon development reference
 
+## 1.0.46 release
+
+December 28, 2026. What's New links to public additions in both layouts. The release guard compares its version and the first changelog entry to the TOC. Open the Characters view explicitly for cooldown options and use the catalog fallback for Restock. The r19 development profiler is archived locally and excluded from production. The last in-game memory baseline remains r18. No r19 performance claim.
+
+## Contacts layout
+
+The player screenshot showed a permanently visible blank editor and narrow guild labels. The shared window now uses 506 UI units for browsing and Preferences, 804 while editing and 740 for Groups. The sidebar grows from 128 to 192 units. LayoutBook scales each width to the available screen within the same clamped window. The editor is a sibling of the directory, so tab changes explicitly control its visibility. The compact subtitle shows mail and save feedback while the editor is closed.
+
+## Contacts across guilds
+
+This supersedes session-only guild discovery. Mail:ReadGuild uses the existing Contacts and Send Mail refresh events. Read the club name and optional memberCount from C_Club.GetClubInfo (cached build 71542 ClubDocumentation.lua), falling back to GetGuildInfo for the name. Store readable, named, nonempty roster observations in mailContacts.guilds by region, server type and club ID. Empty, restricted and known incomplete reads preserve the last snapshot. Keep observer GUIDs so a confirmed guild change retires a snapshot only after its last observed character leaves. Other guilds can be stale until one of their characters opens Contacts again.
+
+Keep snapshots separate from saved contacts. Resolve child views by address within the shared Guild bucket so notes, custom memberships and mail subjects continue to work. Reuse eight buttons and bind only the visible rows during scroll. Refreshing the directory replaces the filtered results and clamps the offset. Search, sort and group changes return to the first row.
+
+## One-time Shift-click purchases
+
+Player confirmed keyboard entry works in game. The cost screenshot showed a wide white-bordered panel with redundant zero denominations. The one-time price now uses Blizzard coin texture formats with short text fallbacks, measured caption and price widths and a separate layout for pending receipts. The Restock list and purchase logic are unchanged.
+
+Weak Flux screenshot showed arrows working without typing or the Suite cost line. The saved account setting was enabled. The earlier test set split.split directly and skipped keyboard input. The cached 71542 picker uses a FontString and frame OnChar. Observe OpenStackSplitFrame for actual merchant row owners, including late loading, and focus a Suite numeric EditBox over the amount. Release focus and hide it on dismissal or unrelated splits. MerchantFrame_ConfirmExtendedItemCost permits direct cheap gold purchases even when showNonrefundablePrompt is set. Require verified zero extra costs and matching low price for that case. Actual running flags and input behavior remain unconfirmed.
+
+Cached build 71542 Mainline MerchantFrame.lua routes split clicks through MerchantItemButton_BuyMultipleStacks after modified-link handling. StackSplitFrame.lua multiplies typed digits by minSplit and hides the picker before calling owner.SplitStack with total units. This is earlier evidence for installed build 71619. For eligible offers the Suite reopens the native picker on an anonymous Suite owner anchored to the clicked button. The picker accepts whole bundles within signed integer range. Only the Suite owner sends approved totals through the bounded purchase path. Native button scripts and global functions are not replaced. Check the original offer, stock, space, funds, 100-request ceiling and receipt before buying. The optional cost display follows native quantity changes. Cancel and unrelated splits never submit an order.
+
+## Merchant restock batching
+
+Merchant Restock now sends the reviewed order in a bounded pass. This replaces waiting for each individual purchase before sending the next. Recheck each offer and target, live merchant context, funds and complete bag data before each request. Account for expected quantities absent from live bags when reserving shared slots. A single receipt stores the expected carried total per requested item and combined cost before native calls. Require every item and payment for settlement, including after closing or reopening. Partial delivery never triggers a retry. Keep the four-second deadline and explicit two-step clearing of unresolved purchases. No native merchant controls or saved fields changed.
+
+## Vendor Buyback batching
+
+The recoverable vendor path now sends eligible requests together. This supersedes per-stack pacing. Recheck the live merchant, combat, cursor, repair mode, bag exclusions, item identity, mark and keep rules for each request. Debit a per-item carried budget to protect reserves before bag feedback. Check all requested slots on the existing bounded confirmation timer. Never retry an unconfirmed request. The leveling journal compares the pre-batch balance with the price of the stacks actually requested and requires all source slots to be empty. An incomplete batch can leave the journal total unconfirmed. Existing saved mode values and Instant gray sale behavior are unchanged.
+
+## Deposit Reagents batching
+
+This supersedes the November 17 per-stack sequencing for personal-bank deposits. Group the click snapshot by item ID in first-seen order. After metadata loading, take one fresh carried snapshot. Send all groups synchronously, rechecking bank context, slot identity and reserve before every request. Debit each accepted request against that item's remaining budget. The 100 ms timer coalesces confirmation checks only after dispatch or metadata events. Verify every expected carried total, including after cancellation or rejection. Requests already sent cannot be withdrawn if capacity runs out. Stop after four seconds without automatic retries. No saved data changes.
+
+## 1.0.46 Divine Spirit reminder
+
+The live Ctrl+E diagnostic reported MULTIACTIONBAR4BUTTON10, visible slot 46, direct spell 14752 and key CE in both cached and live records. Action text was empty. The saved CE macro alone cannot establish which rank the shortcut casts. The reminder's exact rank was not logged. A regression using the observed action and a rank 2 reminder (14818) reproduced the absent shortcut.
+
+Exact spell and recognized macro bindings keep priority. Otherwise use the highest bound numbered rank in the same class and spell series for the label only. A fresh binding index discards cached results. Keep Prayer of Spirit separate from Divine Spirit. Automated tests cover the normal icon, prepared countdown text, combat missing icon, overrides and cooldown slot isolation. Live confirmation pending.
+
+## 1.0.46 profiler r19
+
+Baseline r18 (1798466271, build 71619) covered 38m09s, 59 fights, 174 loot closures, 15 merchant openings, 31 merchant closures and no bank or restock purchases. Median Suite memory was 35.76 MiB and peak was 56.60 MiB. Mean positive change per interval was 0.581 MiB in sustained combat, 2.095 for exit loot, 1.393 for other loot and 1.79 for merchant bags. Compare equal durations, activity rates and post-drop lows. These windows overlap and do not isolate the cost of a single module.
+
+Keep the r18 dictionary and phase compression below. Compare bagSpaceSlotReads (1,940 over 97 scans), bagSpaceCold (93), bagSpaceDelta (2) and bagSpaceClickFull (2) with bagCursorPreserve, bagCombatPreserve, bagQuestTargeted, bagInventoryLock, bagSpaceBagReuse and bagSpaceVerified/Rejected. A reserve can depend on another stack. Revalidate those bags on carried changes and scan all bags on click.
+
+For Auto Open, compare autoDeltaUnknown (194 of 198 delayed updates) against autoBagRestricted, autoBagInvalid, autoBagNegative, autoBagOutside, autoBagNoIndex, autoBagNoSize and autoBagExternal. Only confirmed external IDs can be ignored in mixed bursts. autoStacksBaseline/Same/Changed/Unverified compare completed full scans using bag sizes, occupied slots, item IDs, counts and GUIDs. Unverified stacks break the baseline. Private maps live only during profiling. A match cannot certify tooltip or lock state and never authorizes use.
+
+Compare autoBurstShared, inventoryLootBurst, inventoryExitWithBags/Only, buffExitSupplyMerged and buffSupplySame against repeat scans. exitFollowBags covers a bag event in the sample after a combat exit. loadRepeat_ counts consecutive matching readable item IDs by path outside combat. Check inventoryLoadMerged, buffLoadMerged, bagSpaceRepeatLoad and autoLoadCoveredByFull_ alongside handled and ignored counts. merchantDuplicateClose counts subsequent closes before a show or world entry. Compare restockDuplicateClose, restockCloseWork, autoMerchantCloseMerged and merchantCloseWork.
+
+bindingUntracked requires an unchanged button mapping. Check bindingLayoutChanged, bindingUnknownBatch, bindingAllSlots and bindingRestricted for fallbacks. equipmentChanges measures event windows. training and talentSnapshots measure intervals with peaceful visible refreshes or snapshots. Compare itemEquipmentOnly/Merged, trainingAutoMerged, trainingMoneyMerged and talentHiddenAfterQueue. In-game r19 validation pending.
+
+## 1.0.46 profiler r18
+
+Baseline r17 (1798419456, build 71619) covered 47m10s of world play, 60 fights, 148 loot closes, four merchant visits and no bank or restock purchase. It peaked at 48.40 MiB with a median of 35.10 MiB and ended at 28.50 MiB. Average positive changes in MiB per interval were 0.61 during sustained combat, 1.93 for loot on exit, 1.30 for other loot and 1.80 for merchant bags. Keep r17 group definitions, compare equal durations and check overlapping events. Positive changes include transient work. Module samples measure net shared heap movement outside combat.
+
+Auto Open tracks autoFullSameIDs, autoFullChangedIDs and autoFullNoBaseline on completed full walks. Same slot IDs and sizes do not prove unchanged counts, locks, GUIDs or tooltips. Check autoRetryCoalesced, autoRetryCovered, autoUnresolvedBatch, autoUnresolvedRetry, autoRetryStillUnresolved, autoRetryResize, autoCombatCastRetained and autoSettled_ events alongside autoSharedWalk, autoRepeatScan and autoTooltipReads. Cast completion no longer broadens known changes. A settled shared batch runs item use last after live checks. Unresolved results get a longer coalescing window and never certify a negative. Compare supplyMapReuse and supplyPriorRows against supplyColdRows.
+
+Compare cooldownWriteSetup, Rebind, Spell, Action, Bag and Mixed suffixes with cooldownNativeWrite. Spell includes full passes. Only unchanged spell-only sources skip merged bag and bar updates without a spell event. Check cooldownMixedSkip, bindingIndexedBatch, bindingUnknownSlot and bindingSlotRead. MerchantCloseWork (saved as merchantCloseWork) measures coincident operations, including lootOverlap. Check itemLinksReleased_ counts and sizes.itemFrameLinks after closure. For large spikes compare worldLogin, worldReload and worldTransition with world_ calls. Check talentNodeReuse, talentEntryReuse, talentConditionReuse, talentDisplayRead, talentDisplayReuse and talentPendingFold. All native talent data stays within a synchronous snapshot.
+
+The log retains named activity totals by phase. In revision 18, a sample's activity.combat or activity.peace with at least 20 keys is a comma-separated sequence of alternating one-based activityNames index and count. Smaller phase tables stay named. Decode a packed phase using successive numeric pairs and the session dictionary before comparing sample keys. No event payloads are added. sampleEstimateKiB and sampleBreakdownKiB describe uncompressed logical rows. uniqueSampleKiB accounts for shared tuples, packed phases and the dictionary. activitySavedKiB is gross savings before dictionary cost. Replaying the 567 r17 rows through the packer recovered all 42,007 entries and estimated 1,066.59 KiB net savings on that input. This excludes transient work, allocator slack and new activity in r18.
+
+## 1.0.46 profiler r17
+
+Compare against the 55m17s r16 session (1798407011). It had 59 fights, 20.65 MiB at start, 56.12 MiB peak, 31.95 MiB at the end and approximately 3.04 MiB of sample storage. The two bank visits produced 33 partial captures and 279 item load notifications handled by each bank consumer. A partial capture could still save the personal bank. There were 46 rapid repeats among 171 inventory scans and eight among 15 restock scans.
+
+Keep the r16 interval definitions and totals. Check bankPersonal and bankAccount result suffixes separately. Complete, Unavailable, BagMode, MissingAPI, Restricted and Invalid end that side's scheduled retries. Tabs, Capacity, Item and Artwork allow bounded retries. Compare RetrySkip, bankPendingLoad, bankLoadFiltered, inventoryPendingLoad, inventoryBankFiltered and inventoryBagScanSkipped. Filter counts are events, not a count of scans saved. A native change still invalidates the batch.
+
+Compare buffAuraScan by aura_ trigger, buffPlayerScanReuse, buffPartialCampfire and postExit_ collections within one second of the exit collection. Recheck the native cooldown and meter paths with cooldownMergedFull and meterAlreadyQueued. Compare campMacroShared and sharedBagSizeHits with sharedSlotHits. Separate restockDisplayScan and restockDisplayReuse from restockVerifyScan, restockAdvanceScan and restockConfirmScan. Keep restockConfirmed as the success measure.
+
+Inspect sizes.itemWindows, itemOwners, itemMetadata, itemFrameLinks and watchedControls at closure and around 30, 60 and 120 seconds after each safe close sample. FollowSeconds fields report actual elapsed time. Combat can delay or combine checkpoints. Another closure of the same window restarts its schedule. sampleBreakdownKiB partitions sampleEstimateKiB. uniqueSampleKiB discounts immutable zero-delta module tuples reused in memory. Neither estimate measures disk size, exact allocator use or freed memory. Check low points and compare like activity before drawing conclusions.
+
+## 1.0.46 profiler r16
+
+The full r15 world session on build 71619 lasted 60m03s with 47 combat entries. Its peak of 55.41 MiB dropped to 28.79 MiB five seconds later. The last complete five-minute low was 28.71 MiB. Estimated sample storage was 2.86 MiB. Positive rises averaged 0.60 MiB during sustained combat, 2.27 MiB across 17 loot intervals on combat exit, 1.15 MiB for 29 other loot intervals and 2.72 MiB for eight merchant bag intervals. There was no bank opening in this run.
+
+Keep the r15 phase and bag definitions. Compare exitLootBags with otherLootBags. MerchantOpen and close events are recorded under merchantOpen and merchantClose. merchantSell and merchantBuy indicate intervals with Suite sale or restock requests. Only restockConfirmed counts verified purchases. One interval may contain several operations. Distinguish absent activity from a measured zero.
+
+Compare questMovementPause and questMovementResume with remaining questCombatMovementSkip callbacks. The 28,038 r15 callbacks are a baseline. Unregistered notifications cannot be counted directly. meterSessionMerged counts secondary session events while a refresh is queued. cooldownBindingReuse applies only within a synchronous recipient pass. Native duration handles remain scoped to the pass.
+
+Review itemHookQuality, itemHookBag, itemHookBank, itemHookShow, itemHookReset, itemHookDiscover and itemHookMerged alongside itemPassBag, itemPassLoad and itemPassFull. Reuse requires an unchanged non-equipment link and slot within the existing 0.2-second window. Weak window watch keys allow detached controls to be collected while retaining hooks on live frames.
+
+repeatInventory250, repeatSupply250, repeatAuto250 and repeatRestock250 count consecutive out-of-combat scans of the same kind within 250 ms. sharedSlotIDHits counts reuse of empty or pending slot checks. autoSharedWalk runs last after read-only jobs and a fresh identity check precedes use. Check buffExitInventoryJoin and buffExitBindingFold alongside existing exit counters. Compare bankPartial and bankRetryScheduled with bankComplete and bankRowReuse. An unavailable bank type can leave the combined view partial.
+
+merchantClosed and bankClosed mark the first safe cache snapshot after closure. closeFollowup samples again at least 30 seconds after the most recent closure, if the watch continues outside combat. Check window visibility for reopened panels. sampleHeapKiB is a signed sum of shared heap changes during sample collection across sampleHeapReads peaceful readings. It can include collections and other work. Keep this separate from sampleEstimateKiB, the existing retained row estimate.
+
+## Random mount selection
+
+Independent draws allowed streaks. Macros.lua now tracks selected journal IDs in memory across both entry points. Each press checks current eligibility. Start a new round when all currently eligible IDs have been picked. Advance only after SummonByID returns without throwing. A canceled or rejected cast can still count as a selection. Dismount leaves the round intact.
+
+## 1.0.46 inventory profiling
+
+The 25m08s and 45m16s r14 runs on build 71619 peaked at 50.27 and 47.64 MiB. All ten largest rises in the longer run overlapped delayed bag updates. Nine occurred outside combat transitions. This correlation does not attribute memory to a single module.
+
+Reconstructed r14 baselines below use the r15 interval rules. Mean rise is the sum of positive changes divided by all matching intervals, counting decreases as zero. r14 did not independently record LOOT_CLOSED, so compare lootBags starting with r15.
+
+| Context | 25m08s intervals | Mean rise (MiB) | 45m16s intervals | Mean rise (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Bag updates | 38 | 1.71 | 113 | 1.14 |
+| Combat exit with bag update | 16 | 2.18 | 8 | 1.54 |
+| Bank with bag update | 0 | — | 6 | 2.22 |
+| Merchant with bag update | 3 | 2.31 | 5 | 1.95 |
+
+The two runs had 8 and 15 drops of at least 1 MiB. The final readings immediately following those drops were 20.81 and 26.19 MiB respectively. Compare sessions with similar activities and report sample counts, particularly for the small bank and merchant groups.
+
+Standalone Lua 5.5 experiment against 1.0.45, with 1,000 scans of 100 occupied slots, prebuilt API results and collection stopped during measurement. Unchanged slots allocated 2,859 KiB versus 27,077 KiB. One changed stack per scan used 3,101 KiB. Changing all counts used 27,077 KiB in both builds. Additional validation raised measured time for unchanged slots from 68 to 98 ms total. This isolates snapshot construction and excludes native API costs and client garbage collection. Verify actual performance in game.
+
+Rebuild counts and read live slots every pass. Only unchanged, validated item rows may be shared across snapshots. Treat published rows as immutable. Merchant checks validate unrelated slots for locking and space. Auto Open uses a private cursor per walk when supported and verifies its position. Final item use checks get fresh locations. Scheduled supply checks recheck the use spell before reusing inactive rows. Retire absent requests only on complete scans.
+
+Profiler r15 preserves r14 five-second samples, five-minute lows, combat phases, module spans and sample storage estimates. Compare bagRowReuse and bankRowReuse with the corresponding Build counters, autoLocationReuse with autoLocationBuild, and supplyCountReuse, restockUnrelatedSlots, itemFrameMapReuse and tooltipPreparedReuse against activity. Cache sizes are sampled outside combat. Work counters exclude combat.
+
+bagUpdates counts intervals containing BAG_UPDATE_DELAYED. bankBags and merchantBags include nearby open or close events or visibility at either endpoint. lootBags uses LOOT_CLOSED in the same or previous interval. exitBags requires combat exit in the same interval. These overlap. largeDrops counts Suite decreases of at least 1024 KiB, largestDropKiB measures the decrease and lastDropKiB records the resulting level. Compare afterDrop rows with five-minute lows and sample cost. Neither a drop nor a rising minimum proves a particular collection or leak.
+
+## Equipment set icon search
+
+Build 70862 Camelot PaperDollFrame, SharedUIPanelTemplates, IconDataProvider and Blizzard_SelectorUI show that GearManagerPopupFrame saves the preview texture. Filter only its selector array, remap highlights after native category changes and restore the original selector callbacks on clear. Never rebuild the popup with Update while typing because it resets the set name. The popup releases its provider on hide.
+
+Run `node scripts/build-equipment-icons.cjs .cache/equipment-icons-listfile.csv` with the public wowdev community listfile (URL in script). Only grouped file IDs ship. English filename aliases cover numeric textures and loose names. Artwork with unrelated or missing names may be missed. No visual classification or inventory scan.
+
+## Mooncloth and Arcanite icons and repeat alerts
+
+The Arcanite icon and repeat interval reuse the existing transmute record for category 310. This reports the shared timer for any learned recipe in the group, including characters whose Arcanite recipe knowledge is unknown. It does not confirm that the character knows Arcanite. Open Alchemy on each character to refresh the record. Spending the shared cooldown resets that character's repeat state. The two icons use separate refresh timers, positions and slider settings.
+
+The icon reads the current region's recorded Mooncloth deadlines, including the active character. It refreshes at displayed time changes and stops scheduling updates when no timer is active. The icon alone enables Tailoring capture. Open each character's own Tailoring book to establish a record.
+
+The existing alert scheduler uses the last delivery time for each expired Mooncloth or shared transmute record. A new cooldown replaces the record and clears delivery history. Older records with only an alerted flag use the original deadline as the repeat baseline. Missed intervals produce one catch-up warning per character per group. A first observation of a ready recipe has no expiry and stays silent. The interval is stored in minutes, with zero preserving the original once-only alt behavior. Positive intervals also cover the current character so reminders continue after switching to that character until a new cooldown is observed.
+
 ## Fourteenth baseline and 1.0.45 release preparation
 
 The development run on build 71619, Interface 16001 saved 599 samples over 2,993 seconds, including 46 combat entries and exits. Five-player dungeon context appeared in 589 samples, including context carried forward during combat. Median Suite memory was 36.72 MiB and peak was 61.06 MiB. Median growth was 0.23 MiB in 253 sustained combat intervals, 2.43 MiB in seven exit intervals with loot and 3.45 MiB across four paired windows. Differences in duration, encounter mix and small loot samples limit generalization.
@@ -40,15 +167,15 @@ Median growth was 0.64 MiB across 119 uninterrupted combat intervals. The 39 exi
 
 Revision 11 preserves r10 fields. Buff aura-set equality compares public names and IDs outside combat only and excludes duration changes. A matching cooldown source says nothing about a change to native timing. Deferred queue and replacement counts cover Suite.AfterCombat with fixed group names. Release counts also include direct pending work, and item deferrals have separate counters. Auto Open sequence counters report consecutive completed scan decisions, with repeat timing buckets below half a second and through one second. Cache and widget counts are sampled outside combat. Per-method deltas still measure shared heap movement and bypass combat.
 
-## Legacy Points experiment
+## Unlisted Legacy Points guide
 
 The cached 71542 Blizzard_LegacySystem source in `.cache/bank-71542` uses GetCategoryList, GetCategoryNumAchievements and GetAchievementInfo for challenges. Blizzard_LegacyAchievementOverrides and SharedTraitsDocumentation identify C_Traits.GetTraitCurrencyForAchievement with Constants.LegacyConsts.LEGACY_POINTS_TRAIT_CURRENCY_ID as the reward lookup. Ordinary achievement score is unrelated. The test guide follows available next links once per ID. It excludes completed account achievements even when the native UI shows a personal replay. Check that distinction on alts and Hardcore before considering release.
 
-For a checklist each criterion has equal weight, including fractional progress for readable counters. A binary unfinished criterion alone supplies no distance estimate. English class and crafting descriptions allow live level and skill instead. Other locales and different wording may yield only native objectives. Verify labels, completion flags, quantities and reward amounts on the running build. No guide data is persisted.
+For a checklist each criterion has equal weight, including fractional progress for readable counters. A binary unfinished criterion alone supplies no distance estimate. English class and crafting descriptions allow live level and skill instead. Other locales and different wording may yield only native objectives. Verify labels, completion flags, quantities and reward amounts on the running build. Only the account-wide window offsets in legacyGuidePosition persist. Capture them relative to UIParent on drag stop and restore on open. The named guide uses UISpecialFrames for Escape and independent Suite scrollbars for challenges and details. The challenge list reuses visible buttons, including an extra row for fractional scroll offsets. Refresh resets both panes.
 
 Reference material includes [Blizzard's Legacy overview](https://worldofwarcraft.blizzard.com/en-us/news/24307383), [Method's challenge list](https://www.method.gg/wow-forever/the-fastest-way-to-get-legacy-points-in-wow-forever), [Blizzard's dungeon locations](https://worldofwarcraft.blizzard.com/en-us/news/24301455), [leveling areas](https://mmorpg.science/guides/world-of-warcraft-forever-leveling-zones-40-to-60/) and [dungeon set progression](https://www.warcrafttavern.com/forever/guides/dungeon-set-2-quests/).
 
-Before packaging remove TestLegacyGuide.lua and its entry in both TOCs, alongside the existing diagnostics cleanup. Retain the release guard. The guide spec runs only when the development file is loaded.
+From 1.0.46, keep LegacyGuide.lua in both TOCs through release cleanup. The guide opens only via /wfslegacy and remains unlisted during testing. Remove temporary diagnostics as usual. The release guard still rejects obsolete TestLegacyGuide references.
 
 ## Ninth baseline and profiler revision 10
 
@@ -240,6 +367,8 @@ FlightTimer.lua uses 314 directed distances and selected departure/approach chec
 Use DockWatch 3.1.5 TRAM_PATHS for the two 143.333-second loops and independent departure estimates at each end. On world 369 the tracks follow Y, with X near 5.1 on the portal side and -46.4 on the far side. Use provisional boarding strips at each terminal and exclude both car lanes. ClassicDB z2815 station spawns suggest the floor is near -4.3 and the pits near -13.86. Treat zero Z as unavailable. Missing or restricted horizontal coordinates hide the timer. Check the actual platform edges and UnitPosition results in Forever. The center bar counts from the most recent departure to the next arrival across both tracks.
 
 ## Zeppelin platforms
+
+The hidden `/wfs dock [reset] [destination]` command saves one additional horizontal radius per departure point in the profile’s transportDockRanges, keyed by world and stop coordinates. Allow five yards beyond the marked distance, capped at 500 yards. Prefer ordinary berth, pier and confirmed platform matches, then the nearest matching custom range. Keep platform confirmation separate from the displayed route. Ratchet also matches localized area 392 within 500 yards of its berth. Recheck on subzone and indoor changes. Timing corrections remain session-only.
 
 BoatTimer.lua shares the display, scheduler and route calibration across boats and zeppelins. Zeppelin departures and periods come from the same DockWatch 3.1.5 data. The six master positions and elevations are provisional [ClassicDB](https://github.com/cmangos/classic-db/tree/master/Full_DB) z2815 spawn observations, cross-checked against AzerothCore. Forever's 71542 UnitDocumentation lists positionZ, but [UnitPosition](https://warcraft.wiki.gg/wiki/API_UnitPosition) documents a zero placeholder. Require a 10-yard horizontal footprint plus either usable height within two yards or a short-range check of that platform's master outside combat. Keep confirmation while within that footprint until falling, zoning or losing valid position. Hidden friendly plates may require hovering or targeting the NPC. Verify NPC IDs and range on Forever.
 

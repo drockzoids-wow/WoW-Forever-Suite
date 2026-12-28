@@ -134,6 +134,37 @@ free=0;Drain();equal(#calls,0,"full regular bags do not open containers")
 free=1;family=32;open:Queue();Drain();equal(#calls,0,"specialty-only free slots do not permit opening")
 family=0;free={secret=true};open:Queue();Drain();equal(#calls,0,"restricted free counts do not authorize opening")
 free=1
+do
+    local created, moved = 0, 0
+    ItemLocation.CreateEmpty = function()
+        created = created + 1
+        return {
+            SetBagAndSlot = function(self, bag, slot) self.bag, self.slot = bag, slot; moved = moved + 1 end,
+            GetBagAndSlot = function(self) return self.bag, self.slot end,
+        }
+    end
+    items[1].hasLoot, items[2].hasLoot = false, false
+    open:Queue(); Drain()
+    equal(created, 1, "background walk creates a single item location")
+    equal(moved, 2, "same cursor visits both occupied slots")
+    local stale = { SetBagAndSlot = function() end, GetBagAndSlot = function() return 0, 2 end }
+    items[1].hasLoot = true
+    equal(open:Candidate(0, 1, false, {}, stale).guid, "first", "stale cursor falls back to a fresh location")
+    ItemLocation.CreateEmpty = nil
+    -- The inventory timer is newer than Auto Open's settling timer.
+    -- A slot changing after the shared read must never be used.
+    local saved = items[1]
+    open:Queue()
+    Suite.Inventory:QueueRead(function(pass)
+        assert(pass.read, "Auto Open should join the pending read")
+        pass.read(0, 1)
+        items[1] = {itemID=200,stackCount=1,hasLoot=true,isLocked=false,guid="swap"}
+    end)
+    Drain()
+    equal(#calls, 0, "final live read rejects a different item after the shared scan")
+    items[1] = saved
+    items[2].hasLoot = true
+end
 items[1].hasLoot=false;items[2].isLocked=true;open:Queue();Drain();equal(#calls,0,"ordinary items and locked containers are skipped")
 items[1].hasLoot=true;items[2].isLocked=false
 items[1].itemID={secret=true};items[2].hasLoot=false;open:Queue();Drain();equal(#calls,0,"restricted item identity is skipped")
@@ -201,6 +232,15 @@ do
     open:Queue(100)
     open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
     equal(otherReads,0,"a metadata retry mixed with known changes preserves unrelated bags")
+    local oldEnum = Enum
+    Enum = { BagIndex = { Keyring = -1, CharacterBankTab_1 = 6, AccountBankTab_9 = 23 } }
+    open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE",-1); open:OnEvent("BAG_UPDATE",23)
+    open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
+    equal(otherReads,0,"known bank and keyring events preserve a carried delta")
+    open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE",-99)
+    open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
+    equal(otherReads>=2,true,"unknown negative containers require a full walk")
+    otherReads, Enum = 0, oldEnum
     open.tooltipWait = { [987654] = 100 }
     open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
     equal(otherReads,0,"settled Auto Open skips an unchanged bag")
@@ -215,6 +255,18 @@ do
     equal(Pending(),1,"loot, settled bags and channel completion share a worker")
     Drain()
     equal(otherReads,0,"overlapping loot events still skip unchanged bags")
+    open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED")
+    open:OnEvent("UNIT_SPELLCAST_STOP","player")
+    Drain()
+    equal(otherReads,0,"cast completion does not promote a known bag burst")
+    local shared
+    Suite.Inventory:QueueRead(function(pass) shared = pass.read ~= nil end)
+    open:OnEvent("PLAYER_ENTERING_WORLD")
+    equal(Pending(), 1, "world entry extends one existing inventory timer")
+    Drain()
+    equal(shared, true, "world entry shares the inventory reader")
+    otherReads = 0
+    open:OnEvent("UNIT_SPELLCAST_STOP","player")
     local before = open.carried
     SetCombat(true); open:OnEvent("PLAYER_REGEN_DISABLED")
     open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED")

@@ -405,6 +405,23 @@ end
 
 -- Categorize only Suite actions with matching money and native completion observations.
 -- A successful request alone never becomes sale income or repair spending.
+-- Price only the requests actually sent, using the balance captured before dispatch.
+function Journey:PriceVendorSale(operation, items)
+    if not operation then return end
+    local journal = operation.session.journey
+    operation.items, operation.count = items, 0
+    operation.cost = 0
+    if not Table(items) or #items > MAX_ITEMS then journal.vendorPartial = true; return end
+    for _, item in ipairs(items) do
+        if not Table(item) or not Integer(item.id, 1, 2147483647) or not Integer(item.count, 1)
+            or not Integer(item.bag, 0, 5) or not Integer(item.slot, 1, 200) then journal.vendorPartial = true; return end
+        local _, price = ItemInfo(item.id)
+        if not price or not Integer(item.count, 1) or not Number(operation.cost + price * 1.0 * item.count, 0) then journal.vendorPartial = true; return end
+        operation.cost = operation.cost + price * 1.0 * item.count; operation.count = operation.count + item.count
+    end
+    if not Integer(operation.cost, 0) then journal.vendorPartial = true; return end
+    return operation
+end
 function Journey:BeginVendor(kind, items, cost, guild)
     local feature = Suite.Leveling
     if not feature or not feature:Enabled() or not feature.session or InCombatLockdown() then return end
@@ -415,15 +432,7 @@ function Journey:BeginVendor(kind, items, cost, guild)
     operation.visit = Suite.Vendor.visit
     if not Integer(operation.money, 0) then journal.vendorPartial = true; return end
     if kind == "sale" then
-        operation.cost = 0
-        if not Table(items) or #items > MAX_ITEMS then journal.vendorPartial = true; return end
-        for _, item in ipairs(items) do
-            if not Table(item) or not Integer(item.id, 1, 2147483647) or not Integer(item.count, 1)
-                or not Integer(item.bag, 0, 5) or not Integer(item.slot, 1, 200) then journal.vendorPartial = true; return end
-            local _, price = ItemInfo(item.id)
-            if not price or not Integer(item.count, 1) or not Number(operation.cost + price * 1.0 * item.count, 0) then journal.vendorPartial = true; return end
-            operation.cost = operation.cost + price * 1.0 * item.count; operation.count = operation.count + item.count
-        end
+        return self:PriceVendorSale(operation, items)
     end
     if not Integer(operation.cost, 0) then journal.vendorPartial = true; return end
     return operation

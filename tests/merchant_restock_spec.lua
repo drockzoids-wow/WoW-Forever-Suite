@@ -2,7 +2,7 @@ local Suite,equal,Frame,Combat = ...
 local restock,supplies=Suite.MerchantRestock,Suite.SupplyChecklist
 local state={};for k,v in pairs(restock)do state[k]=v end
 local oldDB,oldSupplies,oldOpen,oldPending=Suite.db,supplies.db,Suite.Vendor.MerchantOpen,Suite.pending
-local globals={};local names={"CreateFrame","C_Timer","C_Item","C_MerchantFrame","C_Container","GetMerchantItemID","GetMerchantNumItems","GetMerchantItemMaxStack","BuyMerchantItem","GetMoney","UnitGUID","MerchantFrame","NUM_TOTAL_EQUIPPED_BAG_SLOTS","GetCursorInfo","ClearCursor"}
+local globals={};local names={"GOLD_AMOUNT_TEXTURE","SILVER_AMOUNT_TEXTURE","COPPER_AMOUNT_TEXTURE","StackSplitFrame","MERCHANT_HIGH_PRICE_COST","MerchantItem1ItemButton","GetMerchantItemCostInfo","CreateFrame","C_Timer","C_Item","C_MerchantFrame","C_Container","GetMerchantItemID","GetMerchantNumItems","GetMerchantItemMaxStack","BuyMerchantItem","GetMoney","UnitGUID","MerchantFrame","NUM_TOTAL_EQUIPPED_BAG_SLOTS","GetCursorInfo","ClearCursor"}
 for _,k in ipairs(names)do globals[k]=_G[k]end
 local timers,requests,counts,offers,money,visiting,guid,bagSize,family,locked,unreadable = {},{}, {},{},100000,true,"merchant-A",4,0,false,false
 local made=0
@@ -43,17 +43,24 @@ C_Container={GetContainerNumSlots=function()return bagSize end,
     GetContainerNumFreeSlots=function()return math.max(0,bagSize-#Slots()),family end,
     GetContainerItemInfo=function(_,slot)if unreadable then return {secret=true}end;return Slots()[slot]end,
     GetContainerItemID=function(_,slot)local item=Slots()[slot];return item and item.itemID end}
-BuyMerchantItem=function(index,quantity)requests[#requests+1]={index=index,quantity=quantity}end
+local onPurchase
+BuyMerchantItem=function(index,quantity)
+    requests[#requests+1]={index=index,quantity=quantity}
+    if onPurchase then onPurchase(index,quantity) end
+end
 local function Offer(id,bundle,price,stock,maximum)return{id=id,name="Item "..id,stackCount=bundle or 1,price=price or 10,numAvailable=stock or -1,isPurchasable=true,hasExtendedCost=false,maximum=maximum or 5}end
 local function Review(target,carry)
-    restock:Stop();restock.unconfirmed=nil;timers={};requests={};counts={[100]=carry or 3};offers={Offer(100)};money=100000;visiting=true;guid="merchant-A";bagSize=4;family=0;locked=false;unreadable=false
+    restock:Stop();restock.unconfirmed=nil;onPurchase=nil;timers={};requests={};counts={[100]=carry or 3};offers={Offer(100)};money=100000;visiting=true;guid="merchant-A";bagSize=4;family=0;locked=false;unreadable=false
     supplies.db.entries={{id=100,wanted=target or 25}};restock.merchant=guid
     SlashCmdList.WOWFOREVERSUITE("restock");restock:Refresh()
 end
 local function Select()restock.selected[100]=true;restock:Refresh()end
 local function Confirm()
     local pending=restock.job and restock.job.pending
-    if pending then counts[pending.id]=(counts[pending.id]or 0)+pending.quantity;money=money-pending.cost end
+    if pending then
+        for id,expected in pairs(pending.expected) do counts[id]=expected end
+        money=pending.money-pending.cost
+    end
     restock:OnEvent("BAG_UPDATE_DELAYED");restock:OnEvent("PLAYER_MONEY");Flush()
 end
 restock:Apply();equal(made,0,"restocking starts off without frames or merchant hooks")
@@ -119,6 +126,11 @@ equal(counts[777],10,"restocking buys the saved quantity from zero stock")
 restock.frame.listTab.OnClick()
 visiting=false;restock:OnEvent("MERCHANT_CLOSED")
 equal(restock.frame:IsShown(),false,"closing the merchant closes its companion in the Saved list view")
+do
+    local requests = restock.requested
+    restock:OnEvent("MERCHANT_CLOSED")
+    equal(restock.requested,requests,"a duplicate close leaves the cleared visit alone")
+end
 SlashCmdList.WOWFOREVERSUITE("restock")
 equal(restock.frame:IsShown(),true,"the saved list opens away from the vendor")
 equal(restock.frame.point[2],UIParent,"the standalone saved list detaches from the merchant")
@@ -178,6 +190,14 @@ savedRow.remove.OnClick()
 equal(#supplies.db.entries,1,"confirmed removal updates the shared saved targets")
 equal(#requests,1,"standalone editing sends no purchase requests")
 Review()
+do
+    counts[999] = 1
+    local view = restock:Bags({[100]=20})
+    equal(view.counts[999],nil,"unrelated items do not need restock totals")
+    equal(view.empty,2,"unrelated stacks still occupy bag space")
+    equal(restock:Bags({}, {[100]=true}).counts[100],3,"offers missing stack data still report carried stock")
+    counts[999] = nil
+end
 offers[2]=Offer(777)
 supplies.db.entries[2]={id=777,wanted=5,automatic=true}
 restock:Refresh("all")
@@ -199,18 +219,40 @@ equal(#requests,0,"vendor removal does not purchase an item")
 Review()
 equal(restock:Start(),false,"no items selected means no purchase")
 Select();equal(restock:Start(),true,"explicit approval starts a purchase without a spending-limit field")
-equal(#requests,1,"only one purchase may await confirmation")
+equal(#requests,5,"all five requests precede the first update")
 equal(restock.frame.rows[1].remove:IsEnabled(),false,"inline removal pauses while buying")
 restock.frame.rows[1].remove.OnClick();restock.frame.rows[1].remove.OnClick()
 equal(#supplies.db.entries,1,"inline clicks cannot remove an active purchase target")
 equal(requests[1].quantity,5,"native purchase maximum limits a single request")
-restock:Schedule();Flush();equal(#requests,1,"no bag feedback means no blind retry")
-Confirm();equal(#requests,2,"confirmed bag and money changes permit the next batch")
-while restock.job do Confirm()end
+restock:Schedule();Flush();equal(#requests,5,"no bag feedback means no blind retry")
+equal(requests[5].quantity,2,"last request only covers the remaining deficit")
+Confirm();equal(restock.job,nil,"one combined update confirms every request")
 equal(counts[100],25,"purchasing stops exactly at carried target")
 equal(#requests,5,"final purchase only fills remaining deficit")
 equal(money,99780,"confirmed purchases respect reviewed total")
 equal(restock.frame.status:GetText(),"Bought 22 × Item 100. Selected targets met.","completed batch counts confirmed purchases across requests")
+do
+    Review(100,0);bagSize=5;offers[1]=Offer(100,1,10,-1,20);restock:Refresh("all")
+    restock:Start()
+    equal(#requests,5,"100 items at a maximum of 20 dispatch in one pass")
+    for _,request in ipairs(requests) do equal(request.quantity,20,"native cap respected") end
+    counts[100]=20;money=money-200;restock:OnEvent("BAG_UPDATE_DELAYED");Flush()
+    equal(restock:Start(),false,"partial feedback cannot duplicate the order")
+    equal(#requests,5,"no retry on partial delivery")
+    Confirm()
+    equal(restock.job,nil,"combined receipt completes after 100 items and full payment")
+    Review(100,20);bagSize=5;offers[1]=Offer(100,5,10,-1,20);restock:Refresh("all")
+    onPurchase=function(_,qty) counts[100]=counts[100]+qty;money=money-qty/5*10 end
+    restock:Start()
+    equal(#requests,4,"existing items and immediate updates count once")
+    equal(counts[100],100,"immediate delivery reaches target")
+    restock:OnEvent("PLAYER_MONEY");Flush()
+    equal(restock.job,nil,"immediate bundle payments reconcile")
+    Review(101,0);bagSize=6;offers[1]=Offer(100,1,1,-1,1);restock:Refresh("all");restock:Start()
+    equal(#requests,100,"hard limit counts native requests across the order")
+    Confirm()
+    equal(counts[100],100,"request ceiling leaves remaining deficit for review")
+end
 Review(12,3);offers[1]=Offer(100,5,100,-1,20);restock:Refresh()
 equal(restock.rows[1].quantity,5,"bundle rounds down rather than exceeding target")
 equal(restock.rows[1].cost,100,"bundle pricing is not multiplied as a per-item price")
@@ -258,18 +300,17 @@ Review();locked=true;restock:Refresh();equal(restock.rows[1].quantity,0,"locked 
 Review();offers[1].price=10000;restock:Refresh();Select();equal(restock:Start(),false,"reviewed total cannot exceed available gold")
 equal(#requests,0,"insufficient gold sends no purchases")
 Review();Select();offers[1].price=11;restock:Refresh();equal(restock.selected[100],nil,"changed preview clears previous selection")
-Review();Select();restock:Start();offers[1].numAvailable=0;Confirm();equal(restock.job,nil,"stock exhaustion stops next batch")
+Review();Select();onPurchase=function() offers[1].numAvailable=0 end;restock:Start();Confirm();equal(restock.job,nil,"stock exhaustion stops next batch")
 equal(#requests,1,"stock exhaustion cannot trigger blind reordering")
 equal(restock.frame.status:GetText():match("^Bought 5 × Item 100%."),"Bought 5 × Item 100.","an interrupted batch only reports confirmed purchases")
-Review();Select();restock:Start();money=0;Confirm();equal(restock.job,nil,"money depletion during batch stops subsequent purchases")
+Review();Select();onPurchase=function() money=0 end;restock:Start();Confirm();equal(restock.job,nil,"money depletion during batch stops subsequent purchases")
 equal(#requests,1,"money depletion sends no follow-up purchase")
-Review();Select();restock:Start();bagSize=1
-while restock.job do Confirm()end
+Review();Select();onPurchase=function() bagSize=1 end;restock:Start();Confirm()
 equal(counts[100],20,"lost empty bag space still permits only remaining partial-stack room")
 equal(#requests,4,"full bags stop remaining reviewed deficit")
 Review();Select();restock:Start();local deadline=restock.deadline;deadline.callback()
 equal(restock.job,nil,"unconfirmed request expires without retry")
-equal(#requests,1,"timeout never sends another purchase")
+equal(#requests,5,"timeout never sends another purchase")
 local receipt = restock.unconfirmed
 restock:OnEvent("MERCHANT_CLOSED");guid="merchant-B";restock:OnEvent("MERCHANT_SHOW")
 restock:Open(MerchantFrame);Select()
@@ -281,8 +322,8 @@ restock.frame.clearPending.OnClick()
 equal(restock.unconfirmed,nil,"explicit confirmation clears the pending purchase")
 equal(next(restock.selected),nil,"manual clearing requires a new purchase selection")
 equal(restock:Start(),false,"clearing a receipt cannot purchase")
-equal(#requests,1,"manual clearing sends no new request")
-Review();Select();restock:Start();guid="merchant-B";Confirm();equal(restock.job,nil,"merchant identity change cancels remaining purchases")
+equal(#requests,5,"manual clearing sends no new request")
+Review();Select();onPurchase=function() guid="merchant-B" end;restock:Start();Confirm();equal(restock.job,nil,"merchant identity change cancels remaining purchases")
 equal(#requests,1,"another merchant cannot receive the next request")
 Review(8,3);Select();restock:Start()
 local pending = restock.job.pending
@@ -294,7 +335,7 @@ restock:OnEvent("MERCHANT_SHOW");restock:Open(MerchantFrame);Select()
 equal(restock.unconfirmed,pending,"reopening the same merchant preserves the unresolved request")
 equal(restock.frame.buy:IsEnabled(),false,"reopening does not re-enable the Buy button")
 equal(restock:Start(),false,"reopening does not permit sending the pending quantity again")
-counts[100]=pending.before+pending.quantity;restock:OnEvent("BAG_UPDATE_DELAYED");Flush()
+counts[100]=pending.expected[100];restock:OnEvent("BAG_UPDATE_DELAYED");Flush()
 equal(restock.unconfirmed,pending,"late bag feedback alone does not clear a paid purchase")
 money=pending.money-pending.cost;restock:OnEvent("PLAYER_MONEY");Flush()
 equal(restock.unconfirmed,nil,"late bag and money feedback clear the receipt across visits")
@@ -306,13 +347,13 @@ equal(made,before,"combat creates no review or merchant widgets")
 Combat(false)
 Review();Select();restock:Start();local sent=restock.job.pending;restock:Stop()
 equal(restock:Start(),false,"stopping an in-flight request cannot immediately send a duplicate")
-equal(#requests,1,"unconfirmed prior purchase blocks another request")
-counts[100]=sent.before+sent.quantity;money=sent.money-sent.cost;restock:Refresh()
+equal(#requests,5,"unconfirmed prior purchase blocks another request")
+counts[100]=sent.expected[100];money=sent.money-sent.cost;restock:Refresh()
 equal(restock.unconfirmed,nil,"late observed bag and money feedback clears uncertainty")
-Review();Select();restock:Start();restock:OnEvent("UI_ERROR_MESSAGE");Confirm();equal(#requests,1,"native purchase errors stop without retry")
-Review();Select();restock:Start();restock.frame:Hide();Confirm();equal(#requests,1,"closing review stops remaining purchases")
-Review();Select();restock:Start();Confirm();offers[1].price=50;Confirm();equal(restock.job,nil,"price change during batch stops the next purchase")
-Review();Select();restock:Start();counts[100]=8;restock:OnEvent("BAG_UPDATE_DELAYED");Flush();equal(#requests,1,"inventory-only feedback cannot confirm a paid purchase")
+Review();Select();onPurchase=function() restock:OnEvent("UI_ERROR_MESSAGE") end;restock:Start();Confirm();equal(#requests,1,"native purchase errors stop without retry")
+Review();Select();onPurchase=function() restock.frame:Hide() end;restock:Start();Confirm();equal(#requests,1,"closing review stops remaining purchases")
+Review();Select();onPurchase=function() offers[1].price=50 end;restock:Start();Confirm();equal(#requests,1,"price change during batch stops the next purchase")
+Review();Select();restock:Start();counts[100]=25;restock:OnEvent("BAG_UPDATE_DELAYED");Flush();equal(restock.job~=nil,true,"inventory-only feedback cannot confirm a paid purchase")
 restock:Stop()
 local function Visit()
     restock:OnEvent("MERCHANT_CLOSED")
@@ -355,7 +396,9 @@ do
     equal(restock.rows[1].carried,nil,"unknown carried stock stays unknown")
     GetInventoryItemID=function() return nil end
     Visit()
-    equal(#requests,1,"verified unequipped bag permits normal automatic restock")
+    equal(#requests,4,"verified unequipped bag permits all four automatic requests")
+    Confirm()
+    equal(counts[100],20,"automatic batch reaches the target without a second visit")
     NUM_TOTAL_EQUIPPED_BAG_SLOTS=0
     C_Container.GetContainerNumSlots,C_Container.ContainerIDToInventoryID,GetInventoryItemID=originalSize,nil,originalItem
 end
@@ -382,8 +425,10 @@ do
     equal(restock.frame.buy:GetText(),"Buy 25 items","total includes only fitting bundles")
     equal(restock:Start(),true,"reviewed shared allocation can be purchased")
     equal(restock.job.budget,225,"job budget matches feasible quantities")
-    Confirm();Confirm()
-    equal(#requests,2,"only the two reviewed batches were sent")
+    equal(#requests,2,"both selected items are sent before feedback")
+    counts[100]=20;money=money-225;restock:OnEvent("PLAYER_MONEY");Flush()
+    equal(restock.job~=nil,true,"the first item and full payment cannot confirm a missing second item")
+    Confirm()
     equal(requests[2].quantity,5,"second batch uses only the partial stack")
     equal(restock.job,nil,"shared order finishes without another purchase")
     Review(20,0)
@@ -397,7 +442,16 @@ do
     equal(restock.frame.status:GetText(),"Bought 20 items. Still need 20 across 1 target.","completion includes selected targets with no room")
 end
 Review(20);counts={};offers={Offer(100,5,3600,-1,20)};offers[1].name="Homemade Cherry Pie"
-Visit()
+do
+    local original, scans = restock.Bags, 0
+    restock.Bags = function(...)
+        scans = scans + 1
+        return original(...)
+    end
+    Visit()
+    restock.Bags = original
+    equal(scans,1,"visit review and initial display share one complete bag scan")
+end
 equal(restock.frame:IsShown(),true,"vendor visit opens the default shortage confirmation")
 equal(restock.frame.buy:GetText(),"Buy 20 items","confirmation names the actual missing quantity")
 equal(restock.frame.total:GetText():find("1g 44s 0c",1,true)~=nil,true,"confirmation shows the exact total")
@@ -449,6 +503,129 @@ equal(#requests,1,"an unresolved automatic purchase survives reopening without a
 equal(restock.frame.buy:IsEnabled(),false,"an unresolved automatic purchase blocks confirmation too")
 Suite.db.merchantRestock=false;restock:Apply();equal(next(restock.events.registered),nil,"disabling feature releases all merchant events")
 equal(restock.launcher:IsShown(),false,"disabling feature hides merchant launcher")
+do
+    local owner = Frame()
+    MerchantItem1ItemButton=owner
+    local create=CreateFrame
+    CreateFrame=function(kind,...)
+        local widget=create(kind,...)
+        if kind=="EditBox" then
+            widget.SetFocus=function(self)self.focused=true end
+            widget.ClearFocus=function(self)self.focused=false end
+            widget.HighlightText=function(self)self.highlighted=true end
+        end
+        return widget
+    end
+    owner.GetID=function() return 1 end;owner:Show()
+    StackSplitFrame=CreateFrame("Frame")
+    local split=StackSplitFrame
+    split.OpenStackSplitFrame=function(self,max,parent,_,_,bundle)
+        self.maxStack,self.owner,self.minSplit,self.split=max,parent,bundle,bundle
+        self:Show()
+    end
+    split.UpdateStackText=function() end
+    StackSplitFrame.IsForbidden=function()return false end
+    StackSplitFrame.IsProtected=function()return false end
+    MERCHANT_HIGH_PRICE_COST=1500000
+    equal(Suite.db.merchantBulkBuy,false,"one-time orders default off")
+    Suite.db.merchantBulkBuy=true
+    restock.unconfirmed=nil;restock:Apply()
+    requests={};counts={[777]=20};offers={Offer(777,1,10,-1,20)};bagSize=6;money=100000
+    Visit()
+    local function ShiftClick(parent)
+        split:OpenStackSplitFrame(20,parent or owner,"BOTTOMLEFT","TOPLEFT",offers[1].stackCount)
+    end
+    local function TypeStacks(n)
+        local input=restock.bulk.input
+        assert(input:IsShown() and input.focused and input.numeric and input.highlighted)
+        local digits=tostring(n)
+        for i=1,#digits do
+            input:SetText(digits:sub(1,i))
+            input.OnTextChanged(input,true)
+        end
+    end
+    local function Okay()
+        split:Hide()
+        split.owner:SplitStack(split.split)
+    end
+    offers[1].hasExtendedCost=true;ShiftClick()
+    equal(split.owner,owner,"special cost stays native")
+    offers[1].hasExtendedCost=false;owner.showNonrefundablePrompt=true;ShiftClick()
+    equal(split.owner,owner,"native warning stays native")
+    owner.price=10
+    GetMerchantItemCostInfo=function()return 1 end
+    ShiftClick();equal(split.owner,owner,"non-gold cost remains native")
+    GetMerchantItemCostInfo=function()return 0 end
+    local other=Frame();ShiftClick(other)
+    equal(split.owner,other,"unrelated split owner stays untouched")
+    ShiftClick()
+    equal(split:IsShown(),true,"native picker stays visible")
+    equal(split.owner,restock.bulkProxy,"native Okay routes through Suite batch validation")
+    local price = restock.bulk
+    GOLD_AMOUNT_TEXTURE,SILVER_AMOUNT_TEXTURE,COPPER_AMOUNT_TEXTURE="%d[G]","%d[S]","%d[C]"
+    restock.bulkOffer.price=45
+    TypeStacks(1)
+    equal(price.total:GetText(),"45[C]","copper price uses a single coin denomination")
+    equal(price.caption:GetText(),"Cost","caption stays separate from the price")
+    equal(price:GetWidth(),152,"compact price fits inside picker width")
+    equal(price:GetHeight(),28,"short price stays on one line")
+    restock.bulkOffer.price=10045
+    TypeStacks(1)
+    equal(price.total:GetText(),"1[G]  45[C]","zero silver is omitted")
+    restock.bulkOffer.price=0
+    TypeStacks(1)
+    equal(price.total:GetText(),"Free","zero cost is explicit")
+    local measure=price.total.GetUnboundedStringWidth
+    price.total.GetUnboundedStringWidth=function()return 128 end
+    restock.bulkOffer.price=10
+    TypeStacks(100)
+    equal(price:GetHeight(),46,"long totals get a separate line")
+    price.total.GetUnboundedStringWidth=measure
+    TypeStacks(4)
+    owner.showNonrefundablePrompt=false
+    equal(split.split,4,"typed Weak Flux quantity updates the native picker")
+    split.split=5;split:UpdateStackText()
+    equal(restock.bulk.input:GetText(),"5","arrow changes update the editable number")
+    restock.bulk.input:SetText("");restock.bulk.input.OnTextChanged(restock.bulk.input,true);Okay()
+    equal(#requests,0,"clearing the field cannot purchase a previous value")
+    ShiftClick();TypeStacks(101);Okay()
+    equal(#requests,0,"insufficient room never silently reduces a one-time purchase")
+    ShiftClick();TypeStacks(100)
+    equal(restock.bulk.total:GetText(),"10[S]","full cost shown before acceptance")
+    equal(#requests,0,"typing never buys")
+    restock.bulk.input.OnEnterPressed()
+    equal(restock.bulk.input.focused,false,"accepting releases typing focus")
+    equal(#requests,5,"Shift-click buys five lots without a restock target")
+    for _,request in ipairs(requests)do equal(request.quantity,20,"one-time order observes merchant limit")end
+    Confirm()
+    equal(counts[777],120,"one-time quantity is additional to existing bags")
+    equal(restock.bulk:IsShown(),false,"price hides with picker")
+    equal(#supplies.db.entries,1,"one-time buying adds no target")
+    equal(supplies.db.entries[1].automatic,true,"existing automatic preferences stay intact")
+    counts={};requests={};offers[1].stackCount=5;ShiftClick()
+    TypeStacks(123456);Okay()
+    equal(#requests,0,"large input is accepted by picker but cannot exceed the request limit")
+    ShiftClick();TypeStacks(20);offers[1].price=11;Okay()
+    equal(#requests,0,"changed price blocks acceptance")
+    ShiftClick();TypeStacks(20);restock.bulk.input.OnEscapePressed();Flush()
+    equal(#requests,0,"Cancel sends no request")
+    ShiftClick();TypeStacks(20)
+    equal(split.split,100,"twenty five-item stacks show 100 total")
+    equal(price.caption:GetText(),"20 stacks","bundle count stays visible")
+    equal(restock.bulk.total:GetText(),"2[S]  20[C]","milk cost uses the bundle count")
+    Okay()
+    equal(#requests,5,"100 bundled units require five purchases of 20")
+    restock:OnEvent("MERCHANT_CLOSED");Visit();ShiftClick()
+    equal(#requests,5,"reopening preserves unresolved purchase")
+    equal(restock.bulk.clear:GetText(),"Clear pending","standalone receipt can be reviewed without Restock")
+    restock.bulk.clear.OnClick();restock.bulk.clear.OnClick()
+    equal(restock.unconfirmed,nil,"clearing requires two clicks")
+    equal(#requests,5,"clearing a receipt never buys")
+    Combat(true);restock:OnEvent("PLAYER_REGEN_DISABLED");Combat(false)
+    equal(split:IsShown(),false,"combat closes the picker")
+    Suite.db.merchantBulkBuy=false;restock:Apply();ShiftClick()
+    equal(split.owner,owner,"opt-out restores native handling")
+end
 for k in pairs(restock)do restock[k]=nil end;for k,v in pairs(state)do restock[k]=v end
 Suite.db,supplies.db,Suite.Vendor.MerchantOpen,Suite.pending=oldDB,oldSupplies,oldOpen,oldPending
 for _,k in ipairs(names)do _G[k]=globals[k]end

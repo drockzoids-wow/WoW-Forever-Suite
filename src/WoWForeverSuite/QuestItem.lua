@@ -386,12 +386,29 @@ function QuestItem:MovingScan()
         end)
     end
 end
+local movementEvents = { "PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING" }
+
+function QuestItem:SetMovementEvents(enabled)
+    local frame = self.events
+    if not frame or not self.active or self.shuttingDown then return end
+    if not enabled and not frame.UnregisterEvent then return end
+    for _, event in ipairs(movementEvents) do
+        if not enabled then
+            pcall(frame.UnregisterEvent, frame, event)
+        elseif not C_EventUtils or type(C_EventUtils.IsEventValid) ~= "function" or Read(C_EventUtils.IsEventValid, event) == true then
+            pcall(frame.RegisterEvent, frame, event)
+        end
+    end
+    if Suite.CountActivity then Suite.CountActivity(enabled and "questMovementResume" or "questMovementPause") end
+end
+
 function QuestItem:OnEvent(event)
     if Suite.CountActivity then
         Suite.CountActivity("dispatchQuest")
         Suite.CountActivity("questEvent_" .. event)
     end
     if event == "PLAYER_LOGOUT" then self.shuttingDown = true; self:Cancel(); self:HideTooltip(); return end
+    if event == "PLAYER_REGEN_DISABLED" then self:SetMovementEvents(false) end
     if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_DEAD" then self.recovered = nil; self:Cancel(); self:HideTooltip(); return end
     if event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then self:UpdateCooldown(); return end
     if (event == "PLAYER_STARTED_MOVING" or event == "PLAYER_STOPPED_MOVING") and InCombatLockdown() then
@@ -402,6 +419,7 @@ function QuestItem:OnEvent(event)
     elseif event == "PLAYER_STOPPED_MOVING" then
         self.traveling = nil; if self.moveTimer then self.moveTimer:Cancel(); self.moveTimer = nil end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        self:SetMovementEvents(true)
         local speed = Read(GetUnitSpeed, "player")
         self.traveling = Number(speed) and speed > 0 or nil
         self:StopDrag(false); self:MovingScan()
@@ -439,11 +457,12 @@ function QuestItem:Apply()
         self.events:SetScript("OnEvent", function(_, event) self:OnEvent(event) end)
         for _, event in ipairs({ "QUEST_LOG_UPDATE", "QUEST_POI_UPDATE", "SUPER_TRACKING_CHANGED", "PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED",
             "PLAYER_TARGET_CHANGED", "QUEST_ITEM_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "SPELL_UPDATE_COOLDOWN", "PLAYER_ENTERING_WORLD",
-            "PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ALIVE", "PLAYER_UNGHOST",
+            "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ALIVE", "PLAYER_UNGHOST",
             "PLAYER_DEAD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "PLAYER_LOGOUT" }) do
             local valid = not C_EventUtils or type(C_EventUtils.IsEventValid) ~= "function" or Read(C_EventUtils.IsEventValid, event) == true
             if valid then pcall(self.events.RegisterEvent, self.events, event) end
         end
+        self:SetMovementEvents(true)
         self:Refresh()
     end)
 end

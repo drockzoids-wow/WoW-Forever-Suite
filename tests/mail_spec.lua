@@ -164,7 +164,7 @@ equal(mail.frame, mail.book.frame, "mailbox opens the same Contacts shell")
 equal(mail.rows[1].name.textColor[2], 0.8, "class color in recorded contact row")
 equal(mail.search.fontFlags, "", "edit-box font supplies required flags")
 equal(mail.search.maxLetters, 240, "search includes bounded contact notes")
-equal(mail.book.use:GetParent(), mail.book.content, "recipient action is explicit in the shared details pane")
+equal(mail.book.use:GetParent(), mail.book.drawer, "recipient action is explicit in the shared details pane")
 equal(mail.frame.OnUpdate, nil, "mail has no idle updater")
 
 local arc = Find("Arcanist")
@@ -172,6 +172,12 @@ local oldWrites = writes
 local previousTabs = tabs
 mail.rows[1].OnClick()
 equal(tabs, previousTabs + 1, "contact preserves native compose-tab handling")
+equal(mail.book.drawer:IsShown(), false, "addressing does not expand the window")
+mail.book.edit.OnClick()
+equal(mail.book.drawer:IsShown(), true, "edit selected recipient on demand")
+equal(mail.book.name:GetText(), "Arcanist Ember", "editor displays selected recipient")
+mail.book.cancel.OnClick()
+equal(mail.frame:GetWidth(), 506, "cancel restores compact width")
 equal(SendMailNameEditBox:GetText(), "Arcanist Ember", "contact fills first and last name without a realm suffix")
 equal(writes, oldWrites + 1, "native recipient text callback retained")
 equal(SendMailSubjectEditBox.focused, true, "subject receives focus after contact choice")
@@ -261,13 +267,11 @@ SendMailNameEditBox.text = ""
 for index = 1, 9 do mail:Store("Alt" .. string.char(64 + index) .. " Letter", "PvE", 110, nil, "MAGE", index) end
 mail:Refresh()
 equal(#mail.rows, 8, "unified list reuses eight rows for long rosters")
-equal(mail.next.enabled, true, "long list has accessible next page")
-mail.next.OnClick()
-equal(mail.page, 2, "next-page contact navigation")
-mail.book.wheelArea.OnMouseWheel(mail.book.wheelArea, -1)
-equal(mail.page, 2, "wheel clamps to filtered final page")
-mail.next.OnClick()
-equal(mail.page, 2, "last page is clamped")
+equal(mail.book.scrollBar:IsShown(), true, "long list has scrollbar")
+mail.book.wheelArea:OnMouseWheel(-1)
+equal(mail.book.offset, 1, "wheel moves one contact")
+mail.book.scrollBar:SetValue(mail.book.limit)
+equal(mail.book.offset, mail.book.limit, "drag reaches last contact")
 mail.sortButtons.level.OnClick()
 equal(mail:List()[1].name, "AltI Letter", "first level sort is descending among alts")
 mail.sortButtons.level.OnClick()
@@ -590,7 +594,7 @@ equal(Find("Drock").key, "110:guid:Old-Drock", "automatic backfill retains recor
 equal(#mail:List(), 2, "screenshot roster displays only the two alts")
 equal(#mail:List(true), 3, "active character remains stored for use on another toon")
 equal(mail.rows[3]:IsShown(), false, "active toon consumes no displayed contact row")
-equal(mail.count.text, "2 contacts  ·  1 / 1", "active toon is excluded from displayed count and paging")
+equal(mail.count.text, "2 contacts", "active toon is excluded from displayed count and scrolling")
 mail.search:SetText("Swiftmane")
 equal(#mail:List(), 0, "surname search cannot reveal active toon")
 equal(mail.empty:IsShown(), true, "active-only search gives no matching recipients")
@@ -870,11 +874,18 @@ equal(book.frame.point, previousPoint, "self anchor is rejected to avoid a frame
 SetCombat(true); mail:PlaceBook(); SetCombat(false)
 equal(book.frame.point, previousPoint, "combat preserves directory placement")
 mail:EditContact()
+book.new.OnClick()
+equal(book.navigation.rows[1]:GetWidth(), 192, "sidebar gives guild labels more room")
+equal(book.new:GetParent(), book.content, "new contact remains in the main directory")
+equal(book.drawer:IsShown(), true, "New contact reveals the editor")
+equal(book.frame:GetWidth(), 804, "expanded editor fits in the window")
+equal(book.cancel:IsEnabled(), true, "empty editor can close immediately")
 book.name:SetText("Parcel Friend")
 equal(book.ruleset, nil, "contact editor has no manual ruleset choice")
 local craftersGroup = mail:SaveGroup(nil, "Crafters")
 book.groupChanges[craftersGroup] = true; book.notes:SetText("Send spare ore")
 book.save.OnClick()
+equal(book.drawer:IsShown(), false, "saving returns to browsing")
 local friendKey = book.key
 equal(type(friendKey), "string", "standalone editor saves a full-name contact")
 equal(mail:Database()[friendKey].notes, "Send spare ore", "editor stores notes")
@@ -950,29 +961,24 @@ for _, suffix in ipairs({ "One", "Two", "Three", "Four", "Five", "Six", "Seven",
 end
 book.filter = "Paging"; mail:RefreshBook()
 equal(book.rows[8]:IsShown(), true, "book fills its eight-row first page")
-book.next.OnClick()
-equal(book.page, 2, "book can reach contacts after first eight")
-equal(book.rows[1]:IsShown(), true, "last page includes remaining contact")
-equal(book.rows[2]:IsShown(), false, "last page hides unused rows")
-book.previous:Show(); book.next:Show() -- Substitute frames do not inherit native default visibility.
-book.rows[1]:OnMouseWheel(1)
-equal(book.page, 1, "wheel over contact row returns to previous page")
+local firstName = book.rows[1].entry.name
 book.wheelArea:OnMouseWheel(-1)
-equal(book.page, 2, "wheel over contact list background advances page")
-book.next:OnMouseWheel(-1)
-equal(book.page, 2, "wheel at last contact page remains clamped")
+equal(book.offset, 1, "wheel over list advances one row")
+equal(book.rows[8]:IsShown(), true, "last viewport stays filled")
+book.scrollBar:OnMouseWheel(-1)
+equal(book.offset, 1, "wheel clamps at bottom")
 SetCombat(true); book.rows[1]:OnMouseWheel(1); SetCombat(false)
-equal(book.page, 2, "combat wheel input does not queue contact page changes")
-book.previous:OnMouseWheel(1)
-equal(book.page, 1, "wheel over contact footer changes page")
-book.previous:OnMouseWheel(1)
-equal(book.page, 1, "wheel at first contact page remains clamped")
+equal(book.offset, 1, "combat blocks scrolling")
+book.rows[1]:OnMouseWheel(1)
+equal(book.rows[1].entry.name, firstName, "wheel over row restores first contact")
 for _, delta in ipairs({ 0, 0/0, math.huge, "1", { secret = true } }) do
     book.rows[1]:OnMouseWheel(delta)
-    equal(book.page, 1, "invalid contact wheel input is ignored")
+    equal(book.offset, 0, "invalid contact wheel input is ignored")
 end
+book.scrollBar:SetValue(1)
 book.search:SetText("no such person")
-equal(book.page, 1, "search resets pagination")
+equal(book.offset, 0, "search resets scrolling")
+equal(book.scrollBar:IsShown(), false, "short results hide scrollbar")
 equal(book.empty:IsShown(), true, "empty search explains no results")
 book.filter = nil; book.search:SetText("")
 SetCombat(true)
@@ -989,7 +995,7 @@ equal(sends, bookSends, "contact book never sends mail")
 equal(tabs, bookTabs, "contact book never switches native mail tabs")
 book.frame:Hide()
 
--- Automatic mailbox buckets use live guild membership without persisting the roster.
+-- Automatic mailbox buckets keep live guild membership separate from saved contacts.
 local oldClub, oldGuild = C_Club, C_GuildInfo
 C_CreatureInfo = { GetClassInfo = function(id)
     equal(id, 8, "guild class lookup uses readable native class ID")
@@ -1018,7 +1024,7 @@ C_Club = {
 }
 C_GuildInfo = { GuildRoster = function() requests = requests + 1 end }
 mail:EndVisit(); MailFrame = NewMailFrame(); mail:Apply(); MailFrame:Show(); MailFrameTab_OnClick(nil, 2); Flush()
-equal(mail.frame:GetWidth(), 740, "shared Contacts window uses a narrower three-column layout")
+equal(mail.frame:GetWidth(), 506, "Send Mail starts with two columns")
 equal(requests, 1, "one roster refresh requested per mailbox visit")
 mail:SelectContactTab("alts")
 equal(#mail:ContactList(), 1, "alts contains account character without active player")
@@ -1036,6 +1042,61 @@ equal(Stored("Guild Friend").class, "MAGE", "existing saved guild contact learns
 equal(mail.rows[1].remove, nil, "directory rows have no destructive roster action")
 equal(#mail:List(), 3, "live guild roster never seeds saved contacts")
 mail:EditContact()
+do
+    local original, db, clock = C_Club, Suite.db, GetServerTime
+    GetServerTime = function() return 100000 end
+    Suite.db = Suite.InitializeDB(nil); Suite.db.mailHelper = true
+    local club, members = 7, {1, 2}
+    C_Club = {
+        GetGuildClubId = function() return club end,
+        GetClubInfo = function() return { name = club == 7 and "First Guild" or "Second Guild With A Long Name" } end,
+        GetClubMembers = function() return members end,
+        GetMemberInfo = function(_, id)
+            return { name = id == 1 and "Shared Member" or club == 7 and "First Person" or "Second Person", isSelf = false }
+        end,
+    }
+    local directory = mail.book
+    mail:ReadGuild(); mail:RefreshBook()
+    local parent = directory.navigation.rows[3]
+    equal(parent.entry.id, "guild", "guild sidebar parent")
+    equal(parent.toggle:IsShown(), false, "single guild needs no disclosure")
+    Suite.db = Suite.InitializeDB(Suite.db)
+    local originalGUID = player.guid
+    player.guid, club = "Player-110-2", 8
+    mail:ReadGuild(); mail:RefreshBook()
+    equal(parent.toggle:IsShown(), true, "second guild enables disclosure")
+    parent.OnClick()
+    equal(#mail:ContactList("guild", ""), 3, "merged guilds deduplicate addresses after reload")
+    equal(#mail:List(), 0, "snapshots never create contacts")
+    local cached = directory.navigation.rows[5]
+    equal(cached.label.text, "First Guild", "current guild is listed before cached guild")
+    equal(cached.total.text, "2", "cached count")
+    cached.OnClick()
+    equal(directory.filterSummary.text, "First Guild", "child selects roster")
+    equal(directory.rows[3].entry, nil, "unrelated members are filtered")
+    directory.search:SetText("First")
+    equal(directory.rows[1].entry.name, "First Person", "search within cached guild")
+    directory.rows[1].OnClick()
+    equal(SendMailNameEditBox:GetText(), "First Person", "cached member addresses native mail")
+    equal(SendMailSubjectEditBox:GetText(), "Guild mail", "child keeps guild subject")
+    directory.search:SetText("")
+    parent.toggle.OnClick()
+    equal(directory.guildID, nil, "collapse restores combined roster")
+    members = {}
+    mail:ReadGuild()
+    equal(#mail:ContactList("guild", ""), 3, "empty asynchronous read retains previous roster")
+    members = {1}
+    mail:ReadGuild()
+    equal(#mail:ContactList("guild", ""), 2, "complete update drops departed members")
+    player.region = 111; mail:ReadGuild()
+    equal(#mail:ContactList("guild", "First"), 0, "another region cannot see recorded guilds")
+    player.region = 110
+    player.guid = originalGUID
+    mail:ReadGuild()
+    equal(#mail.guilds, 1, "last observed alt switching guilds retires former roster")
+    C_Club, Suite.db, GetServerTime = original, db, clock
+    mail:ReadGuild(); mail:EditContact(); mail:RefreshBook()
+end
 local guildClickSends = sends
 mail.rows[2].OnClick()
 equal(SendMailNameEditBox:GetText(), "Offline Member", "clicking unsaved guild row fills native To")
@@ -1052,9 +1113,9 @@ local beforeReads = rosterReads
 mail:Refresh(); mail:Refresh()
 equal(rosterReads, beforeReads, "rendering never polls guild roster")
 mail.search:SetText("")
-mail.page, mail.book.confirm = 4, altKey
+mail.book.offset, mail.book.confirm = 4, altKey
 mail:SelectContactTab("other")
-equal(mail.page, 1, "switching buckets resets pagination")
+equal(mail.book.offset, 0, "switching buckets resets scroll")
 equal(mail.book.confirm, nil, "switching buckets clears pending removal")
 equal(#mail:ContactList(), 1, "other excludes alts and guild members")
 equal(mail:ContactList()[1].key, friendKey, "manual non-guild recipient appears in other")
@@ -1127,9 +1188,9 @@ equal(mail.active, nil, "standalone groups do not enable mailbox features")
 mail:SelectContactTab("alts")
 equal(#mail:ContactList("alts", "", nil, true), 2, "book alts retain current identity and guild alt precedence")
 equal(book.rows[1].entry.group, "alts", "book renders selected group")
-book.page, book.confirm = 4, friendKey
+book.offset, book.confirm = 4, friendKey
 mail:SelectContactTab("guild")
-equal(book.page, 1, "book group switch resets paging")
+equal(book.offset, 0, "book group switch resets scroll")
 equal(book.confirm, nil, "book group switch clears removal confirmation")
 equal(#mail:ContactList("guild", "", nil, true), 2, "standalone guild includes offline and saved members once")
 book.search:SetText("Offline")
@@ -1137,7 +1198,7 @@ equal(book.rows[1].entry.roster, true, "book search finds unsaved guild member")
 equal(book.rows[1].label.textColor[1], 0.2, "book Guild tab uses roster class color")
 book.rows[1].OnClick()
 equal(book.key, nil, "guild selection does not use roster GUID as account identity")
-equal(book.count.text, "1 contact  ·  1 / 1", "one contact uses singular count")
+equal(book.count.text, "1 contact", "one contact uses singular count")
 book.search:SetText("No such member")
 equal(book.editState.text, "Guild member · Outside this view", "filtered selection is identified")
 equal(book.empty.text:find("clear the search", 1, true) ~= nil, true, "search has recovery guidance")
@@ -1222,10 +1283,9 @@ book.recovery.OnClick()
 equal(book.unassigned, true, "book offers explicit unassigned recovery")
 equal(#mail:List(true, "", nil, true), 9, "all nine unassigned names survive reload; other scopes excluded")
 equal(book.rows[8]:IsShown(), true, "recovery fills first page")
-book.next.OnClick()
-equal(book.rows[1]:IsShown(), true, "ninth lost contact reachable by paging")
-equal(book.rows[2]:IsShown(), false, "recovery paging hides unused rows")
-book.rows[1].OnClick()
+book.scrollBar:SetValue(1)
+equal(book.offset, 1, "ninth lost contact reachable by scrolling")
+book.rows[8].OnClick()
 local recoveredOldKey = book.key
 equal(book.status.text, "Save assigns this contact to PvE.", "recovery discloses server assignment")
 book.save.OnClick()
@@ -1665,12 +1725,12 @@ mail.guildEntries, mail.dismissed = nil, nil
 mail:OpenBook(); mail:SelectContactTab("all"); book.search:SetText(""); mail:EditContact()
 mail:SaveContact(nil, "Scope Guard", "", "")
 local unifiedShell, unifiedWrites, unifiedSends = book.frame, writes, sends
-for _, pane in ipairs({ book.content, book.preferences, editor.frame }) do
+for _, pane in ipairs({ book.content, book.drawer, book.preferences, editor.frame }) do
     for _, child in ipairs(pane.children) do
         local point = child.point
         if point and point[1] == "TOPLEFT" and type(point[2]) == "number" and type(point[3]) == "number"
             and child:GetWidth() > 0 and child:GetHeight() > 0 then
-            equal(point[2] >= 0 and point[2] + child:GetWidth() <= pane:GetWidth(), true, "directory control fits pane width")
+            equal(point[2] >= 0 and point[2] + child:GetWidth() <= pane:GetWidth(), true, "directory control fits pane width " .. point[2] .. " + " .. child:GetWidth() .. " vs " .. pane:GetWidth() .. " at " .. point[3])
             equal(point[3] <= 0 and -point[3] + child:GetHeight() <= pane:GetHeight(), true, "directory control fits pane height")
         end
     end
@@ -1806,6 +1866,9 @@ local widthGetter, heightGetter = UIParent.GetWidth, UIParent.GetHeight
 book.frame:Hide(); UIParent.GetWidth = function() return 680 end; UIParent.GetHeight = function() return 600 end
 mail:OpenBook()
 equal(book.frame:GetScale() < 1, true, "small viewports fit the whole directory")
+book.new.OnClick()
+equal(book.frame:GetWidth() * book.frame:GetScale() <= 656, true, "editor scales to fit narrow screens")
+book.cancel.OnClick()
 UIParent.GetWidth, UIParent.GetHeight = widthGetter, heightGetter
 book.close.OnClick()
 equal(book.timer, nil, "closing shared directory leaves no roster timer")

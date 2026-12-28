@@ -15,6 +15,8 @@ local function Route(period, ...)
         local dock = { route = route, x = x, y = y, destination = destination,
             arrival = departure - wait, wait = wait, master = master, height = height }
         if stop.pier then auberdine[stop.pier] = dock end
+        dock.key = world .. "/" .. x .. "/" .. y
+        dock.area = stop.area
         table.insert(docks[world], dock)
     end
 end
@@ -28,7 +30,7 @@ Route(329.315199,
     { 1, -4017.4, -4746.8, "Menethil Harbor", 1796741641.587, 60.5 })
 Route(350.82235,
     { 0, -14277.4, 570.9, "Ratchet", 1796741660.719, 61.1 },
-    { 1, -998.1, -3836, "Booty Bay", 1796741844.668, 61.2 })
+    { 1, -998.1, -3836, "Booty Bay", 1796741844.668, 61.2, area = 392 })
 Route(246.63489,
     { 0, -8645.5, 1333.2, "Auberdine", 1796741831.845, 61 },
     { 1, 6547.4, 949.1, "Stormwind", 1796741704.577, 61.2, pier = "ahead" })
@@ -83,13 +85,13 @@ local function MasterNear(unit, master)
     return Read(CheckInteractDistance, unit, 2)
 end
 
-local function OnPlatform(dock, z)
+local function OnPlatform(dock, z, confirmed)
     if Blocked(IsFalling) or not Suite.IsReadable(z) then return false end
     if Number(z) and z ~= 0 then return math.abs(z - dock.height) <= 2 end
     -- UnitPosition usually supplies a zero placeholder. A short NPC range
     -- check confirms the upper level. Keep that confirmation within this pad
     -- so moving the mouse off the master to click the bar doesn't hide it.
-    if Boats.current == dock then return true end
+    if confirmed == dock then return true end
     if InCombatLockdown() or not CheckInteractDistance then return false end
     for _, unit in ipairs({ "mouseover", "target", "softinteract", "npc", "focus" }) do
         if MasterNear(unit, dock.master) then return true end
@@ -145,28 +147,81 @@ local function AuberdinePier(x, y)
     end
 end
 
-local function Nearby()
+local function Position()
     if not UnitPosition or Blocked(UnitOnTaxi, "player") or Blocked(IsFlying) or Blocked(IsSwimming) then return end
     local ok, x, y, z, world = pcall(UnitPosition, "player")
     if not ok or not Number(world) or not Number(x) or not Number(y) then return end
+    return x, y, z, world
+end
+
+local maxRange = 500
+local function Closest(stops, x, y, destination, ranges)
+    local nearest, distance = nil, math.huge
+    for _, dock in ipairs(stops) do
+        local squared = (dock.x - x)^2 + (dock.y - y)^2
+        local radius = ranges and ranges[dock.key]
+        if squared < distance and (not destination or dock.destination:lower() == destination)
+            and (not ranges or (Number(radius) and radius > 0 and radius <= maxRange and squared <= radius^2)) then
+            nearest, distance = dock, squared
+        end
+    end
+    return nearest, distance
+end
+
+function Boats:SetRange(args)
+    local reset = args == "reset" or args:match("^reset%s")
+    local name = reset and args:sub(6):match("^%s*(.*)") or args
+    local x, y, _, world = Position()
+    if not docks[world] then return Suite.Print("Stand on land near a boat dock or zeppelin tower.") end
+    local dock, distance = Closest(docks[world], x, y, name ~= "" and name)
+    if not dock or distance > maxRange^2 then
+        return Suite.Print("No matching stop within 500 yards. Use /wfs dock [reset] [destination].")
+    end
+    local ranges = Suite.db.transportDockRanges
+    if not Suite.IsReadable(ranges) or type(ranges) ~= "table" then
+        ranges = {}
+        Suite.db.transportDockRanges = ranges
+    end
+    local label = dock.destination .. (dock.master and " zeppelin" or " boat")
+    if reset then
+        ranges[dock.key] = nil
+        Suite.Print(label .. " restored to default range.")
+    else
+        local radius = math.min(maxRange, math.ceil(math.sqrt(distance)) + 5)
+        ranges[dock.key] = radius
+        Suite.Print(label .. " will also show within " .. radius .. " yards of this stop. Use /wfs dock reset " .. dock.destination .. " to undo.")
+    end
+    if Suite.IsReadable(Suite.db.transportTimers) and Suite.db.transportTimers == true then
+        if self.bar then self:Poll() end
+    else
+        Suite.Print("Enable Transport timers to see the countdown.")
+    end
+end
+
+local function Nearby(confirmed)
+    local x, y, z, world = Position()
     if world == 369 then return TramPlatform(x, y, z) end
     if not docks[world] then return end
     if world == 1 and x > 6390 and x < 6610 and y > 750 and y < 960 then
         local pier = AuberdinePier(x, y)
         if pier then return pier end
     end
-    local nearest, distance = nil, math.huge
-    for _, dock in ipairs(docks[world]) do
-        local squared = (dock.x - x)^2 + (dock.y - y)^2
-        if squared < distance then nearest, distance = dock, squared end
+    local nearest, distance = Closest(docks[world], x, y)
+    if nearest and nearest.area and distance <= maxRange^2 then
+        local town = Read(C_Map and C_Map.GetAreaInfo, nearest.area)
+        if type(town) ~= "string" or town == "" then town = "Ratchet" end
+        if Read(GetSubZoneText) == town or Read(GetRealZoneText) == town then return nearest end
     end
+    local nearMaster = nearest and nearest.master and distance <= 10^2
     if nearest and nearest.master then
-        if distance <= 10^2 then
-            if OnPlatform(nearest, z) then return nearest end
-            return nil, true, nil, true
-        end
+        if nearMaster and OnPlatform(nearest, z, confirmed) then return nearest, true, nil, true end
     elseif distance <= 40^2 then return nearest end
-    return nil, distance <= 150^2
+    local ranges = Suite.db.transportDockRanges
+    if distance <= maxRange^2 and Suite.IsReadable(ranges) and type(ranges) == "table" and next(ranges) then
+        local custom = Closest(docks[world], x, y, nil, ranges)
+        if custom then return custom end
+    end
+    return nil, distance <= 150^2, nil, nearMaster
 end
 
 local function Elapsed(dock, now)
@@ -175,6 +230,8 @@ local function Elapsed(dock, now)
 end
 
 function Boats:Refresh(sync)
+    local previous = self.confirmed
+    self.confirmed = nil
     local flying, retry = Suite.FlightTimer:Display(self.bar)
     if flying then
         self.current = nil
@@ -187,7 +244,7 @@ function Boats:Refresh(sync)
         if retry then return 0.5 end
         return
     end
-    local dock, close, other, nearMaster = Nearby()
+    local dock, close, other, nearMaster = Nearby(previous)
     local now = dock and GetServerTime and GetServerTime()
     if not Number(now) or now <= 0 then
         self.current = nil
@@ -197,6 +254,7 @@ function Boats:Refresh(sync)
         if nearMaster then return 1 end
         return
     end
+    self.confirmed = nearMaster and dock or nil
     if other then
         -- Prefer a car already boarding. Otherwise the longer elapsed time
         -- means the next arrival is sooner (both tracks have equal periods).
@@ -417,6 +475,7 @@ end
 function Boats:Poll(stop)
     if self.timer then self.timer:Cancel(); self.timer = nil end
     if stop then
+        self.confirmed = nil
         Suite.FlightTimer:StopDistance(self.bar)
         self.current = nil
         self.bar:Hide()
@@ -447,6 +506,8 @@ function Boats:Apply()
         local speed = Read(GetUnitSpeed, "player")
         self.moving = Number(speed) and speed > 0
         self.bar:RegisterEvent("PLAYER_STARTED_MOVING")
+        self.bar:RegisterEvent("ZONE_CHANGED")
+        self.bar:RegisterEvent("ZONE_CHANGED_INDOORS")
         self.bar:RegisterEvent("PLAYER_STOPPED_MOVING")
         self.bar:RegisterEvent("PLAYER_LEAVING_WORLD")
         self.bar:RegisterEvent("PLAYER_ENTERING_WORLD")

@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.45"
+Suite.version = "1.0.46"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -11,7 +11,7 @@ Suite.defaults = {
     setupGuide = { version = 2, seen = false, completed = false },
     squareMinimap = false, minimapStats = false,
     revealWorldMap = false, mapRevealOpacity = 0.6, mapExploreOutlines = false,
-    transportTimers = false, transportTimerPosition = {},
+    transportTimers = false, transportTimerPosition = {}, transportDockRanges = {},
     minimapButton = true, minimapButtonAngle = 225,
     minimapDrawer = false, drawerPins = {}, minimapDrawerAngle = 225, minimapDrawerMoved = false,
     showFPS = true, showLatency = true, showCoordinates = true, showClock = true,
@@ -38,11 +38,14 @@ Suite.defaults = {
     professionLevelingCurrentFirst = false,
     bagSpaceAlert = false, bagSpaceBlacklist = {}, bagSpacePosition = {},
     itemKeepRulesEnabled = false, itemKeepRules = {}, professionUsage = false,
-    mailHelper = false, mailRememberRecipient = false, mailExpiry = false, supplyChecklist = false, professionShopping = false, merchantRestock = false,
+    mailHelper = false, mailRememberRecipient = false, mailExpiry = false, supplyChecklist = false, professionShopping = false, merchantRestock = false, merchantBulkBuy = false,
     mailContacts = { schema = 2, entries = {}, removed = {} }, coordinateTellHistory = {},
     chatHistory = false, chatStyle = false, chatFontSize = 14, chatOpacity = 0.5, audioSync = false, chatShortcuts = false,
     itemLevels = true, itemTooltipLevels = true, characterItemLevel = true, equipmentSetToggle = false,
+    equipmentIconSearch = false,
     characterDashboard = false, altProfessionCooldowns = false,
+    moonclothIcon = false, moonclothPosition = {}, moonclothReminder = 0,
+    arcaniteIcon = false, arcanitePosition = {}, arcaniteReminder = 0,
     inventoryDetail = "full",
     inventory = { schema = 1, characters = {}, accountBanks = {} },
     inventoryBrowser = { schema = 1, favorites = {} },
@@ -272,7 +275,11 @@ events:SetScript("OnEvent", function(_, event, name, second)
         Suite.GUI:RegisterSettings()
         if name == "Blizzard_WorldMap" then Suite.WorldMap:Apply() end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        if Suite.CountActivity then Suite.CountActivity("worldEntryStart") end
+        if Suite.CountActivity then
+            Suite.CountActivity("worldEntryStart")
+            Suite.CountActivity(Suite.IsReadable(name) and name == true and "worldLogin"
+                or Suite.IsReadable(second) and second == true and "worldReload" or "worldTransition")
+        end
         Suite.Leveling:OnWorld(name, second)
         Suite.Setup:OnLogin()
         Suite.Mail:PromptContactRuleset()
@@ -307,6 +314,7 @@ local commandPages = {
 SlashCmdList.WOWFOREVERSUITE = function(message)
     local command = message:match("^%s*(%S*)"):lower()
     if command == "status" then Suite.Status()
+    elseif command == "dock" then Suite.BoatTimer:SetRange(message:match("^%s*%S+%s*(.-)%s*$"):lower())
     elseif command == "support" or command == "diagnostics" then Suite.Diagnostics:Open()
     elseif command == "commands" then Suite.Shortcuts:Help()
     elseif Suite.Shortcuts:Handle(command) then return

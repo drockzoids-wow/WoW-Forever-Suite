@@ -58,7 +58,7 @@ Catalog.sections = {
     tooltips = { [1] = "Equipment", [3] = "Names & levels", [5] = "Materials & inventory" },
     camping = { [1] = "Camping Bar", [3] = "Position & Reset", [5] = "Well-Rested" },
     buffs = { [1] = "Missing Buff Bar", [2] = "Reminder Filters", [6] = "Position & Choices" },
-    vendor = { [1] = "Repairs", [3] = "Junk Selling", [6] = "Vendor Conversation", [7] = "Known Items", [8] = "Restocking" },
+    vendor = { [1] = "Repairs", [3] = "Junk Selling", [6] = "Vendor Conversation", [7] = "Known Items", [8] = "Restocking", [9] = "Bulk Purchases" },
     quests = { [1] = "Quests & Conversation", [4] = "Loot & Tracker" },
     actionbars = { [1] = "Appearance & Feedback", [4] = "Buffs & healing", [7] = "Ability Proc Popups" }, bars = { [1] = "Bar Appearance" },
     unitframes = { [1] = "Health Bars", [2] = "Target Threat", [3] = "Nameplates" }, mail = { [1] = "Recipients", [4] = "Mail Deadlines" }, meters = { [1] = "Damage Meters" },
@@ -122,6 +122,7 @@ local synonyms = { characterDashboard = "recorded characters dashboard alts mone
     chatShortcuts = "slash commands hotkeys kb quick keybinding edit mode binds macros cal calendar settings addons rl reload",
     autoReplaceEnchant = "profession enchanting enchanter override overwrite replace existing enchant confirmation yes trade",
     minimapStats = "performance fps ping latency", showLatency = "ping connection", windowTools = "move drag position resize scale",
+    merchantBulkBuy = "vendor merchant shift click bulk buy quantity stacks one time",
     vendorKnownItems = "vendor merchant already known owned collected green highlight recipe pet mount cosmetic",
     autoVendor = "auto talk gossip vendor merchant shop browse goods dialogue skip click",
     autoSellJunk = "vendor sell gray grey trash mark safe delete middle click", playerBuffBorders = "buff aura icon outline border top right player",
@@ -156,6 +157,10 @@ function Catalog:Configure(pages)
     pages.characters = { title = "Recorded characters", description = "Your characters, possessions and saved banks, together.", rows = {
         { key = "characterDashboard", label = "Record character dashboard", help = "Save level, gold, rested XP, professions, and inventory dates.\nOpen Alchemy or Tailoring on each alt to record Transmute and Mooncloth status." },
         { key = "altProfessionCooldowns", label = "Alt profession cooldown alerts", help = "Show an on-screen warning and a local chat message when an alt's recorded transmute or Mooncloth cooldown ends.\nOpen Alchemy or Tailoring on each alt while its cooldown is active to record it." },
+        { key = "moonclothIcon", label = "Mooncloth cooldown icon", help = "Drag the icon to move it. It shows the next cooldown to finish. Hover for all active characters.\nOpen Tailoring on each character to record its cooldown." },
+        { action = "moonclothReminder", cooldownSlider = true, label = "Repeat Mooncloth alerts", help = "Requires Alt profession cooldown alerts. Slide from Once to 1–60 minutes. Repeat the ready warning, sound and chat message until that character crafts Mooncloth again." },
+        { key = "arcaniteIcon", label = "Arcanite transmute icon", help = "Drag to move. Hover for each character's shared transmute cooldown.\nOpen Alchemy on each character to record it. Other recipes that share Arcanite's timer count too." },
+        { action = "arcaniteReminder", cooldownSlider = true, label = "Repeat Arcanite alerts", help = "Requires Alt profession cooldown alerts. Slide from Once to 1–60 minutes. Repeat the warning, sound and chat message until that character uses the shared transmute cooldown." },
     }, note = "Browse saved records even with recording off. Log into alts and visit banks to refresh them. Unknown locations stay unknown; shared contents count once." }
     local old = pages.windows.rows
     pages.windows.rows = { old[1], old[2] }
@@ -257,7 +262,7 @@ function Catalog:ConfigurePreview()
     Page("restock", "Restock", "Set carried targets and review vendor offers.", "supplies", { 4, 3 })
     Page("shopping", "Shopping List", "Review the materials needed for your tracked profession plans.", "supplies", { 8, 5 })
     Page("supplies", "Supply Checklist", pages.supplies.description, "supplies", { 1, 2, 6, 7 }, pages.supplies.note)
-    Page("vendor", "Vendors", pages.vendor.description, "vendor", { 1, 2, 3, 4, 5, 6, 7 }, pages.vendor.note)
+    Page("vendor", "Vendors", pages.vendor.description, "vendor", { 1, 2, 3, 4, 5, 6, 7, 9 }, pages.vendor.note)
     Page("mail", "Contacts", pages.mail.description, "mail", { 1, 2, 3 }, pages.mail.note)
     Page("deadlines", "Mail Deadlines", "Review counts and deadlines from recorded mailbox visits.", "mail", { 4, 5 })
     overrides.overview = { title = "Home", description = "Open a tool or choose a section on the left.", rows = {}, directory = true }

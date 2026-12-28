@@ -8,8 +8,8 @@ function checkRelease(directory) {
       checkRelease(file);
     } else if (/^TestLegacyGuide\./i.test(entry.name)
       || /\.(lua|toc|xml)$/i.test(entry.name)
-        && /TestLegacyGuide|wfslegacy/i.test(fs.readFileSync(file, 'utf8'))) {
-      throw new Error(`Release blocked: remove the Legacy test guide and TOC entries before packaging (${file}).`);
+        && /TestLegacyGuide/i.test(fs.readFileSync(file, 'utf8'))) {
+      throw new Error(`Release blocked: remove obsolete TestLegacyGuide files and references before packaging (${file}).`);
     } else if (/^TestDiagnostics\./i.test(entry.name)
       || /\.(lua|toc|xml)$/i.test(entry.name)
         && /TestDiagnostics|taintlog/i.test(fs.readFileSync(file, 'utf8'))) {
@@ -18,8 +18,21 @@ function checkRelease(directory) {
   }
 }
 
-module.exports = { checkRelease };
+function checkNews(toc, gui, changelog) {
+  const version = toc.match(/^## Version:\s*(\d+\.\d+\.\d+)\s*$/m)?.[1];
+  const news = gui.match(/^GUI\.newsVersion = "([^"]+)"/m)?.[1];
+  const entry = changelog.match(/^## (\d+\.\d+\.\d+) — ([^\r\n]+)/m);
+  if (!version || news !== version || entry?.[1] !== version || /unreleased/i.test(entry[2])) {
+    throw new Error("Release blocked. Update What's New and the dated changelog for " + version);
+  }
+}
+
+module.exports = { checkRelease, checkNews };
 if (require.main === module) {
-  checkRelease(path.resolve(__dirname, '../src/WoWForeverSuite'));
+  const directory = path.resolve(__dirname, '../src/WoWForeverSuite');
+  checkRelease(directory);
+  checkNews(fs.readFileSync(path.join(directory, 'WoWForeverSuite.toc'), 'utf8'),
+    fs.readFileSync(path.join(directory, 'GUI.lua'), 'utf8'),
+    fs.readFileSync(path.resolve(__dirname, '../CHANGELOG.md'), 'utf8'));
   console.log('Release guard passed: no test taint logging in addon sources.');
 }

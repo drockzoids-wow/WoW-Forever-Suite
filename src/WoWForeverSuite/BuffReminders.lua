@@ -168,6 +168,7 @@ function Extra:Prepare(pass, reuseDescriptors, context)
     if not Suite.db.missingBuffCombat and not Suite.db.missingBuffWeapons then return end
     self.watches, self.coatings = previous or {}, {}
     local fishing = buffs:FishingPoleEquipped()
+    if context then context.fishing = fishing end
     if Suite.db.missingBuffCombat then
         if buffs.bookDirty then buffs.learned, buffs.learnedComplete = buffs:Learned(); buffs.bookDirty = false end
         local class
@@ -309,7 +310,7 @@ function Extra:AddCombatPoisons(entries)
     end
 end
 function Extra:Cancel()
-    self.lastCooldown, self.cooldownBagOnly, self.cooldownActionOnly = nil, nil, nil
+    self.lastCooldown, self.cooldownBagOnly, self.cooldownActionOnly, self.cooldownSpell = nil, nil, nil, nil
     if self.cooldownTimer then
         if Suite.CountActivity then Suite.CountActivity("timerCancelReminder") end
         self.cooldownTimer:Cancel(); self.cooldownTimer = nil
@@ -551,11 +552,13 @@ function Extra:IsCooldownEvent(event)
     return event == "SPELL_UPDATE_COOLDOWN" or event == "ACTIONBAR_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN"
 end
 
-function Extra:UpdateCombatCooldowns(cooldownEvent, rebind, bagOnly, actionOnly)
+function Extra:UpdateCombatCooldowns(cooldownEvent, rebind, bagOnly, actionOnly, bagAndAction)
     if not ActiveCombat() then return end
     if Suite.CountActivity then Suite.CountActivity("cooldownPass") end
     local batch = self.freeBatch or {}
     self.freeBatch, batch.bagOnly, batch.actionOnly = nil, bagOnly, actionOnly
+    batch.bagAndAction = bagAndAction
+    if bagAndAction and Suite.CountActivity then Suite.CountActivity("cooldownBagActionPass") end
     if actionOnly and Suite.CountActivity then Suite.CountActivity("cooldownActionPass") end
     if Suite.CountActivity then Suite.CountActivity(bagOnly and "cooldownBagPass" or "cooldownFullPass") end
     for _, button in ipairs(self.combatButtons) do
@@ -564,7 +567,7 @@ function Extra:UpdateCombatCooldowns(cooldownEvent, rebind, bagOnly, actionOnly)
     if Suite.CombatBuffs and not bagOnly then Suite.CombatBuffs:UpdateCooldowns(cooldownEvent, rebind, batch)
     elseif bagOnly and Suite.CountActivity then Suite.CountActivity("cooldownNativeSkip") end
     for i = 1, batch.used or 0 do batch[i] = nil end
-    batch.used, batch.bagOnly, batch.actionOnly = nil, nil, nil
+    batch.used, batch.bagOnly, batch.actionOnly, batch.bagAndAction = nil, nil, nil, nil
     self.freeBatch = batch
 end
 
@@ -573,16 +576,21 @@ function Extra:OnEvent(event)
         if Suite.CountActivity then Suite.CountActivity("cooldown_" .. event) end
         if not ActiveCombat() then return end
         -- Keep the first update immediate and sample the final state of a burst.
-        local now = Call(GetTime)
+        local now = not self.cooldownTimer and Call(GetTime)
         local bagOnly = event == "BAG_UPDATE_COOLDOWN"
         local actionOnly = event == "ACTIONBAR_UPDATE_COOLDOWN"
         if self.cooldownTimer then
+            if Suite.CountActivity and ((self.cooldownBagOnly and not bagOnly) or (self.cooldownActionOnly and not actionOnly)) then
+                Suite.CountActivity("cooldownMergedFull")
+            end
+            if not bagOnly and not actionOnly then self.cooldownSpell = true end
             self.cooldownBagOnly = self.cooldownBagOnly and bagOnly
             self.cooldownActionOnly = self.cooldownActionOnly and actionOnly
             if Suite.CountActivity then Suite.CountActivity("cooldownMerged") end
         elseif Number(now) and Number(self.lastCooldown) and now >= self.lastCooldown
             and now - self.lastCooldown < 0.05 and C_Timer and C_Timer.NewTimer then
             self.cooldownBagOnly, self.cooldownActionOnly = bagOnly, actionOnly
+            self.cooldownSpell = not bagOnly and not actionOnly
             local timer
             if Suite.CountActivity then Suite.CountActivity("timerStartReminder") end
             timer = C_Timer.NewTimer(0.05, function()
@@ -590,8 +598,9 @@ function Extra:OnEvent(event)
                 self.cooldownTimer, self.lastCooldown = nil, Call(GetTime)
                 local itemsOnly = self.cooldownBagOnly
                 local actionsOnly = self.cooldownActionOnly
-                self.cooldownBagOnly, self.cooldownActionOnly = nil, nil
-                self:UpdateCombatCooldowns(true, false, itemsOnly, actionsOnly)
+                local mixed = not itemsOnly and not actionsOnly and not self.cooldownSpell
+                self.cooldownBagOnly, self.cooldownActionOnly, self.cooldownSpell = nil, nil, nil
+                self:UpdateCombatCooldowns(true, false, itemsOnly, actionsOnly, mixed)
             end)
             self.cooldownTimer = timer
         else

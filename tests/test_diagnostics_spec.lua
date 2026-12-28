@@ -289,7 +289,7 @@ GetNumGroupMembers = function() assert(not combat); return 5 end
 IsInInstance = function() assert(not combat); return true, "party" end
 memory("profile")
 local profile = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
-equal(profile.profilerRevision, 14, "saved profile identifies the new instrumentation")
+equal(profile.profilerRevision, 19, "saved profile identifies the new instrumentation")
 equal(profile.samples[1].groupSize, 5, "public party size saved")
 equal(profile.samples[1].instanceType, "dungeon", "instance context contains only the category")
 fake.CountItemLoad("Inventory", false)
@@ -315,6 +315,9 @@ equal(profile.samples[1].sizes.meterRows, 0, "missing optional pools are safe")
 fake.CountActivity("meterRead")
 fake.CountWork("itemDuplicates")
 fake.CountWork("itemDuplicates", 3)
+fake.CountWork("inventoryScans")
+fake.CountWork("inventoryScans")
+equal(profile.counters.repeatInventory250, 1, "repeat scan counters use a short per-scanner window")
 memory("idle")
 equal(fake.Items.Update, wrapped, "short captures cannot stack profiling wrappers")
 VerifyReturns(fake.WorldMap:Render(pin))
@@ -332,7 +335,7 @@ watcher.callback(watcher, "PLAYER_REGEN_DISABLED")
 watcher.callback(watcher, "PLAYER_REGEN_ENABLED")
 memory("watch status")
 equal(OutputContains("Combat entries 1 · exits 1"), true, "live transitions include fights between samples")
-equal(OutputContains("Profiler r14"), true, "the loaded revision is visible during profiling")
+equal(OutputContains("Profiler r19"), true, "the loaded revision is visible during profiling")
 equal(OutputContains("4 duplicate writes skipped"), true, "status includes skipped work")
 equal(OutputContains("WorldMap · +55.0 KiB · 2 sampled calls"), true, "profile status ranks measured modules")
 fake.CountActivity("buffPrepare")
@@ -351,6 +354,8 @@ equal(profile.activity.peace.run_Widget, 1, "widget identities never enter the l
 equal(profile.samples[1].sizes.meterRows, 0, "missing optional pools are safe")
 fake.CountActivity("meterRead")
 fake.CountWork("itemDuplicates")
+watcher.callback(watcher, "LOOT_CLOSED")
+watcher.callback(watcher, "BAG_UPDATE_DELAYED")
 reported = reported + 512
 VerifyReturns(fake.WorldMap:Render(pin))
 ticker.callback()
@@ -362,6 +367,7 @@ equal(profile.samples[3].activity.combat.cooldownMerged, 1, "cooldown merges sur
 equal(profile.activity.combat.meterRead, 1, "combat total excludes peaceful reads")
 equal(profile.activity.peace.meterRead, 1, "peaceful total excludes combat reads")
 equal(profile.transition.netKiB, 512, "transition tracks change in the Suite counter")
+watcher.callback(watcher, "BAG_UPDATE_DELAYED")
 reported = reported + 100
 ticker.callback()
 equal(profile.combat.maxRiseKiB, 100, "samples within combat measure Suite growth without method instrumentation")
@@ -370,9 +376,55 @@ equal(profile.samples[3].sizes, nil, "combat samples never inspect module caches
 equal(profile.samples[3].contextCached, true, "combat labels indicate cached context")
 equal(profile.samples[3].groupSize, 5, "combat preserves last public group size")
 equal(profile.samples[3].modules, nil, "combat bypasses profiling and idle rows have no module payload")
+equal(profile.lootBags.intervals, 2, "loot overlaps same and following bag intervals")
+equal(profile.exitLootBags.netKiB, 512, "combat exit and loot overlap")
+equal(profile.otherLootBags.netKiB, 100, "other loot has its own interval")
+equal(profile.exitBags.netKiB, 512, "exit attribution only includes matching intervals")
+equal(profile.bagUpdates.positiveKiB, 612, "bag counters preserve combat and transition samples")
 combat = false
+watcher.callback(watcher, "MERCHANT_SHOW")
+fake.CountWork("supplySlotScans", 2)
+watcher.callback(watcher, "PLAYER_EQUIPMENT_CHANGED")
+fake.CountActivity("trainingVisibleRefresh")
+fake.CountActivity("talentSnapshot")
+fake.CountItemLoad("AutoOpen", true, 42)
+fake.CountItemLoad("AutoOpen", false, 42)
+do
+    local function Scan(count, guid)
+        local trace = fake.ProfileStacks()
+        trace.counts[1], trace.guids[1] = count, guid
+        fake.ProfileStacks({trace = trace, slots = {[1] = 42}, sizes = {10}})
+    end
+    Scan(1, "a"); Scan(1, "a"); Scan(2, "a"); Scan(2, "b"); Scan(2, nil)
+    equal(profile.counters.autoStacksSame, 1, "only a fully identical scan matches")
+    equal(profile.counters.autoStacksChanged, 2, "count and identity changes both matter")
+    equal(profile.counters.autoStacksUnverified, 1, "unknown identity cannot match")
+end
+fake.CountActivity("vendorSaleRequest")
+fake.CountActivity("restockPurchaseRequest")
+watcher.callback(watcher, "MERCHANT_CLOSED")
+watcher.callback(watcher, "MERCHANT_CLOSED")
+watcher.callback(watcher, "BAG_UPDATE_DELAYED")
+reported = reported - 2048
 VerifyReturns(fake.WorldMap:Render(pin))
 watcher.callback(watcher, "PLAYER_LOGOUT")
+equal(profile.merchantOpen.intervals, 1, "merchant opening measured")
+equal(profile.activity.peace.merchantDuplicateClose, 1, "repeat close measured separately")
+equal(profile.activity.peace.loadRepeat_AutoOpen, 1, "consecutive repeated IDs counted by path")
+equal(profile.equipmentChanges.intervals, 1, "equipment event window")
+equal(profile.training.intervals, 1, "training refresh window")
+equal(profile.talentSnapshots.intervals, 1, "talent snapshot window")
+equal(fake.ProfileStacks, nil, "stack comparison state released at logout")
+equal(profile.merchantClose.intervals, 1, "merchant closing measured")
+equal(profile.merchantCloseWork.supplySlotScans, 2, "merchant closure retains measured scan counts")
+equal(profile.merchantSell.intervals, 1, "sale requests counted separately")
+equal(profile.merchantBuy.intervals, 1, "purchase requests counted separately")
+equal(profile.samples[5].merchantClosed, true, "merchant closure records cache sizes")
+equal(profile.sampleHeapReads, 3, "only peaceful samples estimate sampling cost")
+equal(profile.largeDrops, 1, "final drop recorded")
+equal(profile.lastDropKiB, reported, "post-drop level is measured independently of the peak")
+equal(profile.merchantBags.netKiB, -2048, "merchant interval includes decreases")
+equal(profile.lootBags.intervals, 2, "loot attribution expires")
 equal(profile.samples[5].sizes.sampleKiB, profile.sampleEstimateKiB, "final cache reading records profiler growth")
 equal(profile.samples[5].modules.WorldMap[3], 55, "partial interval is independent at logout")
 equal(profile.counters.itemDuplicates, 4, "session counters exclude combat")
@@ -400,6 +452,45 @@ for _, group in ipairs(WoWForeverSuiteTestDiagnosticsDB.memoryWatch.methods) do
     end
 end
 fake.Items.Update = update
+memory("profile")
+local closes = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
+combat = true
+watcher.callback(watcher, "BANKFRAME_CLOSED")
+ticker.callback()
+equal(closes.samples[2].sizes, nil, "combat defers the bank close sample")
+combat = false
+ticker.callback()
+equal(closes.samples[3].bankClosed, true, "safe sample records bank closure")
+now = now + 30
+ticker.callback()
+equal(closes.samples[4].closeFollowup, true, "post-close cache followup uses the existing ticker")
+equal(closes.samples[4].bankFollowSeconds, 30, "first safe bank followup")
+watcher.callback(watcher, "MERCHANT_CLOSED")
+ticker.callback()
+now = now + 30
+ticker.callback()
+equal(closes.samples[6].merchantFollowSeconds, 30, "merchant followup runs independently")
+equal(closes.samples[6].bankFollowSeconds, 60, "bank followup survives merchant closure")
+now = now + 60
+ticker.callback()
+equal(closes.samples[7].bankFollowSeconds, 120, "two minute bank followup")
+for i = 1, 40 do fake.CountActivity("test" .. i) end
+fake.CountActivity("test5")
+ticker.callback()
+local packed = closes.samples[8].activity.peace
+equal(type(packed), "string", "busy intervals use compact activity storage")
+local decoded = {}
+for index, count in packed:gmatch("(%d+),(%d+)") do decoded[closes.activityNames[tonumber(index)]] = tonumber(count) end
+for i = 1, 40 do equal(decoded["test"..i], i == 5 and 2 or 1, "packed counters round trip") end
+equal(closes.activity.peace.test5, 2, "named session totals survive compression")
+fake.CountActivity("test6")
+ticker.callback()
+equal(closes.samples[9].activity.peace.test6, 1, "recycled phase has no prior counts")
+equal(closes.uniqueSampleKiB < closes.sampleEstimateKiB, true, "retained estimate reflects packed data")
+local total = 0
+for _, amount in pairs(closes.sampleBreakdownKiB) do total = total + amount end
+equal(total, closes.sampleEstimateKiB, "sample breakdown reconciles to logical size")
+memory("watch stop")
 GetTime, C_Timer, WorldMapFrame, GetBuildInfo = oldClock, oldTimer, oldMap, oldBuild
 C_AddOns, collectgarbage, gcinfo, InCombatLockdown = oldAddOns, oldGC, oldGCInfo, oldCombat
 UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = oldUpdateMemory, oldGetMemory

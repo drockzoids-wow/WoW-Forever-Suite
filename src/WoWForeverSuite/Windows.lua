@@ -1,5 +1,5 @@
 local _, Suite = ...
-local Windows = { tracked = {}, watched = {}, bagRecords = {}, positions = {} }
+local Windows = { tracked = {}, watched = setmetatable({}, { __mode = "k" }), bagRecords = {}, positions = {} }
 Suite.Windows = Windows
 table.insert(Suite.modules, Windows)
 
@@ -183,7 +183,7 @@ function Windows:HeaderRects(record)
         or not ReadableNumber(frameScale) or frameScale <= 0 then return {} end
     local frameTop = frameBottom + height
     local originalRects = rects
-    record.headerWatched = record.headerWatched or {}
+    record.headerWatched = record.headerWatched or setmetatable({}, { __mode = "k" })
     record.headerLevel = frame:GetFrameLevel() + 1
     record.bagTitleRouters = record.bagTitleRouters or {}
     for i = #record.bagTitleRouters, 1, -1 do record.bagTitleRouters[i] = nil end

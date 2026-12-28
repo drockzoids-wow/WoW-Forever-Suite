@@ -69,7 +69,7 @@ function Rules:Counts()
     local snapshot = Call(Suite.Inventory.ScanContainers, Suite.Inventory, bags, false)
     return Read(snapshot, "table") and Read(snapshot.items, "table") and snapshot.items or nil
 end
-function Rules:CanRemove(id, action, quantity)
+function Rules:CanRemove(id, action, quantity, remaining)
     if not self:Enabled() then return true end
     if not Read(action, "string") or (action ~= "sell" and action ~= "delete" and action ~= "deposit") then return false, "unavailable" end
     local rule = self:Rule(id)
@@ -78,9 +78,15 @@ function Rules:CanRemove(id, action, quantity)
     local reserve = self:Reserve(id)
     if reserve == nil then return false, "unavailable" end
     if reserve > 0 then
-        local counts = self:Counts()
-        local total = counts and counts[id]
-        if total == nil and counts then total = 0 end
+        -- A synchronous sale or deposit accounts for requests not yet visible in bags.
+        if not Suite.IsReadable(remaining) then return false, "unavailable" end
+        local total = remaining
+        if total == nil then
+            local counts = self:Counts()
+            total = counts and counts[id]
+            if not Suite.IsReadable(total) then return false, "unavailable" end
+            if total == nil and counts then total = 0 end
+        end
         if not Int(total, 0, 1000000000) or not Int(quantity, 1, 1000000000) then return false, "unavailable" end
         if total - quantity < reserve then return false, "reserve" end
     end

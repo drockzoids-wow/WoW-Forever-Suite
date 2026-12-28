@@ -254,6 +254,17 @@ bags[6], bags[7], bags[13] = nil, nil, nil
 Flush()
 equal(first.bank, lastBank, "closing bank cannot erase its last snapshot")
 equal(Suite.db.inventory.accountBanks[110], lastAccount, "closing bank retains the shared snapshot")
+do
+    local runs, start = 0, #timers
+    inventory:QueueRead(function() runs = runs + 1 end)
+    inventory:MarkExit()
+    Fire("BAG_UPDATE_DELAYED")
+    equal(#timers - start, 2, "loot extends the pending exit pass once")
+    timers[start + 1].callback()
+    equal(runs, 0, "superseded exit timer cannot refresh early")
+    Flush()
+    equal(runs, 1, "loot and exit share a single reader")
+end
 local beforeBurst = #timers
 for _ = 1, 500 do Fire("BAG_UPDATE_DELAYED") end
 equal(#timers - beforeBurst, 2, "a loot burst gets at most one extension")
@@ -312,6 +323,23 @@ C_Container.GetContainerNumSlots = slotFunction
 
 bags[6] = { slots = 1, Item(100, 9) }; bags[7] = { slots = 1 }; bags[13] = { slots = 1, Item(100, 50) }
 Fire("BANKFRAME_OPENED"); Flush()
+do
+    for _, bag in ipairs({ bags[0], bags[5] }) do
+        for _, item in ipairs(bag) do
+            item.hyperlink, item.iconFileID = "item:" .. item.itemID, 101
+        end
+    end
+    bags[7].pending = { [1] = 12345 }
+    Fire("PLAYERBANKSLOTS_CHANGED"); Flush()
+    local saved = first.bags
+    for i = 1, 279 do Fire("ITEM_DATA_LOAD_RESULT", i) end
+    equal(TimerCount(), 0, "unrelated metadata skips bank totals")
+    bags[7].pending = nil
+    Fire("ITEM_DATA_LOAD_RESULT", 12345)
+    equal(TimerCount(), 1, "matching metadata wakes blocked totals")
+    Flush()
+    equal(first.bags, saved, "bank metadata skips completed carried bags")
+end
 lastBank = first.bank
 for _, invalidIDs in ipairs({ { 6 }, { 6, 6 }, { 0, 7 }, { { secret = true }, 7 }, { secret = true } }) do
     tabIDs[0] = invalidIDs; Fire("BANK_TABS_CHANGED"); Flush()
@@ -422,11 +450,18 @@ do
     Fire("BAG_UPDATE_DELAYED")
     inventory:QueueRead(function(reader) macro = Suite.MacroItems:Scan(reader) end)
     inventory:QueueRead(function(reader) camp = Suite.CampingItems:Scan(reader) end)
+    local tailRead
+    inventory:JoinPending(function(pass)
+        assert(macro and camp, "the Auto Open subscriber runs after all readers")
+        tailRead = pass.read(0, 1)
+    end)
     local cancelled = inventory:QueueRead(function() error("cancelled subscriber ran") end)
     cancelled:Cancel()
     equal(TimerCount(), 1, "overlapping consumers use one timer")
     Flush()
-    equal(reads, 2, "three consumers share the same occupied slot read")
+    equal(tailRead.itemID, 100, "the final subscriber shares the occupied slot")
+    equal(reads, 2, "four consumers share the same occupied slot read")
+    equal(inventory:JoinPending(function() end), nil, "joining never creates a new timer")
     equal(camp.carried[100], true, "camping sees the shared item")
     equal(type(macro), "table", "macro scanner completes independently")
     Fire("BAG_UPDATE_DELAYED"); Flush()
@@ -435,6 +470,25 @@ end
 C_Container.GetContainerItemInfo = originalInfo
 bagView = bagOwner.bagView
 equal(bagView.tabs[1].slots[1].link, "item:100:321", "normal inventory refresh persists slot snapshot")
+Fire("BAG_UPDATE_DELAYED"); Flush()
+equal(bagOwner.bagView.tabs[1].slots[1], bagView.tabs[1].slots[1], "unchanged slot reuses the exact validated row")
+bagView = bagOwner.bagView
+do
+    local info = { itemID=100, stackCount=1, hyperlink="item:100:321", iconFileID=1100, quality=1, isBound=false }
+    local row = inventory:SlotRecord(info, nil, false, "Test")
+    equal(row.isBound, false, "unbound remains distinct from unknown")
+    info.isBound = true
+    local bound = inventory:SlotRecord(info, row, false, "Test")
+    equal(bound.isBound, true, "binding changes invalidate otherwise identical rows")
+    equal(row.isBound, false, "previous view is immutable")
+    info.hyperlink = "item:100:444"
+    local enchanted = inventory:SlotRecord(info, bound, false, "Test")
+    equal(enchanted.link, info.hyperlink, "same ID with changed instance link replaces the record")
+    enchanted.unexpected = true
+    equal(inventory:SlotRecord(info, enchanted, false, "Test").unexpected, nil, "never carry extra saved fields forward")
+    enchanted.unexpected, enchanted.quality = nil, { secret=true }
+    equal(inventory:SlotRecord(info, enchanted, false, "Test").quality, 1, "restricted prior data is replaced")
+end
 bags[0][1].stackCount, bags[0][1].iconFileID = 4, nil
 Fire("BAG_UPDATE_DELAYED"); Flush()
 equal(bagOwner.bagView, bagView, "incomplete artwork preserves last complete bag slot view")
@@ -442,6 +496,7 @@ equal(bagOwner.bags.items[100], 4, "incomplete artwork does not prevent independ
 bags[0][1].iconFileID = 1100
 Fire("ITEM_DATA_LOAD_RESULT"); Flush()
 equal(bagOwner.bagView.tabs[1].slots[1].count, 4, "item data event completes saved bag slots")
+equal(bagOwner.bagView.tabs[1].slots[1] == bagView.tabs[1].slots[1], false, "changed count gets an independent record")
 local persistedBags = Suite.Copy(Suite.db.inventory)
 Suite.db = Suite.InitializeDB({ itemInventory = true, inventory = persistedBags })
 equal(Suite.db.inventory.characters[identity.guid].bagView.tabs[1].slots[1].count, 4,

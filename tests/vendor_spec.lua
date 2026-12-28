@@ -15,6 +15,7 @@ local timers, sales, repairs, messages, prompts, hidden = {}, {}, {}, {}, {}, {}
 local bags, excluded, clock, inCombat, constructed, bulkCalls = {}, {}, 0, false, 0, 0
 local money, cost, canRepair, permission, guildFunds, allowance = 1000, 100, true, true, 1000, 1000
 local cursor, repairMode, instantEnabled, junkCount, saleDelay = false, false, true, 1, false
+local afterSale
 local interacting = false
 local nativeAccepts = 0
 local function Combat(value) inCombat = value; SetCombat(value) end
@@ -80,6 +81,7 @@ C_Container = {
         sales[#sales + 1] = { bag = bag, slot = slot, id = bags[bag][slot].itemID, at = clock }
         if not saleDelay then bags[bag][slot] = nil end
         money = money + 1
+        if afterSale then afterSale() end
         Fire("BAG_UPDATE_DELAYED"); Fire("PLAYER_MONEY"); Fire("MERCHANT_UPDATE")
     end,
 }
@@ -224,11 +226,11 @@ Close()
 bags = { [0] = { slots = 16 } }
 for i = 1, 16 do bags[0][i] = Junk(100 + i) end
 Open(); Advance(0.11)
-equal(#sales, 1, "slow mode starts with one stack")
+equal(#sales, 12, "one worker pass sends a full Buyback batch")
 Advance(3)
 equal(#sales, 12, "slow mode stops at twelve stacks per vendor visit")
 equal(bags[0][13].itemID, 113, "overflow stays in bags instead of evicting early buybacks")
-for i = 2, #sales do equal(sales[i].at - sales[i - 1].at >= 0.199, true, "event bursts do not accelerate paced selling") end
+for i = 2, #sales do equal(sales[i].at, sales[1].at, "all requests share the first dispatch time") end
 Fire("BAG_UPDATE_DELAYED"); Advance(0.1)
 equal(#sales, 12, "bag changes cannot bypass per-visit buyback limit")
 vendor:Apply(); Advance(0.1)
@@ -243,8 +245,8 @@ sales = {}
 bags = { [0] = { slots = 2, [1] = Junk(201), [2] = Junk(202) },
     [1] = { slots = 1, [1] = Junk(203) }, [5] = { slots = 1, [1] = Junk(204) } }
 excluded[1] = true
+afterSale = function() bags[0][2] = Junk(999); afterSale = nil end
 Open(); Advance(0.11)
-bags[0][2] = Junk(999) -- A different gray item in the same queued slot.
 Advance(1)
 equal(#sales, 2, "changed queued slot is skipped while carried reagent-bag junk can sell")
 equal(sales[2].id, 204, "carried fifth bag is scanned; bank is outside scope")
@@ -270,16 +272,37 @@ equal(#sales, 2, "only readable, unlocked, sellable gray stacks qualify")
 bags = { [0] = { slots = 2, [1] = Junk(401), [2] = Junk(402) } }
 saleDelay = true
 Open(); Advance(0.11); Advance(0.6)
-equal(#sales, 3, "pending sale is never repeated while waiting for bag acknowledgement")
+equal(#sales, 4, "both requests sent once before bag acknowledgement")
 bags[0][1] = nil; Advance(0.3)
-equal(#sales, 4, "next stack waits for previous sale acknowledgement")
+equal(#sales, 4, "partial confirmation never repeats an outstanding sale")
+equal(TimerCount(), 1, "remaining stack still awaits confirmation")
 Advance(3)
 equal(TimerCount(), 0, "failed sale stops after a bounded wait")
 equal(bags[0][2].itemID, 402, "failed sale is not retried indefinitely")
-Close(); saleDelay = false
+Close()
+do
+    local rules = Suite.ItemRules
+    local savedCounts, savedReserves = rules.Counts, rules.reserves
+    Suite.db.itemKeepRulesEnabled = true
+    rules.reserves = { [405] = 20, [406] = 5 }
+    rules.Counts = function() return { [405] = 60, [406] = 15 } end
+    bags = { [0] = { slots = 5, Junk(405, 20), Junk(406, 10), Junk(405, 20), Junk(405, 20), Junk(406, 5) } }
+    local before = #sales
+    Open(); Advance(0.11)
+    equal(#sales, before + 3, "delayed feedback cannot oversell either reserved item")
+    equal(sales[before + 3].slot, 3, "only surplus stacks are requested")
+    bags[0][1], bags[0][2], bags[0][3] = nil, nil, nil
+    Advance(1)
+    equal(vendor.visit.pendingSale, nil, "all three acknowledgements settle together")
+    Close()
+    Suite.db.itemKeepRulesEnabled = false
+    rules.Counts, rules.reserves = savedCounts, savedReserves
+end
+saleDelay = false
 
 bags = { [0] = { slots = 2, [1] = Junk(501), [2] = Junk(502) } }; sales = {}
-Open(); Advance(0.11); Close(); Advance(1)
+afterSale = function() afterSale = nil; Close() end
+Open(); Advance(0.11); Advance(1)
 equal(#sales, 1, "closing vendor immediately cancels remaining sales")
 equal(TimerCount(), 0, "closed vendor has no pending timer")
 Open(); Combat(true); Fire("PLAYER_REGEN_DISABLED"); Advance(1)
@@ -490,7 +513,7 @@ Suite.GUI:OpenPage("vendor")
 equal(Suite.GUI.page, "vendor", "vendor slash destination opens its own settings page")
 equal(Suite.GUI.tabs.vendor.label.text, "Vendor", "tenth sidebar page has a plain name")
 equal(Suite.GUI.rows[2].value.text, "Personal gold", "repair funding is visible in settings")
-equal(Suite.GUI.rows[4].value.text, "Slow", "slow sale mode is visible in settings")
+equal(Suite.GUI.rows[4].value.text, "Buyback", "recoverable sale mode is visible in settings")
 equal(Suite.GUI.rows[5].help.text:find("12 stacks", 1, true) ~= nil, true, "slow settings disclose buyback capacity")
 local ChooseMenu=assert(loadfile("tests/menu_helper.lua"))(Suite)
 ChooseMenu(function() Suite.GUI:Action("junkMode") end,"Instant (permanent grays)")

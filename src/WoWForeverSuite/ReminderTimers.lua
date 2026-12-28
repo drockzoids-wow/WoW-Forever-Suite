@@ -147,11 +147,15 @@ function Timers:UpdateCooldown(owner, spellID, onGCD, cooldownEvent, rebind, act
     local swipe = owner.cooldownSwipe
     if not spellID and not itemID and not (swipe and (swipe.spellID or swipe.itemID or swipe.start)) then return end
     -- An action-bar-only notification cannot change a spell-only source.
-    -- A binding change, mixed burst or spell/GCD notification still refreshes it.
-    if batch and batch.actionOnly and not rebind and spellID and not itemID and not actionSlot
+    -- Adding bag events still doesn't affect a spell-only source. Spell/GCD
+    -- notifications and changed bindings always receive a fresh native read.
+    if batch and (batch.actionOnly or batch.bagAndAction) and not rebind and spellID and not itemID and not actionSlot
         and swipe and swipe.spellID == spellID and not swipe.actionSlot and not swipe.itemID
         and swipe.includeGCD == includeGCD then
-        if Suite.CountActivity then Suite.CountActivity("cooldownUnboundSkip") end
+        if Suite.CountActivity then
+            Suite.CountActivity("cooldownUnboundSkip")
+            if batch.bagAndAction then Suite.CountActivity("cooldownMixedSkip") end
+        end
         return
     end
     if Suite.CountActivity and cooldownEvent then
@@ -200,7 +204,12 @@ function Timers:UpdateCooldown(owner, spellID, onGCD, cooldownEvent, rebind, act
         end
     end
     if native and pcall(swipe.SetCooldownFromDurationObject, swipe, native, true) then
-        if Suite.CountActivity then Suite.CountActivity("cooldownNativeWrite") end
+        if Suite.CountActivity then
+            Suite.CountActivity("cooldownNativeWrite")
+            Suite.CountActivity(rebind and "cooldownWriteRebind" or not cooldownEvent and "cooldownWriteSetup"
+                or batch and batch.bagOnly and "cooldownWriteBag" or batch and batch.actionOnly and "cooldownWriteAction"
+                or batch and batch.bagAndAction and "cooldownWriteMixed" or "cooldownWriteSpell")
+        end
         swipe.spellID, swipe.itemID, swipe.actionSlot, swipe.includeGCD = spellID, itemID, actionSlot, includeGCD
         swipe.start, swipe.duration, swipe.rate = nil, nil, nil
         swipe:Show()

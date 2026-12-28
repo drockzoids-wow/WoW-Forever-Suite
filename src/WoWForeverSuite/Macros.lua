@@ -759,6 +759,22 @@ function Macros:Notify()
     if self.visible and Suite.GUI.RefreshMacros then Suite.GUI:RefreshMacros() end
 end
 
+-- Share the round across both entry points. Recheck eligibility on each press
+-- so a newly learned mount can join and unavailable mounts never stall a round.
+local mountRound, lastMount = {}, nil
+local function PickMount(choices)
+    local remaining = {}
+    for _, mount in ipairs(choices) do
+        if not mountRound[mount.id] then remaining[#remaining + 1] = mount end
+    end
+    if #remaining > 0 then return remaining[math.random(#remaining)], mountRound end
+
+    for _, mount in ipairs(choices) do
+        if #choices == 1 or mount.id ~= lastMount then remaining[#remaining + 1] = mount end
+    end
+    return remaining[math.random(#remaining)], {}
+end
+
 -- The binding runs independently of General macros. Legacy macros retain their
 -- ownership/editor safeguards and selected icon; neither path runs in combat.
 function Macros:RandomMount(fromBinding)
@@ -825,7 +841,7 @@ function Macros:RandomMount(fromBinding)
         end
     end
     if #choices == 0 then Problem("No collected mounts can be used here yet. Check riding requirements and your location."); return end
-    local selected = choices[math.random(#choices)]
+    local selected, round = PickMount(choices)
     if not fromBinding then
         self.writing = true
         local changed, result = pcall(EditMacro, index, nil, selected.icon, body)
@@ -838,6 +854,8 @@ function Macros:RandomMount(fromBinding)
     end
     local summoned = pcall(journal.SummonByID, selected.id)
     if not summoned then Problem("The client could not summon the selected mount."); return end
+    mountRound, lastMount = round, selected.id
+    mountRound[lastMount] = true
     -- Selection is not proof of a successful cast; native riding/location rules apply.
     Status("Selected: " .. selected.name, false)
 end

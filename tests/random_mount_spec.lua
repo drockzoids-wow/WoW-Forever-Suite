@@ -89,8 +89,8 @@ equal(calls[1], 1, "first eligible collected mount is summoned")
 equal(icon, 1001, "icon follows the selected mount")
 equal(Native()[index].body, body, "selection leaves command text and ownership stable")
 equal(Suite.db.macroOwnership[entry.name], body, "icon updates retain confirmed Suite ownership")
-choice = 2; Use()
-equal(calls[2], 2, "another press chooses again from the full eligible collection")
+Use()
+equal(calls[2], 2, "the same random index still selects the other eligible mount")
 equal(icon, 1002, "second selection updates the same macro's icon")
 equal(macros:Find(entry.name), index, "icon updates retain the action-bar macro index")
 ids = { 9 }; rows[9] = { usable = true, hidden = false, collected = true }; available[9] = true
@@ -169,6 +169,30 @@ SetCombat(true); Bind(); SetCombat(false)
 equal(dismounts, 3, "keybind does not dismount in combat")
 equal(reads, bindingReads + 1, "keybind does not query mounts in combat")
 mounted = false
+ids = { 9, 1, 2, 1 }
+Bind()
+equal(calls[5], 1, "newly eligible mounts join the current round")
+local summon = api.SummonByID
+api.SummonByID = function() error("Unavailable") end
+Bind()
+api.SummonByID = summon
+Bind()
+equal(calls[6], 2, "a thrown summon call leaves the last unpicked mount available")
+for cycle = 1, 6 do
+    local used = {}
+    ids = { calls[#calls], 9, 1, 2 }
+    choice = cycle % 2 + 1
+    for press = 1, 3 do
+        local last = calls[#calls]
+        Bind()
+        local id = calls[#calls]
+        equal(id ~= last, true, "no immediate repeats even at round boundaries")
+        equal(used[id], nil, "all three mounts get a turn before the round resets")
+        used[id] = true
+        choice = 1
+        mounted = true; Bind(); mounted = false
+    end
+end
 MacroFrame:Hide()
 GetMacroInfo = macroInfo
 EditMacro, math.random, C_MountJournal, Suite.Print = previous.edit, previous.random, previous.api, previous.print

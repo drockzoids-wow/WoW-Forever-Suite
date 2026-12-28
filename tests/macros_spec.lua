@@ -149,6 +149,7 @@ do
     supplies:Scan({})
     equal(calls, 4, "world changes clear the supply cache")
     supplies:Invalidate("TOOLTIP_DATA_UPDATE", 812)
+    equal(supplies.tokens[812], nil, "invalidated tooltip leaves no stale token")
     supplies:Scan({})
     equal(calls, 5, "native tooltip tokens invalidate the matching description")
     data[100].noUse = true
@@ -160,6 +161,12 @@ do
     equal(supplies.descriptions[100], inactive, "successful duplicate preserves a loaded no-use row")
     C_Item.IsItemDataCachedByID = cached
     equal(supplies:Scan({}).best.food, nil, "an unchanged inactive row remains excluded")
+    quantity = 4
+    supplies.requested[999999] = true
+    equal(supplies:Scan({}).carriedByID[100].count, 4, "inactive stack reads current quantity")
+    equal(supplies.descriptions[100], inactive, "count-only change preserves a rechecked inactive description")
+    equal(supplies.requested[999999], nil, "complete scan retires absent item requests")
+    quantity = 3
     data[100].noUse = nil
     equal(supplies:Scan({}).best.food.id, 100, "a newly available use spell is checked even without an event")
     local old = data[100]

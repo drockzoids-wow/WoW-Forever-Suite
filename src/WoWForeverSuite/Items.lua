@@ -211,7 +211,7 @@ function Items:Update(button, record, reason)
     if not self:UsableFrame(button) then return end
     record.waiting = nil
     if not Suite.db or not Suite.db.itemLevels then
-        record.cachedLink = nil
+        record.cachedLink, record.info = nil, nil
         if record.level then record.level:SetText("") end
         return
     end
@@ -252,7 +252,10 @@ function Items:Update(button, record, reason)
     if cacheable and not hit then
         if self.linkTime ~= now then
             self.linkTime = now
-            self.frameLinks = {}
+            if self.frameLinks then
+                for key in pairs(self.frameLinks) do self.frameLinks[key] = nil end
+                if Suite.CountWork then Suite.CountWork("itemFrameMapReuse") end
+            else self.frameLinks = {} end
         end
         links = self.frameLinks
     end
@@ -336,7 +339,38 @@ local function WaitingForBank(frame)
     return false
 end
 
-function Items:Track(button, item, supplied, discoverOnly)
+local function BagChanged(button, record, bags)
+    if record.waiting or not record.cachedLink then return true end
+    local bag, slot
+    if button.GetBankTabID and button.GetContainerSlotID then
+        bag, slot = button:GetBankTabID(), button:GetContainerSlotID()
+    elseif button.GetBagID and button.GetID then
+        bag, slot = button:GetBagID(), button:GetID()
+    else return true end
+    if not Number(bag) or not Number(slot) or bag ~= record.bag or slot ~= record.slot then return true end
+    if bags and not bags[bag] then return false end
+    -- A link alone cannot establish the current level of an equipment instance.
+    if Items:IsEquipment(record.info) or not C_Container or not C_Container.GetContainerItemLink then return true end
+    local link = C_Container.GetContainerItemLink(bag, slot)
+    return not Suite.IsReadable(link) or link ~= record.cachedLink
+end
+
+-- A native quality update and its container refresh often visit the same
+-- slot within the existing cache window. Keep gear, empty, changed and pending slots live.
+local function HookUpdate(button, record, source)
+    if Suite.CountActivity then Suite.CountActivity(source) end
+    if record.cachedLink and record.info and not Items:IsEquipment(record.info) and GetTime then
+        local now = GetTime()
+        if Number(now) and now >= record.checked and now - record.checked < 0.2
+            and Items:UsableFrame(button) and not BagChanged(button, record) then
+            if Suite.CountWork then Suite.CountWork("itemHookMerged") end
+            return
+        end
+    end
+    Items:Update(button, record)
+end
+
+function Items:Track(button, item, supplied, discoverOnly, source, windowKind)
     if not Suite.db or not Suite.db.itemLevels then return end
     if not self:UsableFrame(button) or type(button.CreateFontString) ~= "function" or WaitingForBank(button) then return end
     local record = self.buttons[button]
@@ -346,23 +380,25 @@ function Items:Track(button, item, supplied, discoverOnly)
         if button.SetItemButtonQuality then hooksecurefunc(button, "SetItemButtonQuality", function(_, _, newItem)
             record.item = nil
             if Suite.IsReadable(newItem) then record.item = newItem end
-            self:Update(button, record)
+            HookUpdate(button, record, "itemHookQuality")
         end) end
         if button.Reset then hooksecurefunc(button, "Reset", function()
-            record.item, record.cachedLink = nil, nil
-            self:Update(button, record)
+            record.item, record.cachedLink, record.info = nil, nil, nil
+            HookUpdate(button, record, "itemHookReset")
         end) end
-        button:HookScript("OnShow", function() self:Update(button, record) end)
+        button:HookScript("OnShow", function() HookUpdate(button, record, "itemHookShow") end)
         button:HookScript("OnHide", function()
-            record.cachedLink, record.info = nil, nil
+            record.cachedLink, record.info, record.checked, record.displayed = nil, nil, nil, nil
+            record.bag, record.slot = nil, nil
             if record.level then record.level:SetText("") end
         end)
     end
+    if windowKind then record.windowKind = windowKind end
     if supplied then
         record.item = nil
         if Suite.IsReadable(item) then record.item = item end
     end
-    if not discoverOnly then self:Update(button, record) end
+    if not discoverOnly then HookUpdate(button, record, source or (supplied and "itemHookQuality" or "itemHookDiscover")) end
 end
 
 function Items:UsableFrame(frame)
@@ -396,7 +432,8 @@ function Items:VisitContainer(frame, carried, discoverOnly)
             if Suite.IsReadable(first) then
                 local button = type(first) == "number" and second or first
                 if showMarks then Suite.Vendor:UpdateBadge(button) end
-                if Suite.db.itemLevels then self:Track(button, nil, false, discoverOnly) end
+                if Suite.db.itemLevels then self:Track(button, nil, false, discoverOnly, carried and "itemHookBag" or "itemHookBank",
+                    not carried and "BankPanel" or frame == ContainerFrameCombinedBags and "CombinedBags" or "IndividualBags") end
             end
         end
     end
@@ -429,27 +466,12 @@ function Items:ScanVisible(discoverOnly)
     end
 end
 
-local function BagChanged(button, record, bags)
-    if record.waiting or not record.cachedLink then return true end
-    local bag, slot
-    if button.GetBankTabID and button.GetContainerSlotID then
-        bag, slot = button:GetBankTabID(), button:GetContainerSlotID()
-    elseif button.GetBagID and button.GetID then
-        bag, slot = button:GetBagID(), button:GetID()
-    else return true end
-    if not Number(bag) or not Number(slot) or bag ~= record.bag or slot ~= record.slot then return true end
-    if bags and not bags[bag] then return false end
-    -- A link alone cannot establish the current level of an equipment instance.
-    if Items:IsEquipment(record.info) or not C_Container or not C_Container.GetContainerItemLink then return true end
-    local link = C_Container.GetContainerItemLink(bag, slot)
-    return not Suite.IsReadable(link) or link ~= record.cachedLink
-end
-
 function Items:Refresh(loaded, bagRefresh, bags)
     if Suite.CountWork then Suite.CountWork(bagRefresh and "itemBagRefreshes" or loaded and "itemTargetedRefreshes" or "itemFullRefreshes") end
     for button, record in pairs(self.buttons) do
         if (not loaded or record.waiting == true or loaded[record.waiting]) and self:VisibleFrame(button) then
             if not bagRefresh or BagChanged(button, record, bags) then
+                if Suite.CountActivity then Suite.CountActivity(bagRefresh and "itemPassBag" or loaded and "itemPassLoad" or "itemPassFull") end
                 self:Update(button, record, bagRefresh and "itemFromBags" or loaded and "itemFromLoad" or "itemFromRefresh")
             elseif Suite.CountWork then Suite.CountWork("itemUnchangedSlots") end
         end
@@ -469,9 +491,18 @@ function Items:Initialize()
     self.initialized = true
     self.events = CreateFrame("Frame")
     self.events:SetScript("OnEvent", function(_, event, itemID)
-        if event == "PLAYER_ENTERING_WORLD" then
+        if event == "BAG_CLOSED" or event == "MERCHANT_CLOSED" or event == "BANKFRAME_CLOSED" then
+            if not self.frameLinks and event == "MERCHANT_CLOSED" and Suite.CountActivity then Suite.CountActivity("itemCloseEmpty") end
+            if self.frameLinks and Suite.CountWork then
+                local count = 0
+                for _ in pairs(self.frameLinks) do count = count + 1 end
+                Suite.CountWork("itemLinksReleased_" .. event, count)
+            end
             self.frameLinks, self.linkTime = nil, nil
-            for _, record in pairs(self.buttons) do record.cachedLink = nil end
+            return
+        elseif event == "PLAYER_ENTERING_WORLD" then
+            self.frameLinks, self.linkTime = nil, nil
+            for _, record in pairs(self.buttons) do record.cachedLink, record.info = nil, nil end
             if Suite.CountActivity then Suite.CountActivity("itemWorldEntry") end
             return
         elseif event == "BAG_UPDATE" then
@@ -486,7 +517,7 @@ function Items:Initialize()
         elseif event == "GET_ITEM_INFO_RECEIVED" then
             local needed = Number(itemID) and (not (C_Item and C_Item.GetItemInfoInstant and C_Item.RequestLoadItemDataByID)
                 or self.requested[itemID] or self.unidentified)
-            if Suite.CountItemLoad then Suite.CountItemLoad("ItemsInfo", needed) end
+            if Suite.CountItemLoad then Suite.CountItemLoad("ItemsInfo", needed, itemID) end
             if not needed then return end
             -- Anonymous waiters already match every targeted pass. Keep
             -- only requested IDs when the native request API is available.
@@ -495,6 +526,7 @@ function Items:Initialize()
                 self.loaded[itemID] = true
             elseif Suite.CountActivity then Suite.CountActivity("itemAnonymousLoadMerged") end
             self.requested[itemID] = nil
+        elseif event == "PLAYER_EQUIPMENT_CHANGED" then self.equipmentRefresh = true
         else self.fullRefresh = true end
         if Suite.CountWork then Suite.CountWork("itemTrigger_" .. event) end
         if event == "ADDON_LOADED" then self.scanQueued = true end
@@ -506,6 +538,11 @@ function Items:Initialize()
             self.refreshTimer = nil
             self.unidentified = nil
             local loaded = self.loaded
+            local equipmentOnly = self.equipmentRefresh and not (self.fullRefresh or self.bagRefresh or loaded)
+            if self.equipmentRefresh then
+                if Suite.CountActivity then Suite.CountActivity(equipmentOnly and "itemEquipmentOnly" or "itemEquipmentMerged") end
+                self.fullRefresh, self.equipmentRefresh = true, nil
+            end
             local bagRefresh, bags = self.bagRefresh and not self.fullRefresh, self.pendingBags
             if self.allBags or self.unknownBag then bags = nil end
             if self.bagRefresh then self.pendingBags, self.unknownBag = nil, nil end
@@ -516,7 +553,9 @@ function Items:Initialize()
                 self.scanQueued = nil
                 Suite.AfterCombat("itemScan", function() self:Initialize(); self:ScanVisible(true); self:Refresh() end)
             else
-                if not loaded then self:ScanContainers(true) end
+                -- An equipment change alone needs new comparisons for tracked buttons.
+                -- Container discovery still runs on any accompanying bag change.
+                if not loaded and not equipmentOnly then self:ScanContainers(true) end
                 self:Refresh(loaded, bagRefresh, bags)
             end
         end)
@@ -530,13 +569,14 @@ function Items:Apply()
         self.events:UnregisterAllEvents()
         if enabled then
             for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
-                "ADDON_LOADED", "BANKFRAME_OPENED", "BANK_TABS_CHANGED" }) do self.events:RegisterEvent(event) end
+                "ADDON_LOADED", "BANKFRAME_OPENED", "BANK_TABS_CHANGED", "BAG_CLOSED", "BANKFRAME_CLOSED", "MERCHANT_CLOSED" }) do self.events:RegisterEvent(event) end
         end
     end
     if not enabled then
+        self.requested, self.unidentified = {}, nil
         self.frameLinks, self.linkTime = nil, nil
         if self.refreshTimer then self.refreshTimer:Cancel(); self.refreshTimer = nil end
-        self.scanQueued, self.loaded, self.fullRefresh = nil, nil, nil
+        self.scanQueued, self.loaded, self.fullRefresh, self.equipmentRefresh = nil, nil, nil, nil
         self.pendingBags, self.unknownBag, self.bagRefresh, self.allBags = nil, nil, nil, nil
         Suite.pending.itemScan = nil
         for button in pairs(self.buttons) do Suite.pending[button] = nil end

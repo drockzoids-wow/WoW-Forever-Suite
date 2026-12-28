@@ -92,6 +92,16 @@ equal(planner:Snapshot(), nil, "disabled planner never reads a tree")
 Suite.db.talentPlanner = true; planner:Apply()
 equal(planner.model.class, "MAGE", "modern Forever trait tree loads by class")
 do
+    local node, entry, nr, er = C_Traits.GetNodeInfo, C_Traits.GetEntryInfo, 0, 0
+    C_Traits.GetNodeInfo = function(...) nr = nr + 1; return node(...) end
+    C_Traits.GetEntryInfo = function(...) er = er + 1; return entry(...) end
+    local tree = planner:Snapshot()
+    equal(nr, 2, "rules share the two live node reads")
+    equal(er, 3, "rules share the three live entry reads")
+    equal(tree.rules[102].conditions[1].spent, 5, "shared tree keeps native point gates")
+    C_Traits.GetNodeInfo, C_Traits.GetEntryInfo = node, entry
+end
+do
     local initial = planner.model
     planner.events:OnEvent("SPELL_DATA_LOAD_RESULT", 999999)
     planner.events:OnEvent("ADDON_LOADED", "OtherAddon")
