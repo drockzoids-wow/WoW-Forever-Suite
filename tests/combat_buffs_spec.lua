@@ -349,6 +349,21 @@ do
         equal(calls, 2, "merged bag and action events keep the spell-only skip")
         Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true, nil, {})
         equal(calls, 3, "mixed or spell notifications refresh the same source")
+        local writes, active, restricted = 0, false, false
+        duration.HasSecretValues = function() return restricted end
+        duration.IsActive = function() assert(not restricted); return active end
+        plate.cooldownSwipe.SetCooldownFromDurationObject = function() writes = writes + 1 end
+        local function Notify()
+            Suite.ReminderTimers:UpdateCooldown(plate, 1461, nil, true, false, nil, true)
+        end
+        Notify(); Notify()
+        equal(writes,1,"only a confirmed repeat of inactive cooldown can skip writing")
+        active=true; Notify(); Notify()
+        equal(writes,3,"active native duration may change in place")
+        active=false; Notify()
+        restricted=true; Notify(); Notify()
+        equal(writes,6,"a restricted duration always reaches the widget")
+        duration.HasSecretValues, duration.IsActive = nil, nil
         C_ActionBar = oldBar
         C_Spell.GetSpellCooldownDuration = original
     end

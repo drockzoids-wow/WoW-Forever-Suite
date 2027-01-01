@@ -83,6 +83,26 @@ do
     open:OnEvent("TOOLTIP_DATA_UPDATE",812)
     equal(open:Candidate(0,3,false,{}).id,5523,"matching tooltip updates retire a negative classification")
     open:Cancel();open.active=nil
+    tooltips[3]={id=5523,dataInstanceID=813,lines={{leftText="Clam"}}}
+    open:Candidate(0,3,false,{slots={},stamp=10})
+    local probes=tipReads
+    open.active=true
+    open:OnEvent("ITEM_UNLOCKED",0,1)
+    open:OnEvent("ITEM_DATA_LOAD_RESULT",777,true)
+    open.active=nil
+    local delta={slots={},stamp=12.3,loot={[123]=true}}
+    open:Candidate(0,3,false,delta)
+    equal(tipReads,probes,"an unrelated loot burst can fold one sparse result")
+    equal(delta.unresolved[5523],true,"sparse result remains pending")
+    open:Candidate(0,3,false,delta)
+    equal(tipReads,probes+1,"a folded result cannot suppress repeated retries")
+    delta.stamp=16.3
+    open:Candidate(0,3,false,delta)
+    equal(tipReads,probes+2,"an old sparse result expires even without metadata updates")
+    delta.loot[5523]=true
+    tooltips[3].lines[2]={leftText=ITEM_OPENABLE}
+    equal(open:Candidate(0,3,false,delta).id,5523,"matching loot always probes the current prompt")
+    open:Cancel()
     items[3].guid="clam";tooltips[3]=original
 end
 ITEM_OPENABLE="<Zum Öffnen rechtsklicken>";tooltips[3].lines[2].leftText=ITEM_OPENABLE
@@ -184,6 +204,74 @@ equal(idle,false,"the actual open bank still blocks item use")
 equal(bankReason,"BankFrame open or state unavailable","the bank root remains the authoritative context guard")
 _G.BankPanel.IsVisible=function()return false end
 equal(open:Idle(),false,"an open bank root still blocks when its child is not visible")
+open:OnEvent("BANKFRAME_OPENED")
+do
+    local before = reads
+    open.negatives = { [1]={id=100} }
+    for i=1,50 do open:OnEvent("ITEM_UNLOCKED",0,1); open:OnEvent("ITEM_DATA_LOAD_RESULT",100,true) end
+    equal(open.negatives,nil,"paused bank changes cannot retain stale negatives")
+    equal(reads,before,"bank notifications never read carried slots")
+    equal(Pending(),0,"bank notifications start no workers")
+    bankOpen=false; dead=true
+    open:OnEvent("BANKFRAME_CLOSED")
+    equal(Pending(),1,"closing the bank schedules one fresh worker")
+    Drain(); dead=false
+    equal(open.bankPaused,nil,"bank close resumes event handling")
+end
+do
+    local before = reads
+    MerchantFrame = {IsShown=function()return true end}
+    open:OnEvent("MERCHANT_SHOW")
+    open.negatives = { [1]={id=100} }
+    open:OnEvent("ITEM_UNLOCKED",0,1)
+    open:OnEvent("BAG_UPDATE_DELAYED")
+    equal(open.negatives,nil,"merchant suppression discards stale results")
+    open.negatives = { [1]={id=100,loaded=true,guid="one",token=12}, [2]={id=101,loaded=true,guid="two",token=13} }
+    open:OnEvent("TOOLTIP_DATA_UPDATE",12)
+    equal(open.negatives[1],nil,"matching metadata retires a paused result")
+    equal(open.negatives[2].id,101,"unrelated confirmed stack survives a merchant visit")
+    C_Item.IsItemDataCachedByID=function() return true end
+    open:OnEvent("ITEM_DATA_LOAD_RESULT",101,true)
+    equal(open.negatives[2].id,101,"duplicate confirmed merchant loads preserve a tokenized result")
+    C_Item.IsItemDataCachedByID=nil
+    open:OnEvent("ITEM_UNLOCKED",0,2)
+    equal(open.negatives,nil,"slot unlock invalidates even a loaded result")
+    equal(reads,before,"merchant pause avoids all slot reads")
+    equal(Pending(),0,"merchant pause starts no worker")
+    open.negatives = { [2]={id=101,loaded=true,guid="two",token=13} }
+    open:OnEvent("BAG_UPDATE_DELAYED")
+    MerchantFrame=nil
+    open:OnEvent("MERCHANT_CLOSED")
+    open:OnEvent("MERCHANT_CLOSED")
+    equal(Pending(),1,"duplicate merchant closes share one wake")
+    open:OnEvent("TOOLTIP_DATA_UPDATE",13)
+    equal(open.negatives[2],nil,"updates during merchant close settling invalidate retained results")
+    dead=true; Drain(); dead=false
+    local enum, kind, link = Enum, GetLootSlotType, GetLootSlotLink
+    Enum={LootSlotType={Item=1,Money=2}}
+    GetLootSlotType=function()return 2 end
+    open.carried={slots={}}
+    loot=1; open:OnEvent("LOOT_READY"); loot=0; open:OnEvent("LOOT_CLOSED")
+    equal(Pending(),0,"known coin-only loot can skip an idle close")
+    GetLootSlotType=function()return 1 end
+    GetLootSlotLink=function()return "|Hitem:123:0|h" end
+    loot=1; open:OnEvent("LOOT_READY"); loot=0; open:OnEvent("LOOT_CLOSED")
+    equal(open.pendingLoot[123],true,"readable item loot targets the settling worker")
+    open:OnEvent("LOOT_CLOSED")
+    local run, delivered = open.Run
+    open.Run=function(_,ids,dirty,pass,hint) delivered=hint end
+    Drain()
+    open.Run=run
+    equal(delivered and delivered[123],true,"duplicate close preserves loot through worker dispatch")
+    equal(open.pendingLoot,nil,"dispatched hint is consumed")
+    open:Cancel()
+    GetLootSlotLink=function()return {secret=true} end
+    loot=1; open:OnEvent("LOOT_READY"); loot=0; open:OnEvent("LOOT_CLOSED")
+    equal(open.pendingLoot,nil,"restricted loot keeps normal fallback")
+    equal(Pending(),1,"unknown loot still checks bags")
+    open:Cancel()
+    Enum, GetLootSlotType, GetLootSlotLink = enum, kind, link
+end
 bankOpen=false;_G.BankPanel.IsVisible=function()return true end
 equal(open:Idle(),false,"a genuinely visible bank child still blocks")
 _G.BankPanel.IsVisible=function()return {secret=true}end
@@ -232,6 +320,16 @@ do
     open:Queue(100)
     open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
     equal(otherReads,0,"a metadata retry mixed with known changes preserves unrelated bags")
+    open:OnEvent("UNIT_SPELLCAST_STOP","player"); Drain()
+    equal(otherReads,0,"cast-only wake skips settled empty bags")
+    open.pendingLoot={}
+    open:OnEvent("LOOT_CLOSED"); Drain()
+    equal(otherReads,0,"coin-only wake skips settled empty bags")
+    open:OnEvent("ITEM_UNLOCKED",0,4); Drain()
+    equal(otherReads,0,"a newly unlocked location targets only its bag")
+    open:OnEvent("ITEM_UNLOCKED",0,4); open:OnEvent("LOOT_CLOSED"); Drain()
+    equal(otherReads>0,true,"unlock alone cannot narrow a separate loot wake")
+    otherReads=0
     local oldEnum = Enum
     Enum = { BagIndex = { Keyring = -1, CharacterBankTab_1 = 6, AccountBankTab_9 = 23 } }
     open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE",-1); open:OnEvent("BAG_UPDATE",23)
@@ -255,6 +353,14 @@ do
     equal(Pending(),1,"loot, settled bags and channel completion share a worker")
     Drain()
     equal(otherReads,0,"overlapping loot events still skip unchanged bags")
+    open.pendingLoot={[101]=true}
+    open:OnEvent("LOOT_CLOSED")
+    open:Queue(100)
+    open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED"); Drain()
+    equal(otherReads,0,"a pending loot retry merges into the settled bag delta")
+    open:Queue(100); open.pendingLoot={[101]=true}; open:OnEvent("LOOT_CLOSED"); Drain()
+    equal(otherReads>0,true,"without bag signals a loot retry still searches all bags")
+    otherReads=0
     open:OnEvent("BAG_UPDATE",0); open:OnEvent("BAG_UPDATE_DELAYED")
     open:OnEvent("UNIT_SPELLCAST_STOP","player")
     Drain()

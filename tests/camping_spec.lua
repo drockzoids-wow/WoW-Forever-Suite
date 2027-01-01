@@ -176,6 +176,13 @@ equal(camping.buttons[1].count.text, "4", "bar shows the combined item count")
 equal(camping.buttons[1].cooldown.duration, 3600, "native item cooldown swipe receives guarded duration")
 equal(camping.bar:GetScript("OnUpdate"), nil, "bar has no idle OnUpdate")
 equal(camping.events.registered.UNIT_AURA, true, "enabled bar observes proximity changes")
+do
+    local first = camping.buttons[1]
+    local write = first.SetAttribute
+    first.SetAttribute = function() error("unchanged camp item rewrote its secure action") end
+    camping.events.OnEvent(nil,"BAG_UPDATE_DELAYED"); Flush()
+    first.SetAttribute = write
+end
 bag[7] = 211527
 camping.events.OnEvent(nil, "BAG_UPDATE_DELAYED"); Flush()
 local action = camping.buttons[1].attributes

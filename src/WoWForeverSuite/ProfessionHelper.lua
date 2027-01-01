@@ -15,7 +15,19 @@ function Helper:Modifier()
     local value = Suite.db and Suite.db.disenchantModifier
     return Suite.IsReadable(value) and type(value) == "string" and keys[value] and value or "alt"
 end
-function Helper:Enabled() return Suite.db and Suite.IsReadable(Suite.db.modifierDisenchant) and Suite.db.modifierDisenchant == true end
+-- Untranslated mage scrolls by item ID, independent of locale and item cache.
+local scrolls = {
+    [211780]=true, [211785]=true, [211786]=true, [211787]=true,
+    [211784]=true, [211853]=true, [211854]=true, [211855]=true,
+    [213543]=true, [213544]=true, [213545]=true, [213546]=true, [213547]=true,
+    [281015]=true, [281016]=true, [281017]=true, [281018]=true,
+}
+local function Enabled(key)
+    return Suite.db and Suite.IsReadable(Suite.db[key]) and Suite.db[key] == true
+end
+function Helper:Enabled()
+    return Enabled("modifierDisenchant") or Enabled("modifierComprehendScroll")
+end
 -- The profession window uses a distinct dialog and API with the same prompt text.
 local replacementAPIs = {
     REPLACE_ENCHANT = "ReplaceEnchant",
@@ -58,8 +70,7 @@ function Helper:Held()
     return true
 end
 function Helper:Eligible(bag, slot)
-    if InCombatLockdown() or not self:Enabled() or not self:Held() or not Int(bag, 0, 5) or not Int(slot, 1, 200)
-        or Read(C_SpellBook and C_SpellBook.IsSpellKnown, 13262) ~= true then return end
+    if InCombatLockdown() or not self:Enabled() or not self:Held() or not Int(bag, 0, 5) or not Int(slot, 1, 200) then return end
     if Read(UnitIsDeadOrGhost, "player") ~= false then return end
     for _, name in ipairs({ "UnitCastingInfo", "UnitChannelInfo" }) do
         local fn = _G[name]
@@ -73,7 +84,14 @@ function Helper:Eligible(bag, slot)
     local info = Read(C_Container and C_Container.GetContainerItemInfo, bag, slot)
     if type(info) ~= "table" or not Int(info.itemID, 1, 10000000) or not Int(info.stackCount, 1, 1000000000)
         or not Suite.IsReadable(info.isLocked) or info.isLocked ~= false then return end
-    if not C_Item or type(C_Item.GetItemInfo) ~= "function" then return end
+    if scrolls[info.itemID] then
+        if Enabled("modifierComprehendScroll") and Read(C_SpellBook and C_SpellBook.IsSpellKnown, 1296017) == true then
+            return info.itemID
+        end
+        return
+    end
+    if not Enabled("modifierDisenchant") or Read(C_SpellBook and C_SpellBook.IsSpellKnown, 13262) ~= true
+        or not C_Item or type(C_Item.GetItemInfo) ~= "function" then return end
     local ok, _, _, quality, _, _, _, _, _, equip, _, _, class = pcall(C_Item.GetItemInfo, info.itemID)
     if not ok or not Int(quality, 2, 4) or not Int(class, 0, 30) or class ~= 2 and class ~= 4
         or not Suite.IsReadable(equip) or type(equip) ~= "string" or equip == "" or equip == "INVTYPE_BODY" or equip == "INVTYPE_TABARD" then return end
@@ -90,6 +108,13 @@ function Helper:Slot(frame)
         frame = Read(frame.GetParent, frame)
     end
 end
+-- Two pieces of gear can share an item ID and still be different items.
+local function GearGUID(bag, slot)
+    local location = Read(ItemLocation and ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+    if not location then return end
+    local guid = Read(C_Item and C_Item.GetItemGUID, location)
+    if type(guid) == "string" and guid ~= "" then return guid end
+end
 function Helper:Hide()
     if InCombatLockdown() then Suite.pending.professionHide = function() self:Hide() end; return end
     if self.button then
@@ -97,17 +122,29 @@ function Helper:Hide()
         for key in pairs(keys) do self.button:SetAttribute(key .. "-type1", nil) end
         self.button:SetAttribute("target-bag", nil); self.button:SetAttribute("target-slot", nil)
     end
-    self.owner, self.bag, self.slot, self.item = nil, nil, nil, nil
+    self.owner, self.bag, self.slot, self.item, self.gearGUID = nil, nil, nil, nil, nil
 end
 function Helper:Refresh()
     if InCombatLockdown() then return end
     if not self:Enabled() or not self:Held() then self:Hide(); return end
     local foci = Read(GetMouseFoci)
     if type(foci) ~= "table" then self:Hide(); return end
-    local owner, bag, slot
-    for _, focus in ipairs(foci) do owner, bag, slot = self:Slot(focus); if owner then break end end
+    local owner, bag, slot, overButton
+    for _, focus in ipairs(foci) do
+        owner, bag, slot = self:Slot(focus)
+        if owner then overButton = focus == self.button; break end
+    end
     local id = owner and self:Eligible(bag, slot)
     if not id or Read(owner.IsShown, owner) ~= true or Read(owner.IsProtected, owner) ~= false then self:Hide(); return end
+    local guid
+    if not scrolls[id] then
+        guid = GearGUID(bag, slot)
+        -- A bag refresh must not silently retarget the active overlay.
+        if not guid or (self.button:IsShown() and self.owner == owner and self.gearGUID ~= guid
+            and (self.gearGUID or overButton)) then
+            self:Hide(); return
+        end
+    end
     local left, bottom, width, height = Read(owner.GetLeft, owner), Read(owner.GetBottom, owner), Read(owner.GetWidth, owner), Read(owner.GetHeight, owner)
     local scale, rootScale = Read(owner.GetEffectiveScale, owner), Read(UIParent.GetEffectiveScale, UIParent)
     for _, number in ipairs({ left or false, bottom or false, width or false, height or false, scale or false, rootScale or false }) do
@@ -116,9 +153,10 @@ function Helper:Refresh()
     if width <= 0 or height <= 0 or scale <= 0 or rootScale <= 0 then self:Hide(); return end
     local ratio = scale / rootScale
     if ratio ~= ratio or ratio <= 0 or ratio > 100000 then self:Hide(); return end
-    self.owner, self.bag, self.slot, self.item = owner, bag, slot, id
+    self.owner, self.bag, self.slot, self.item, self.gearGUID = owner, bag, slot, id, guid
     for key in pairs(keys) do self.button:SetAttribute(key .. "-type1", nil) end
-    self.button:SetAttribute(self:Modifier() .. "-type1", "spell"); self.button:SetAttribute("spell", 13262)
+    self.button:SetAttribute(self:Modifier() .. "-type1", "spell")
+    self.button:SetAttribute("spell", scrolls[id] and 1296017 or 13262)
     self.button:SetAttribute("target-bag", bag); self.button:SetAttribute("target-slot", slot)
     self.button:ClearAllPoints(); self.button:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * ratio, bottom * ratio)
     self.button:SetSize(width * ratio, height * ratio); self.button:Show()
@@ -158,7 +196,8 @@ function Helper:Build()
         if InCombatLockdown() or down then return end
         local owner, bag, slot = self:Slot(self.owner)
         if not self.item or owner ~= self.owner or bag ~= self.bag or slot ~= self.slot
-            or Read(owner and owner.IsShown, owner) ~= true or self:Eligible(self.bag, self.slot) ~= self.item then
+            or Read(owner and owner.IsShown, owner) ~= true or self:Eligible(self.bag, self.slot) ~= self.item
+            or (not scrolls[self.item] and (not self.gearGUID or GearGUID(bag, slot) ~= self.gearGUID)) then
             for key in pairs(keys) do button:SetAttribute(key .. "-type1", nil) end
             button:SetAttribute("target-bag", nil); button:SetAttribute("target-slot", nil)
         end
@@ -169,7 +208,8 @@ function Helper:Build()
         if InCombatLockdown() or not self.item or not GameTooltip or Read(GameTooltip.IsForbidden, GameTooltip) ~= false then return end
         if type(GameTooltip.SetBagItem) ~= "function" then return end
         GameTooltip:SetOwner(button, "ANCHOR_RIGHT"); GameTooltip:SetBagItem(self.bag, self.slot)
-        GameTooltip:AddLine("Modifier-click: Disenchant (destroys this item)", 0.41, 0.84, 0.75); GameTooltip:Show()
+        local action = scrolls[self.item] and "Comprehend Scroll" or "Disenchant (destroys this item)"
+        GameTooltip:AddLine(self:Modifier():upper() .. "-left-click: " .. action, 0.41, 0.84, 0.75); GameTooltip:Show()
     end)
     return true
 end

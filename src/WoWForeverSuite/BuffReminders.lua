@@ -53,10 +53,18 @@ function Extra:Due(seconds, reason)
     end
     if Suite.CountActivity then Suite.CountActivity("buffDue_" .. (reason or "Aura")) end
 end
-function Extra:AuraRecord(aura)
-    return { name = aura.name, id = aura.spellId,
-        duration = Number(aura.duration) and aura.duration or nil,
-        expiry = Number(aura.expirationTime) and aura.expirationTime or nil }
+function Extra:AuraRecord(aura, previous)
+    local duration = Number(aura.duration) and aura.duration or nil
+    local expiry = Number(aura.expirationTime) and aura.expirationTime or nil
+    -- Callers have validated the public name and spell ID. Share only
+    -- immutable fields after re-reading timing, including same-ID renewals.
+    if previous and previous.name == aura.name and previous.id == aura.spellId
+        and previous.duration == duration and previous.expiry == expiry then
+        if Suite.CountActivity then Suite.CountActivity("buffTimingReuse") end
+        return previous
+    end
+    if Suite.CountActivity then Suite.CountActivity("buffTimingBuild") end
+    return { name = aura.name, id = aura.spellId, duration = duration, expiry = expiry }
 end
 function Extra:Presence(family, auras)
     if not auras then return end
@@ -575,7 +583,8 @@ function Extra:OnEvent(event)
     if self:IsCooldownEvent(event) then
         if Suite.CountActivity then Suite.CountActivity("cooldown_" .. event) end
         if not ActiveCombat() then return end
-        -- Keep the first update immediate and sample the final state of a burst.
+        -- Keep isolated notifications immediate. Give adjacent action,
+        -- bag and spell events a common trailing read within 50 ms.
         local now = not self.cooldownTimer and Call(GetTime)
         local bagOnly = event == "BAG_UPDATE_COOLDOWN"
         local actionOnly = event == "ACTIONBAR_UPDATE_COOLDOWN"
@@ -588,7 +597,8 @@ function Extra:OnEvent(event)
             self.cooldownActionOnly = self.cooldownActionOnly and actionOnly
             if Suite.CountActivity then Suite.CountActivity("cooldownMerged") end
         elseif Number(now) and Number(self.lastCooldown) and now >= self.lastCooldown
-            and now - self.lastCooldown < 0.05 and C_Timer and C_Timer.NewTimer then
+            and now - self.lastCooldown < 0.075 and C_Timer and C_Timer.NewTimer then
+            if Suite.CountActivity and now - self.lastCooldown >= 0.05 then Suite.CountActivity("cooldownAdjacentFold") end
             self.cooldownBagOnly, self.cooldownActionOnly = bagOnly, actionOnly
             self.cooldownSpell = not bagOnly and not actionOnly
             local timer
@@ -600,10 +610,12 @@ function Extra:OnEvent(event)
                 local actionsOnly = self.cooldownActionOnly
                 local mixed = not itemsOnly and not actionsOnly and not self.cooldownSpell
                 self.cooldownBagOnly, self.cooldownActionOnly, self.cooldownSpell = nil, nil, nil
+                if Suite.CountActivity then Suite.CountActivity("cooldownTrailingPass") end
                 self:UpdateCombatCooldowns(true, false, itemsOnly, actionsOnly, mixed)
             end)
             self.cooldownTimer = timer
         else
+            if Suite.CountActivity then Suite.CountActivity("cooldownImmediatePass") end
             self.lastCooldown = now
             self:UpdateCombatCooldowns(true, false, bagOnly, actionOnly)
         end

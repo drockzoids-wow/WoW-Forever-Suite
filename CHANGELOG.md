@@ -1,5 +1,24 @@
 # Forever Suite
 
+## 1.0.47 — January 1, 2027
+
+- Modifier-click Disenchant cancels if the highlighted piece of gear was replaced, even by another copy of the same item, or if its identity cannot be verified.
+- In Chat, enable Auto-thanks to whisper a thank-you and send a random emote to players outside your group who buff you. It works outside combat, at most once per player every ten minutes.
+- Automatic Food uses XP food until Well Fed, then switches to mage food while the buff lasts. Automatic Drink prefers mage water. Manual selections take priority.
+- What's New links open the relevant settings and highlight individual controls.
+- Item levels combine repeated updates while bags are rearranged. Combined bags reuse the header layout while its geometry stays stable.
+- Follow Windows audio device no longer restarts sound on every instance transition. Automatic device switching and Sync now remain available.
+- After combat, the Suite updates changed borders and spreads item labels and skin updates across frames.
+- The Deeprun Tram timer now appears throughout the zone and shows which side has the next tram at the nearer station. A tram already boarding takes priority.
+- Mages can enable modifier-click Comprehend Scroll under Professions. It shares the Disenchant modifier and works independently.
+- Item levels now discover buttons in batches. Talent Planner spreads its initial setup across frames, and transport timers combine rapid movement updates during combat.
+- Training Planner reuses spell details and combines trainer updates. Some window updates now run across several frames after combat.
+- Low bag space alert lists eligible stacks by total vendor value. Shift-left-click destroys the cheapest stack immediately without a Suite confirmation. Plain left-click does nothing.
+- Reduced repeat scans after casts, coin pickups and merchant visits. Bag Space and Inventory share more checks. Buff reminders, supply lists and training updates reuse unchanged information.
+- Fixed repeated loot closures discarding Auto Open's item list. Reduced duplicate work during combat, quest movement and window updates.
+- Auto Open now shares more bag checks after looting and pauses during merchant visits. Reduced repeated work for item levels, supply macros, camping, buff reminders and talent displays.
+- Reduced repeated checks during bank and bag updates, shortcut changes and minimap refreshes. Talent Builds waits until the talent tab is visible to create its controls.
+
 ## 1.0.46 — December 28, 2026
 
 - **Contacts** now opens in a compact layout. Browse guild rosters across characters, scroll with the mouse wheel or scrollbar, and open the editor from Contacts or Send Mail.

@@ -64,7 +64,7 @@ Catalog.sections = {
     unitframes = { [1] = "Health Bars", [2] = "Target Threat", [3] = "Nameplates" }, mail = { [1] = "Recipients", [4] = "Mail Deadlines" }, meters = { [1] = "Damage Meters" },
     audio = { [1] = "Output Device" },
     leveling = { [1] = "Leveling Tracker", [3] = "Header Controls", [5] = "Session & Position" },
-    professions = { [1] = "Disenchant", [3] = "Enchanting", [4] = "Leveling Guides" },
+    professions = { [1] = "Bag Shortcuts", [4] = "Enchanting", [5] = "Leveling Guides" },
     training = { [1] = "Training Planner", [3] = "Automatic Opening" },
     talents = { [1] = "Talent Build Planner" },
 }
@@ -80,7 +80,7 @@ local extras = {
     { page = "profiles", key = "settingsProfiles", label = "Settings and layout profiles", target = "profilePanel", words = "default shared personal character overrides copy rename switch setup" },
     { page = "characters", key = "inventoryBrowser", label = "Browse recorded inventory", target = "characterPanel", words = "items owners bags bank shared snapshots dates favorites saved searches" },
     { page = "castbars", key = "castbarSizes", label = "Castbar sizes and preview", target = "castbarPanel", words = "player target focus casting width height resize preview match matching manual" },
-    { page = "professions", key = "disenchantModifier", label = "Disenchant modifier key", words = "alt ctrl shift enchanting profession" },
+    { page = "professions", key = "disenchantModifier", label = "Profession modifier key", words = "alt ctrl shift disenchant enchanting profession comprehend scroll" },
     { page = "actionbars", key = "shortKeybinds", label = "Short keybind labels", target = "keybindControls.shortKeybinds", words = "bindings shortcuts abbreviations" },
     { page = "actionbars", key = "keybindFontStyle", label = "Custom keybind font", target = "keybindControls.keybindFontStyle" },
     { page = "actionbars", key = "keybindFont", label = "Keybind font", target = "keybindControls.font", words = "typeface text" },
@@ -95,6 +95,7 @@ local extras = {
     { page = "bars", key = "progressBarHeight", label = "Progress bar height", target = "progressFields.progressBarHeight.input" },
     { page = "bars", key = "progressReset", label = "Reset progress bar size", target = "progressControls.reset.button" },
     { page = "worldmap", key = "mapRevealOpacity", label = "Unexplored map opacity", target = "mapOpacitySlider", words = "reveal fog transparency terrain" },
+    { page = "chat", key = "autoThanks", label = "Auto-thank players for buffs", target = "autoThanksToggle", words = "auto-thanks thanks thank you whisper emote love cheer random strangers social blessings" },
     { page = "chat", key = "chatHistory", label = "Remember chat history", target = "chatHistoryToggle", words = "reload login logout conversation saved messages persist" },
     { page = "chat", key = "chatHistoryClear", label = "Clear saved chat history", target = "chatHistoryClear" },
     { page = "chat", key = "chatStyle", label = "Suite chat style", target = "chatApply", words = "enable disable restore copy text messages" },
@@ -120,6 +121,7 @@ local synonyms = { characterDashboard = "recorded characters dashboard alts mone
     professionLeveling = "profession leveling levelling guide flyout wow professions blacksmithing alchemy engineering enchanting tailoring leatherworking herbalism mining skinning cooking fishing first aid camping lockpicking materials trainers hide done stocked shortages enough green check collapse expand automatic steps select recipe click",
     professionLevelingAutoRecipe = "profession leveling levelling auto automatic select recipe current step skill up manual crafting",
     chatShortcuts = "slash commands hotkeys kb quick keybinding edit mode binds macros cal calendar settings addons rl reload",
+    modifierComprehendScroll = "mage comprehension decipher untranslated scrolls alt ctrl shift",
     autoReplaceEnchant = "profession enchanting enchanter override overwrite replace existing enchant confirmation yes trade",
     minimapStats = "performance fps ping latency", showLatency = "ping connection", windowTools = "move drag position resize scale",
     merchantBulkBuy = "vendor merchant shift click bulk buy quantity stacks one time",
@@ -167,7 +169,7 @@ function Catalog:Configure(pages)
     pages.windows.description = "Move supported windows, save their layout and restore it when needed."
     pages.bags = { title = "Bags & bank", description = "Bag tools and recorded inventory, together in one place.", rows = {
         old[5], old[3], old[4],
-        { key = "bagSpaceAlert", label = "Low bag space alert", help = "At two free regular bag slots or fewer, offer the cheapest gray or white stack.\nUses vendor value; left-click to confirm discarding, right-click to blacklist." },
+        { key = "bagSpaceAlert", label = "Low bag space alert", help = "At two free regular bag slots or fewer, offer the cheapest gray or white stack.\nShift-left-click destroys it immediately. Right-click blacklists the item type." },
         { action = "bagSpaceReset", label = "Clear trash blacklist", help = "Allow blacklisted item types to be suggested again on every character.\nQuest items and items with no vendor sale value are always skipped." },
         { key = "autoOpenContainers", label = "Auto-open bag containers", help = "Open loot containers, including clams, one at a time with a free regular bag slot.\nPauses in combat and at vendors, banks or mail. Uses your normal loot settings." },
         { key = "reverseCombinedBags", label = "Reverse combined bag order", help = "Show equipped bags first and the backpack last in the combined bag.\nKeeps each bag's slot order. Changing this choice waits until combat ends." },

@@ -51,6 +51,28 @@ do
         equal(tracked[button], nil, "native or unreadable frames cannot become discovered item buttons")
     end
     equal(visibilityReads, 2, "only item candidates with readable access reach visibility queries")
+    local timer, lock = C_Timer, InCombatLockdown
+    C_Timer = { NewTimer = function(_, callback) return { callback = callback, Cancel = function() end } end }
+    local batch = {}
+    for i = 1, 513 do batch[i] = { index = i } end
+    batch[513] = good
+    EnumerateFrames = function(prev)
+        if prev ~= good then return batch[prev and prev.index + 1 or 1] end
+    end
+    tracked[good] = nil
+    items:ScanVisible(true)
+    equal(tracked[good], nil, "large discovery yields before the final frame")
+    local stale = items.frameWork.timer
+    items:CancelFrameScan(); stale.callback()
+    equal(tracked[good], nil, "cancelled discovery cannot resume")
+    items:ScanVisible(true)
+    InCombatLockdown = function() return true end
+    items.frameWork.timer.callback()
+    equal(tracked[good], nil, "combat pauses discovery")
+    InCombatLockdown = lock
+    Suite.pending.itemFrameScan(); Suite.pending.itemFrameScan = nil
+    equal(tracked[good], true, "discovery resumes after combat")
+    C_Timer = timer
     items.buttons = { [good] = {}, [hidden] = {}, [forbidden] = {}, [rejected] = {} }
     items.Update = function(_, button) updated[button] = true end
     items:Refresh()

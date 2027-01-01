@@ -66,6 +66,28 @@ local function Read(callback, ...)
 end
 
 -- Suite-owned list presentation, independent of the optional item-level overlay.
+-- Both supplies and Auto Open validate successful duplicate notifications.
+-- Share one positive answer across two different consumers in the same
+-- frame. Never reuse a negative, unknown, or same-consumer result.
+local lastID, lastTime, lastOwner, lastReader
+function Items:ConfirmLoad(id, owner)
+    local reader = C_Item and C_Item.IsItemDataCachedByID
+    local now = GetTime and GetTime()
+    if not Number(id) or not Number(now) or type(reader) ~= "function" then
+        lastID = nil
+        return Number(id) and Read(reader, id) == true
+    end
+    if lastID == id and lastTime == now and lastOwner ~= owner and lastReader == reader then
+        lastID = nil
+        if Suite.CountWork then Suite.CountWork("sharedLoadChecks") end
+        return true
+    end
+    lastID = nil
+    if Read(reader, id) ~= true then return false end
+    lastID, lastTime, lastOwner, lastReader = id, now, owner, reader
+    return true
+end
+
 function Items:Icon(id)
     if not Number(id) or id < 1 or id > 2147483647 or id % 1 ~= 0 then return 134400, false end
     local icon = C_Item and Read(C_Item.GetItemIconByID, id)
@@ -180,6 +202,10 @@ function Items:Resolve(button, record)
         if not item and C_Container.GetContainerItemInfo then
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if not Suite.IsReadable(info) then return nil end
+            if info == nil then
+                record.emptyBag, record.emptySlot = bag, slot
+                record.emptyTime = GetTime and GetTime()
+            end
             if type(info) == "table" and Suite.IsReadable(info.itemID) then item = info.itemID end
         end
         return item, nil, bag, slot
@@ -207,9 +233,30 @@ function Items:Resolve(button, record)
     return record.item
 end
 
+-- A single queued job replaces per-button closures. Resolve each button
+-- live, and let the core scheduler release one small batch per timer.
+local function FlushLabels()
+    local pending = Items.pendingLabels
+    if not pending then return end
+    local limit = C_Timer and type(C_Timer.After) == "function" and 12 or math.huge
+    local count = 0
+    for button, record in pairs(pending) do
+        pending[button] = nil
+        if Items.buttons[button] == record then
+            if Suite.CountActivity then Suite.CountActivity("itemDeferredRun") end
+            Suite.RunOperation("itemLabel", Items.Update, Items, button, record)
+        end
+        count = count + 1
+        if count >= limit then break end
+    end
+    if Suite.CountWork then Suite.CountWork("itemLabelBatches") end
+    if next(pending) then Suite.pending.itemLabels = FlushLabels
+    else Items.pendingLabels = nil end
+end
+
 function Items:Update(button, record, reason)
     if not self:UsableFrame(button) then return end
-    record.waiting = nil
+    record.waiting, record.emptyBag, record.emptySlot, record.qualityPending = nil, nil, nil, nil
     if not Suite.db or not Suite.db.itemLevels then
         record.cachedLink, record.info = nil, nil
         if record.level then record.level:SetText("") end
@@ -221,22 +268,20 @@ function Items:Update(button, record, reason)
             Suite.CountActivity(button.GetBankTabID and "itemDeferredBank" or button.GetBagID and "itemDeferredBag"
                 or button.GetItemLocation and "itemDeferredLocation" or "itemDeferredOther")
         end
-        if Suite.pending[button] then
-            if Suite.CountActivity then Suite.CountActivity("itemDeferredMerged") end
-            return
-        end
-        Suite.pending[button] = function()
-            if Suite.CountActivity then Suite.CountActivity("itemDeferredRun") end
-            self:Update(button, record)
-        end
+        self.pendingLabels = self.pendingLabels or {}
+        if self.pendingLabels[button] and Suite.CountActivity then Suite.CountActivity("itemDeferredMerged") end
+        self.pendingLabels[button] = record
+        if not Suite.pending.itemLabels then Suite.AfterCombat("itemLabels", FlushLabels) end
         return
     end
+    if self.pendingLabels then self.pendingLabels[button] = nil end
     local item, location, bag, slot = self:Resolve(button, record)
     -- A native bag refresh can reach this button via quality, container and
     -- delayed callbacks. The button cache requires the same link and physical slot.
     if not Suite.IsReadable(item) or not item then
+        if record.level and record.displayed then record.level:SetText("")
+        elseif Suite.CountActivity then Suite.CountActivity("itemEmptyWriteSkip") end
         record.cachedLink, record.info, record.displayed = nil, nil, nil
-        if record.level then record.level:SetText("") end
         if Suite.CountActivity then Suite.CountActivity("itemEmptySkip") end
         return
     end
@@ -260,13 +305,17 @@ function Items:Update(button, record, reason)
         links = self.frameLinks
     end
     local info
+    if hit and record.displayed == false then
+        if Suite.CountActivity then Suite.CountActivity("itemNonGearHit") end
+        if Suite.CountWork then Suite.CountWork("itemCacheHits"); Suite.CountWork("itemDuplicates") end
+        return
+    end
     if hit then
         info = record.info
         if Suite.CountActivity then Suite.CountActivity("itemSameSlot") end
         if Suite.CountWork then Suite.CountWork("itemCacheHits") end
     else
         record.cachedLink, record.info = nil, nil
-        if record.level then record.level:SetText("") end
         info = links and links[item]
         if info then
             if Suite.CountActivity then Suite.CountActivity("itemLinkReuse") end
@@ -304,6 +353,7 @@ function Items:Update(button, record, reason)
             if Number(current) and current > 0 then level = current end
         end
     end
+    if not gear and record.level and record.displayed then record.level:SetText("") end
     if hit and record.displayed == level then
         if Suite.CountWork then Suite.CountWork("itemDuplicates") end
         return
@@ -340,13 +390,17 @@ local function WaitingForBank(frame)
 end
 
 local function BagChanged(button, record, bags)
-    if record.waiting or not record.cachedLink then return true end
+    if record.waiting or not record.cachedLink and not (bags and record.emptyBag) then return true end
     local bag, slot
     if button.GetBankTabID and button.GetContainerSlotID then
         bag, slot = button:GetBankTabID(), button:GetContainerSlotID()
     elseif button.GetBagID and button.GetID then
         bag, slot = button:GetBagID(), button:GetID()
     else return true end
+    if bags and Number(bag) and Number(slot) and bag == record.emptyBag and slot == record.emptySlot and not bags[bag] then
+        if Suite.CountActivity then Suite.CountActivity("itemUnchangedEmptyBag") end
+        return false
+    end
     if not Number(bag) or not Number(slot) or bag ~= record.bag or slot ~= record.slot then return true end
     if bags and not bags[bag] then return false end
     -- A link alone cannot establish the current level of an equipment instance.
@@ -355,10 +409,37 @@ local function BagChanged(button, record, bags)
     return not Suite.IsReadable(link) or link ~= record.cachedLink
 end
 
+function Items:BeginBagSort()
+    if Suite.db.itemLevels and GetTime then
+        local now = GetTime()
+        if Number(now) then self.sortAt = now end
+    end
+end
+
+-- During a rearrangement, native quality callbacks can repeat for the same
+-- slot before the final link is known. Keep a single live read pending.
+local function DeferQuality(record)
+    if not Suite.db.itemLevels or not C_Timer or type(C_Timer.NewTimer) ~= "function"
+        or (record.windowKind ~= "CombinedBags" and record.windowKind ~= "IndividualBags") then return false end
+    local now = GetTime and GetTime()
+    local sameEmpty = record.emptyBag and Number(now) and Number(record.emptyTime) and now == record.emptyTime
+    local sorting = Items.sortAt and Number(now) and now >= Items.sortAt and now - Items.sortAt < 0.2
+    if not (record.qualityPending or sameEmpty or sorting or (Items.burst or 0) >= 4) then return false end
+    if not record.qualityPending then
+        record.qualityPending = true
+        if record.displayed and record.level then record.level:SetText(""); record.displayed = nil end
+        Items.qualityRefresh = true
+        if not Items.refreshTimer then Items:QueueRefresh() end
+    end
+    if Suite.CountActivity then Suite.CountActivity(sameEmpty and "itemEmptyFold" or "itemQualityFold") end
+    return true
+end
+
 -- A native quality update and its container refresh often visit the same
 -- slot within the existing cache window. Keep gear, empty, changed and pending slots live.
 local function HookUpdate(button, record, source)
     if Suite.CountActivity then Suite.CountActivity(source) end
+    if source == "itemHookQuality" and Items:UsableFrame(button) and DeferQuality(record) then return end
     if record.cachedLink and record.info and not Items:IsEquipment(record.info) and GetTime then
         local now = GetTime()
         if Number(now) and now >= record.checked and now - record.checked < 0.2
@@ -377,19 +458,28 @@ function Items:Track(button, item, supplied, discoverOnly, source, windowKind)
     if not record then
         record = {}
         self.buttons[button] = record
-        if button.SetItemButtonQuality then hooksecurefunc(button, "SetItemButtonQuality", function(_, _, newItem)
-            record.item = nil
-            if Suite.IsReadable(newItem) then record.item = newItem end
-            HookUpdate(button, record, "itemHookQuality")
-        end) end
+        -- Some buttons inherit the already hooked mixin verbatim. Copies
+        -- made before the hook and local overrides still need a direct hook.
+        if button.SetItemButtonQuality and button.SetItemButtonQuality == self.hookedQuality then
+            if Suite.CountActivity then Suite.CountActivity("itemInheritedQuality") end
+        elseif button.SetItemButtonQuality then
+            record.qualityHook = true
+            hooksecurefunc(button, "SetItemButtonQuality", function(_, _, newItem)
+                record.item = nil
+                if Suite.IsReadable(newItem) then record.item = newItem end
+                HookUpdate(button, record, "itemHookQuality")
+            end)
+        end
         if button.Reset then hooksecurefunc(button, "Reset", function()
+            record.emptyBag, record.emptySlot = nil, nil
             record.item, record.cachedLink, record.info = nil, nil, nil
             HookUpdate(button, record, "itemHookReset")
         end) end
         button:HookScript("OnShow", function() HookUpdate(button, record, "itemHookShow") end)
         button:HookScript("OnHide", function()
             record.cachedLink, record.info, record.checked, record.displayed = nil, nil, nil, nil
-            record.bag, record.slot = nil, nil
+            record.bag, record.slot, record.emptyBag, record.emptySlot = nil, nil, nil, nil
+            record.qualityPending, record.emptyTime = nil, nil
             if record.level then record.level:SetText("") end
         end)
     end
@@ -451,31 +541,106 @@ function Items:ScanContainers(discoverOnly)
     self:VisitContainer(BankFrame and BankFrame.BankPanel or BankPanel, false, discoverOnly)
 end
 
-function Items:ScanVisible(discoverOnly)
-    if InCombatLockdown() then return end
-    self:ScanContainers(discoverOnly)
-    if not EnumerateFrames then return end
-    local frame = EnumerateFrames()
+-- Discover arbitrary addon buttons without walking the entire UI in one frame.
+-- Container updates stay synchronous. A later batch paints its own discoveries
+-- because the caller's initial full refresh has already happened.
+function Items:ScanFrameBatch(previous, discoverOnly)
+    local canYield = C_Timer and type(C_Timer.NewTimer) == "function"
+    local visited, found = 0, 0
+    local frame
+    if previous then frame = EnumerateFrames(previous) else frame = EnumerateFrames() end
     while Suite.IsReadable(frame) and frame do
-        -- Native aura widgets also appear here. Establish item capabilities
-        -- before asking about visibility, which can remain secret out of combat.
+        visited = visited + 1
         if self:UsableFrame(frame) and type(frame.SetItemButtonQuality) == "function"
             and (type(frame.GetItemLink) == "function" or type(frame.GetItemLocation) == "function" or type(frame.GetBagID) == "function")
-            and self:VisibleFrame(frame) then self:Track(frame, nil, false, discoverOnly) end
+            and Read(frame.IsVisible, frame) == true then
+            found = found + 1
+            self:Track(frame, nil, false, discoverOnly)
+        end
+        if canYield and visited >= 512 then
+            local work = { cursor = frame }
+            self.frameWork = work
+            work.timer = C_Timer.NewTimer(0.01, function()
+                if self.frameWork ~= work then return end
+                Suite.AfterCombat("itemFrameScan", function()
+                    if self.frameWork ~= work then return end
+                    self.frameWork = nil
+                    if Suite.db.itemLevels and EnumerateFrames then self:ScanFrameBatch(work.cursor) end
+                end)
+            end)
+            break
+        end
         frame = EnumerateFrames(frame)
+    end
+    if Suite.CountWork then
+        Suite.CountWork("itemFrameBatches")
+        Suite.CountWork("itemFramesVisited", visited)
+        Suite.CountWork("itemFrameCandidates", found)
     end
 end
 
-function Items:Refresh(loaded, bagRefresh, bags)
-    if Suite.CountWork then Suite.CountWork(bagRefresh and "itemBagRefreshes" or loaded and "itemTargetedRefreshes" or "itemFullRefreshes") end
+function Items:CancelFrameScan()
+    Suite.pending.itemFrameScan = nil
+    if self.frameWork then self.frameWork.timer:Cancel(); self.frameWork = nil end
+end
+
+function Items:ScanVisible(discoverOnly)
+    if InCombatLockdown() then return end
+    self:CancelFrameScan()
+    self:ScanContainers(discoverOnly)
+    if EnumerateFrames then self:ScanFrameBatch(nil, discoverOnly) end
+end
+
+function Items:Refresh(loaded, bagRefresh, bags, qualityOnly)
+    if Suite.CountWork then Suite.CountWork(qualityOnly and "itemQualityRefreshes" or bagRefresh and "itemBagRefreshes" or loaded and "itemTargetedRefreshes" or "itemFullRefreshes") end
     for button, record in pairs(self.buttons) do
-        if (not loaded or record.waiting == true or loaded[record.waiting]) and self:VisibleFrame(button) then
-            if not bagRefresh or BagChanged(button, record, bags) then
-                if Suite.CountActivity then Suite.CountActivity(bagRefresh and "itemPassBag" or loaded and "itemPassLoad" or "itemPassFull") end
+        if (record.qualityPending or not qualityOnly and (not loaded or record.waiting == true or loaded[record.waiting]))
+            and self:VisibleFrame(button) then
+            if record.qualityPending or not bagRefresh or BagChanged(button, record, bags) then
+                if Suite.CountActivity then Suite.CountActivity(qualityOnly and "itemPassQuality" or bagRefresh and "itemPassBag" or loaded and "itemPassLoad" or "itemPassFull") end
                 self:Update(button, record, bagRefresh and "itemFromBags" or loaded and "itemFromLoad" or "itemFromRefresh")
             elseif Suite.CountWork then Suite.CountWork("itemUnchangedSlots") end
         end
     end
+end
+
+function Items:QueueRefresh()
+    if self.refreshTimer then
+        if Suite.CountActivity then Suite.CountActivity("itemRefreshMerged") end
+        return
+    end
+    self.refreshTimer = C_Timer.NewTimer(0.1, function()
+        self.refreshTimer = nil
+        self.burst = nil
+        local qualityOnly = self.qualityRefresh and not (self.bagRefresh or self.fullRefresh or self.equipmentRefresh or self.loaded)
+        self.qualityRefresh = nil
+        if qualityOnly then
+            self:Refresh(nil, false, nil, true)
+            return
+        end
+        self.unidentified = nil
+        local loaded = self.loaded
+        local equipmentOnly = self.equipmentRefresh and not (self.fullRefresh or self.bagRefresh or loaded)
+        if self.equipmentRefresh then
+            if Suite.CountActivity then Suite.CountActivity(equipmentOnly and "itemEquipmentOnly" or "itemEquipmentMerged") end
+            self.fullRefresh, self.equipmentRefresh = true, nil
+        end
+        local bagRefresh, bags = self.bagRefresh and not self.fullRefresh, self.pendingBags
+        if self.allBags or self.unknownBag then bags = nil end
+        if self.bagRefresh then self.pendingBags, self.unknownBag = nil, nil end
+        if self.fullRefresh or self.bagRefresh then loaded = nil end
+        self.bagRefresh, self.allBags = nil, nil
+        self.loaded, self.fullRefresh = nil, nil
+        if self.scanQueued then
+            self.scanQueued = nil
+            Suite.AfterCombat("itemScan", function() self:Initialize(); self:ScanVisible(true); self:Refresh() end)
+        else
+            -- An equipment change alone needs new comparisons for tracked buttons.
+            -- Container discovery still runs on any accompanying bag change.
+            if not loaded and not equipmentOnly then self:ScanContainers(true) end
+            self:Refresh(loaded, bagRefresh, bags)
+        end
+    end)
 end
 
 function Items:Initialize()
@@ -486,6 +651,7 @@ function Items:Initialize()
     if ItemButtonMixin and self.qualityMixin ~= ItemButtonMixin and type(ItemButtonMixin.SetItemButtonQuality) == "function" then
         hooksecurefunc(ItemButtonMixin, "SetItemButtonQuality", function(button, _, item) self:Track(button, item, true) end)
         self.qualityMixin = ItemButtonMixin
+        self.hookedQuality = ItemButtonMixin.SetItemButtonQuality
     end
     if self.initialized then return end
     self.initialized = true
@@ -506,6 +672,8 @@ function Items:Initialize()
             if Suite.CountActivity then Suite.CountActivity("itemWorldEntry") end
             return
         elseif event == "BAG_UPDATE" then
+            self.burst = (self.burst or 0) + 1
+            if self.unknownBag then return end
             if Number(itemID) and itemID >= 0 and itemID % 1 == 0 then
                 self.pendingBags = self.pendingBags or {}
                 self.pendingBags[itemID] = true
@@ -513,6 +681,7 @@ function Items:Initialize()
             return
         elseif event == "BAG_UPDATE_DELAYED" then
             self.bagRefresh = true
+            if (self.burst or 0) >= 4 and Suite.CountActivity then Suite.CountActivity("itemBurstSettled") end
             if self.unknownBag or not self.pendingBags then self.allBags = true end
         elseif event == "GET_ITEM_INFO_RECEIVED" then
             local needed = Number(itemID) and (not (C_Item and C_Item.GetItemInfoInstant and C_Item.RequestLoadItemDataByID)
@@ -521,6 +690,13 @@ function Items:Initialize()
             if not needed then return end
             -- Anonymous waiters already match every targeted pass. Keep
             -- only requested IDs when the native request API is available.
+            if self.fullRefresh or self.bagRefresh then
+                -- The queued scan includes every visible waiter even for
+                -- unchanged bags. Do not build a second loaded-ID set.
+                self.requested[itemID] = nil
+                if Suite.CountActivity then Suite.CountActivity("itemLoadCovered") end
+                return
+            end
             self.loaded = self.loaded or {}
             if self.requested[itemID] or not (C_Item and C_Item.GetItemInfoInstant and C_Item.RequestLoadItemDataByID) then
                 self.loaded[itemID] = true
@@ -530,35 +706,7 @@ function Items:Initialize()
         else self.fullRefresh = true end
         if Suite.CountWork then Suite.CountWork("itemTrigger_" .. event) end
         if event == "ADDON_LOADED" then self.scanQueued = true end
-        if self.refreshTimer then
-            if Suite.CountActivity then Suite.CountActivity("itemRefreshMerged") end
-            return
-        end
-        self.refreshTimer = C_Timer.NewTimer(0.1, function()
-            self.refreshTimer = nil
-            self.unidentified = nil
-            local loaded = self.loaded
-            local equipmentOnly = self.equipmentRefresh and not (self.fullRefresh or self.bagRefresh or loaded)
-            if self.equipmentRefresh then
-                if Suite.CountActivity then Suite.CountActivity(equipmentOnly and "itemEquipmentOnly" or "itemEquipmentMerged") end
-                self.fullRefresh, self.equipmentRefresh = true, nil
-            end
-            local bagRefresh, bags = self.bagRefresh and not self.fullRefresh, self.pendingBags
-            if self.allBags or self.unknownBag then bags = nil end
-            if self.bagRefresh then self.pendingBags, self.unknownBag = nil, nil end
-            if self.fullRefresh or self.bagRefresh then loaded = nil end
-            self.bagRefresh, self.allBags = nil, nil
-            self.loaded, self.fullRefresh = nil, nil
-            if self.scanQueued then
-                self.scanQueued = nil
-                Suite.AfterCombat("itemScan", function() self:Initialize(); self:ScanVisible(true); self:Refresh() end)
-            else
-                -- An equipment change alone needs new comparisons for tracked buttons.
-                -- Container discovery still runs on any accompanying bag change.
-                if not loaded and not equipmentOnly then self:ScanContainers(true) end
-                self:Refresh(loaded, bagRefresh, bags)
-            end
-        end)
+        self:QueueRefresh()
     end)
 end
 
@@ -578,8 +726,11 @@ function Items:Apply()
         if self.refreshTimer then self.refreshTimer:Cancel(); self.refreshTimer = nil end
         self.scanQueued, self.loaded, self.fullRefresh, self.equipmentRefresh = nil, nil, nil, nil
         self.pendingBags, self.unknownBag, self.bagRefresh, self.allBags = nil, nil, nil, nil
+        self.burst, self.sortAt, self.qualityRefresh = nil, nil, nil
+        for _, record in pairs(self.buttons) do record.qualityPending = nil end
+        self:CancelFrameScan()
         Suite.pending.itemScan = nil
-        for button in pairs(self.buttons) do Suite.pending[button] = nil end
+        Suite.pending.itemLabels, self.pendingLabels = nil, nil
     end
     if enabled and not self.wasEnabled then Suite.AfterCombat("itemScan", function() self:ScanVisible() end) end
     self.wasEnabled = enabled

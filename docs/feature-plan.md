@@ -1,5 +1,31 @@
 # Forever Suite feature plan
 
+## Food and drink restocking
+
+Keep carried manual selections first. Automatic FS Drink switches to usable mage water even while the previous drink remains stocked. Automatic FS Food prefers XP food until Well Fed is active, then uses available mage food. Without mage food, keep the existing ranking. Buff expiry restores XP priority. Preserve existing fallback choices and macro slots.
+
+## 1.0.47 development
+
+Modifier-click Disenchant requires the same gear instance at hover and click. Leave the shortcut inactive when a GUID cannot be read. Comprehend Scroll retains its independent spell and item checks.
+
+What's New points to the new Chat and Professions options, the changed bag-space gesture, tram, audio, Auto-open and item level controls, Macro Builder and Support. Opening an update reveals its setting without toggling it.
+
+Add a default-off Comprehend Scroll bag shortcut under Professions. It shares the saved Alt/Ctrl/Shift choice with Disenchant. Either shortcut can be used alone.
+
+Low bag space alert ranks eligible gray and white stacks by total vendor value. Shift-left-click destroys only the cheapest stack without a Suite confirmation. Plain clicks do nothing. Right-click still blacklists the item type. Scroll the tooltip for additional stacks.
+
+Chat adds optional auto-thanks, independent of styling, history and buff reminders. For new class buffs from passersby, automatically whisper a short thank-you, then randomly /thank, /love or /cheer that caster. Keep caster names, spell names, ranks and links out of the whisper body. Preserve the autoThanks profile flag. Each of 15 themes has ten jokes. Emphasize what the buff just changed or what the player can finally do. Shared lines should convey the immediate boost without assuming a particular class. Draw five themed messages for every shared line from a pool of 32. Skip combat, uncertain identities and both home and instance group members. Limit attempts to once per caster per ten minutes and once overall per five seconds during the session.
+
+For r27, keep automatic sorting enabled for comparison. Time requests, flag quiet reopenings and distinguish loot, equipment, ordinary opening and merchant activity near large bursts. Keep both profiling modes. Combine repeated bag quality reads, share confirmed item-load checks and reuse stable combined-bag header geometry. Preserve live equipment levels, keep rules, cursor safety and native menus.
+
+For r26, preserve the CPU and memory comparison modes. Test instance transitions with audio following enabled, real output switches, rapid combat re-entry and mass item updates. Keep audio timing, loading phases and anonymous warning records development-only. Limit border work to pending objects unless the palette changed.
+
+For r25, test CPU timing separately from memory sampling on matching routes. Preserve compressed activity and hitch history in both modes. Spread global item-button discovery and initial Talent Planner work across frames. Limit repeated boat position checks in combat and preserve immediate out-of-combat dock detection.
+
+For r24, compare level notifications, trainer visits and moving with the map closed and open against r23. Keep timing and hitch records temporary. Preserve immediate combat control recovery, live training eligibility and saved prices.
+
+Compare r23 with r22 on the same character for combat, looting, merchant and bank activity. Use readable loot as a hint and keep carried slots authoritative for loot, mail, trades and delayed items. Keep the compressed profiler, validated live counts and existing item protections. Keep the 1.0.46 news visible until the next public feature list is ready. Development builds skip version announcements without changing preferences.
+
 ## Compact Contacts
 
 Start with Browse groups and the player list. Put New contact above the group names and open the editor on the right. Standalone row selection opens existing details. Send Mail keeps one-click addressing in the compact view and offers Edit contact below the list. Return to browsing on Save, Cancel or confirmed removal. Keep unfinished edits when switching tabs or reopening Contacts in the same session.
@@ -189,7 +215,7 @@ Show the destination and estimated landing time on a confirmed taxi ride. Turnin
 
 ### Deeprun Tram arrival timer
 
-The middle platform shows a boarding tram or the next arrival on either track. The two outer boarding areas show only their adjacent track. The destination label identifies the portal side or far side. Shift-click on arrival to correct that track until reload.
+Show the next tram throughout the Deeprun Tram zone, using the nearer station and switching halfway through the tunnel. Prefer a tram already boarding, then the earliest arrival on either track. The heading names the destination and portal or far side. Shift-click on arrival to correct the displayed track until reload.
 
 ### Zeppelin arrival timer
 

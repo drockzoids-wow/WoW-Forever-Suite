@@ -467,6 +467,25 @@ do
     Fire("BAG_UPDATE_DELAYED"); Flush()
     equal(reads, 3, "later refreshes use fresh native data")
 end
+do
+    local oldSearch, oldDashboard = Suite.InventorySearch.InventoryChanged, Suite.CharacterDashboard.RefreshView
+    local searches, dashboards = 0, 0
+    Suite.InventorySearch.InventoryChanged = function() searches = searches + 1 end
+    Suite.CharacterDashboard.RefreshView = function() dashboards = dashboards + 1 end
+    Fire("BAG_UPDATE_DELAYED")
+    inventory:QueueRead(function(pass) inventory:NotifyViews(pass) end, true)
+    inventory:JoinPending(function()
+        equal(searches, 1, "search sees one combined update before item use")
+        equal(dashboards, 1, "dashboard sees one combined update before item use")
+    end)
+    Flush()
+    equal(searches, 1, "both producers share a publication")
+    Fire("BAG_UPDATE_DELAYED")
+    inventory:QueueRead(function(pass) inventory:NotifyViews(pass); inventory:Cancel() end, true)
+    Flush()
+    equal(searches, 2, "cancelled inventory still publishes the completed bank update")
+    Suite.InventorySearch.InventoryChanged, Suite.CharacterDashboard.RefreshView = oldSearch, oldDashboard
+end
 C_Container.GetContainerItemInfo = originalInfo
 bagView = bagOwner.bagView
 equal(bagView.tabs[1].slots[1].link, "item:100:321", "normal inventory refresh persists slot snapshot")

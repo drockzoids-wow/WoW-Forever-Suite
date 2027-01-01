@@ -1,7 +1,7 @@
 local addonName, Suite = ...
 local GUI = { rows = {}, tabs = {} }
 Suite.GUI = GUI
-GUI.newsVersion = "1.0.46"
+GUI.newsVersion = "1.0.47"
 local LOGO_TEXTURE = "Interface\\AddOns\\" .. addonName .. "\\Media\\ForeverSuiteLogo.tga"
 local Catalog = Suite.SettingsCatalog
 local CONTENT_WIDTH, BODY_HEIGHT = 816, 640
@@ -39,19 +39,16 @@ local pages = {
         { action = "addonOverlap", label = "Review possible addon overlap", help = "Check known addons that may offer the same tools as your enabled Suite features.\nPresence is only a hint; matching options may be off. No settings change automatically." },
     }, note = "Reports are snapshots. Refresh to capture current reasons. Ready means capabilities are present;\nit does not verify gameplay, visuals or taint safety. Nothing is uploaded automatically." },
     whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. GUI.newsVersion .. " · Choose an update to open its related page.", rows = {
-        { action = "newsContacts", label = "Browse contacts across guilds", help = "Expand Guild to pick a roster or browse everyone together. Scroll with the wheel\nor scrollbar. In Send Mail, choose Edit contact to open the editor." },
-        { action = "newsBulk", label = "Buy several stacks with Shift-click", help = "Enable Shift-click bulk purchases for gold. Type the number of bundles in the\nmerchant picker and check the total price before confirming." },
-        { action = "newsRestock", label = "Restock several stacks at once", help = "Restock can fill a saved target in one batch. Shift-click purchases are separate\nand leave your saved targets unchanged." },
-        { action = "newsBuyback", label = "Sell up to 12 stacks per visit", help = "Slow is now called Buyback. Marked stacks go first. Instant gray sales\nare still permanent." },
-        { action = "newsDeposit", label = "Deposit several kinds of reagents together", help = "Deposit Reagents moves eligible whole stacks in one pass. Stacks that would\ncut into a reserve stay in your bags." },
-        { action = "newsCooldowns", label = "Track Mooncloth and Arcanite", help = "Move each icon separately and hover to see recorded cooldowns by character.\nArcanite tracks the shared transmute cooldown." },
-        { action = "newsAlerts", label = "Choose how often to repeat crafting alerts", help = "Turn on Alt profession cooldown alerts. Choose Once or repeat every 1–60\nminutes separately for Mooncloth and Arcanite." },
-        { action = "newsIcons", label = "Search for equipment set icons", help = "Turn on Equipment set icon search. Try dagger, boots or shield in the icon\npicker to narrow the current list using English gear names." },
-        { action = "newsDock", label = "Adjust where transport timers appear", help = "Stand near a dock or zeppelin tower and type /wfs dock to set the range.\nUse /wfs dock reset at that stop to restore the default." },
-        { action = "newsMount", label = "Cycle through your usable mounts", help = "Random mount shuffles your mounts and avoids immediate repeats when possible.\nAssign Random mount / dismount under Keybindings → Forever Suite." },
-        { action = "newsBuffs", label = "See shortcuts across buff ranks", help = "Missing Buffs can show a shortcut for another rank of the same spell,\nincluding Divine Spirit. Your action bars stay unchanged." },
-        { action = "newsBags", label = "Fewer repeated checks after combat and loot", help = "Bag tools share more inventory reads. Bag Space still checks every eligible\nbag before picking up a suggested stack." },
-        { action = "newsProject", label = "Find the project on CurseForge", help = "Choose Visit Project Page in Support to copy the link for downloads and release notes." },
+        { action = "newsThanks", setting = "autoThanks", label = "Thank players who buff you", help = "Enable Auto-thanks in Chat to whisper a thank-you and send a random emote.\nOnly for players outside your group, outside combat, once per player per 10 minutes." },
+        { action = "newsScroll", setting = "modifierComprehendScroll", label = "Use Comprehend Scroll from your bags", help = "Mages who know the spell can enable this shortcut in Professions. Hold the selected\nmodifier and left-click a highlighted scroll. Disenchant can stay off." },
+        { action = "newsDisenchant", setting = "modifierDisenchant", label = "Protect gear when bag contents change", help = "Disenchant checks the exact piece of gear again when you click. If another copy\ntakes its place or the game cannot identify it, the shortcut cancels." },
+        { action = "newsSpace", setting = "bagSpaceAlert", label = "Review cheap stacks when bags are nearly full", help = "The alert ranks eligible stacks by total vendor value. Shift-left-click destroys the\ncheapest stack without a Suite confirmation. Right-click to exclude that item type." },
+        { action = "newsTram", setting = "transportTimers", label = "See which tram arrives next", help = "Enable Transport timers to see the next tram at the nearer station throughout the\nDeeprun Tram zone. A tram already boarding takes priority." },
+        { action = "newsFood", page = "macros", label = "Switch to mage food while Well Fed", help = "Auto uses XP food until Well Fed, then mage food until the buff expires.\nDrink prefers mage water. Your manual choices still come first." },
+        { action = "newsAudio", setting = "audioSync", label = "Keep sound playing when entering instances", help = "Follow Windows audio device now avoids restarting sound on every instance change.\nUse Sync now in Audio if you need to refresh the output." },
+        { action = "newsOpen", setting = "autoOpenContainers", label = "Open loot containers after looting", help = "Auto-open keeps track of loot when the loot window closes more than once.\nIt pauses while you visit a merchant." },
+        { action = "newsItems", setting = "itemLevels", label = "Reduce repeated item level updates", help = "Item levels on icons now combine updates while bags are rearranged and spread\nlabel updates across frames after combat." },
+        { action = "newsProject", page = "support", label = "Find the project on CurseForge", help = "Choose Visit Project Page in Support to copy the link for downloads and release notes." },
     }, note = "Open What's New from the sidebar or type /wfs whatsnew. Opening a settings page keeps your choices." },
     supplies = { title = "Supply Checklist", singleColumn = true, description = "Plan the items you want to carry for your next trip.", rows = {
         { action = "suppliesOpen", label = "Open Supply Checklist", help = "Drop an item into the editor, or paste an ID/link, then Save target.\nHover rows for item details; click to edit. Targets save per character." },
@@ -92,13 +89,14 @@ local pages = {
         { action = "levelingSession", label = "Start a new session", help = "Save this session in the log and start fresh. Rates appear after one minute.\nReload keeps the session; a fresh login starts a new one. Idle time counts." },
         { action = "levelingPosition", label = "Reset tracker position", help = "Return this character's tracker to the top left.\nCtrl-right-clicking its unlocked header also resets its position." },
     }, note = "Gold/hour includes spending and transfers. Estimates use your session pace; incomplete XP tracking shows no estimate." },
-    professions = { title = "Professions", description = "Leveling guides and optional enchanting conveniences.", rows = {
+    professions = { title = "Professions", description = "Leveling guides, bag shortcuts and enchanting options.", rows = {
         { key = "modifierDisenchant", label = "Modifier-click Disenchant", help = "Hold the selected modifier and left-click highlighted bag equipment.\nDisenchant destroys the item; the character must know the spell." },
+        { key = "modifierComprehendScroll", label = "Modifier-click Comprehend Scroll", help = "Mages who know Comprehend Scroll can hold the selected modifier and left-click a highlighted untranslated scroll in their bags." },
         { action = "disenchantModifier", label = "Modifier key", help = "Choose Alt, Ctrl or Shift. Hold only that modifier.\nEquipped gear, bank items, locked slots and combat are excluded." },
         { key = "autoReplaceEnchant", label = "Automatically replace existing enchants", help = "Enchanters: skip Yes when replacing an enchant on your gear or through trade.\nThe old enchant is lost. You still choose the enchant and item; unavailable in combat." },
         { key = "professionLeveling", label = "Profession leveling guides", help = "Add Leveling to the profession window. Collapse materials and steps separately.\nChoose any profession from the dropdown; Current returns to your open profession.\nUse Materials first / Current first in the guide header to change the order." },
         { key = "professionLevelingAutoRecipe", label = "Select current leveling recipe", help = "While the guide is open and showing your active profession, select the current step's learned recipe on opening or a recipe-range change.\nClosing the guide leaves your recipe choice alone. Crafting stays manual; waits for active crafting to finish. Reopen the profession after combat." },
-    }, note = "Only uncommon, rare or epic weapons and armor are offered.\nThe game makes the final skill and eligibility check. Nothing is disenchanted automatically." },
+    }, note = "Disenchant highlights uncommon, rare or epic weapons and armor.\nThe game makes the final skill and eligibility check. Both shortcuts require a click." },
     training = { title = "Training Planner", description = "Review class skills, future training costs and weapon trainers.", rows = {
         { action = "trainingOpen", label = "Open Training Planner", help = "Browse class skills through level 60; pin ranks to a wishlist with estimated costs.\nWeapon trainers include locations, class eligibility and base costs." },
         { key = "trainingPlanner", label = "Record trainer offerings", help = "Save class skills separately from weapon trainer visits.\nTraining purchases remain manual." },
@@ -309,26 +307,19 @@ function GUI:ShowProjectPage()
     edit:SetText(PROJECT_URL); edit:SetFocus(); edit:HighlightText()
 end
 
-local news = {
-    newsContacts = "mail",
-    newsBulk = "vendor",
-    newsRestock = "restock",
-    newsBuyback = "vendor",
-    newsDeposit = "bags",
-    newsCooldowns = "characters",
-    newsAlerts = "characters",
-    newsIcons = "items",
-    newsDock = "worldmap",
-    newsMount = "macros",
-    newsBuffs = "buffs",
-    newsBags = "bags",
-    newsProject = "support",
-}
+local news = {}
+for _, row in ipairs(pages.whatsnew.rows) do news[row.action] = row end
 
 function GUI:Action(action, anchor)
     local destination = news[action]
     if destination then
-        self:OpenPage(destination, destination == "characters" and "characters" or nil)
+        if destination.setting then
+            for _, entry in ipairs(Catalog.entries) do
+                if entry.key == destination.setting then return self:RevealSetting(entry) end
+            end
+            return
+        end
+        self:OpenPage(destination.page)
     elseif action == "navigationPreview" then self:ToggleNavigationPreview()
     elseif action == "settingsScale" then
         local options = {}
@@ -419,6 +410,15 @@ function GUI:Action(action, anchor)
         self:Choose(anchor,{{value="slow",label="Buyback (up to 12 stacks)"},{value="instant",label="Instant (permanent grays)"}},Suite.db.junkMode,
             function(value) Suite.Set("junkMode",value);self:Select("vendor") end)
     end
+end
+
+-- Use one raised hit area across the text, open space and arrow, inside the scroll child.
+local function OpenNewsRow(row)
+    if GUI.page == "whatsnew" and row.newsAction then GUI:Action(row.newsAction, row) end
+end
+
+local function NewsLinkClick(link)
+    OpenNewsRow(link:GetParent())
 end
 
 function GUI:GetRow(index)
@@ -518,7 +518,11 @@ function GUI:Select(key, view)
     self.note:SetHeight(key == "setup" and 12 or 40)
     self.note:SetText(page.note or "Every tool is optional. Changes apply as you make them.")
     for i = 1, #page.rows do self:GetRow(i) end
-    for _, row in ipairs(self.rows) do row:Hide() end
+    for _, row in ipairs(self.rows) do
+        row:Hide()
+        row.newsAction = nil
+        if row.newsLink then row.newsLink:Hide() end
+    end
     for _, section in ipairs(self.sections or {}) do section:Hide() end
     if self.homePanel then self.homePanel:SetShown(page.directory == true) end
     if page.directory then self:BuildHome(key) end
@@ -675,7 +679,21 @@ function GUI:Select(key, view)
                     or data.action == "junkMode" and (Suite.db.junkMode == "instant" and "Instant" or "Buyback")
                     or data.action == "levelingLock" and (Suite.Leveling.db and Suite.Leveling.db.locked and "Locked" or "Unlocked")
                     or data.action == "levelingMinimize" and (Suite.Leveling.db and Suite.Leveling.db.minimized and "Minimized" or "Expanded") or ">")
-                if data.cooldownSlider then
+                if key == "whatsnew" and news[data.action] then
+                    row.newsAction = data.action
+                    row:SetScript("OnClick", OpenNewsRow)
+                    if not row.newsLink then
+                        local link = CreateFrame("Button", nil, row)
+                        row.newsLink = link
+                        link:SetAllPoints(row)
+                        link:SetFrameLevel(row:GetFrameLevel() + 2)
+                        Suite.Theme:ButtonFeedback(link)
+                        link:SetScript("OnClick", NewsLinkClick)
+                        link:SetScript("OnEnter", row:GetScript("OnEnter"))
+                        link:SetScript("OnLeave", row:GetScript("OnLeave"))
+                    end
+                    row.newsLink:Show()
+                elseif data.cooldownSlider then
                     self:ShowCooldownSlider(row, data.action)
                     row:SetScript("OnClick", nil)
                 elseif data.passive then row.value:Hide(); row:SetScript("OnClick", nil)
@@ -879,7 +897,7 @@ function GUI:BuildShortcuts()
                 row[j] = button
                 button:SetPoint("TOPLEFT", 132 + (j - 1) * 219, top)
                 button:SetScript("OnClick", function()
-                    if InCombatLockdown() or not button.route then return end
+                    if self.page ~= "overview" or InCombatLockdown() or not button.route then return end
                     local id = button.route
                     if id == "inventory" or id == "characters" then self:Select("characters", id)
                     else self:Select(id) end
@@ -1083,7 +1101,7 @@ function GUI:BuildHome(key)
                 local button = Suite.Theme:ActionButton(panel, route == "characters" and "Characters & inventory" or Catalog.labels[route], 186, 34)
                 button:SetSize(186, 34)
                 button:SetScript("OnClick", function()
-                    if InCombatLockdown() then return end
+                    if self.page ~= "overview" or InCombatLockdown() then return end
                     if route == "training" then Suite.ToggleWindow(Suite.Training, nil, nil, self.frame)
                     elseif route == "talents" then Suite.TalentPlanner:Toggle()
                     elseif route == "characters" then self:Select(route, "characters")
@@ -2070,7 +2088,7 @@ function GUI:BuildChat()
     if self.chatPanel then return end
     local panel = CreateFrame("Frame", nil, self.content)
     self.chatPanel, self.chatFields = panel, {}
-    panel:SetPoint("TOPLEFT", 0, -88); panel:SetSize(514, 510)
+    panel:SetPoint("TOPLEFT", 0, -88); panel:SetSize(514, 656)
     local function Field(key, label, y, low, high, percent)
         local caption = Text(panel, 13, palette.text)
         caption:SetPoint("TOPLEFT", 0, -y); caption:SetText(label)
@@ -2133,6 +2151,18 @@ function GUI:BuildChat()
     HistoryButton("chatHistoryClear", 330, 174, function() Suite.ChatHistory:Clear() end).label:SetText("Clear saved history")
     self.chatHistoryStatus = Text(panel, 11, palette.muted)
     self.chatHistoryStatus:SetPoint("TOPLEFT", 0, -474); self.chatHistoryStatus:SetSize(504, 36); self.chatHistoryStatus:SetJustifyV("TOP"); self.chatHistoryStatus:SetWordWrap(true)
+    local thanks = Text(panel, 13, palette.text)
+    thanks:SetPoint("TOPLEFT", 0, -520); thanks:SetText("Auto-thank players for buffs")
+    local explanation = Text(panel, 11, palette.muted)
+    explanation:SetPoint("TOPLEFT", 0, -546); explanation:SetSize(504, 56)
+    explanation:SetJustifyV("TOP"); explanation:SetWordWrap(true)
+    explanation:SetText("Whisper a thank-you for class buffs from outside your group, then /thank, /love or /cheer the caster at random. Only outside combat, once per player every 10 minutes.")
+    self.autoThanksToggle = Suite.Theme:ActionButton(panel, "", 504, 34)
+    self.autoThanksToggle:SetPoint("TOPLEFT", 0, -610)
+    self.autoThanksToggle:SetScript("OnClick", function()
+        Suite.Set("autoThanks", not Suite.db.autoThanks)
+        self:RefreshChat()
+    end)
 end
 function GUI:RefreshChat()
     if not self.chatPanel then return end
@@ -2146,6 +2176,7 @@ function GUI:RefreshChat()
     local enabled = Suite.Chat:Enabled()
     self.chatApply.label:SetText(enabled and "Restore Blizzard chat" or "Use Suite chat")
     local remembering = Suite.ChatHistory:Enabled()
+    self.autoThanksToggle.label:SetText(Suite.db.autoThanks and "Disable auto-thanks" or "Enable auto-thanks")
     self.chatHistoryToggle.label:SetText(remembering and "Disable chat history" or "Enable chat history")
     local store = Suite.ChatHistory:Store()
     local count = store and #store.lines or 0
@@ -2527,9 +2558,9 @@ function GUI:RefreshNewsBadge()
     local tab = preview and self.previewCategoryTabs and self.previewCategoryTabs.whatsnew or self.groupTabs.whatsnew
     local visible = self.frame:IsShown()
     if visible and self.page == "whatsnew" and self.body:IsShown() then
-        Suite.db.newsSeenVersion = Suite.version
+        Suite.db.newsSeenVersion = self.newsVersion
     end
-    local unseen = not Suite.IsReadable(Suite.db.newsSeenVersion) or Suite.db.newsSeenVersion ~= Suite.version
+    local unseen = not Suite.IsReadable(Suite.db.newsSeenVersion) or Suite.db.newsSeenVersion ~= self.newsVersion
     for _, candidate in ipairs({ self.groupTabs.whatsnew, self.previewCategoryTabs and self.previewCategoryTabs.whatsnew }) do
         local badge = candidate.badge
         local show = visible and candidate == tab and unseen

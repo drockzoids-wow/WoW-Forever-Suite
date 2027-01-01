@@ -108,6 +108,7 @@ end
 GetActionInfo = oldActionInfo; C_ActionBar.IsMacroActionWithShowTooltip = nil; actionName = bandage.name
 food.combat = false
 water.item = 104; fixture.bags({ 104, 103 }); macros:Save(water)
+equal(Body(water):find("item:104", 1, true) ~= nil, true, "explicit drink stays ahead of mage water")
 fixture.bags({ 103 }); FinishUse(water)
 equal(Body(water):find("item:103", 1, true) ~= nil, true, "depleted drink override falls back with background updates off")
 local weapon = fixture.weapon()
@@ -219,9 +220,11 @@ equal(macros.used, nil, "completed bag-open check releases pending work")
 scanStart = scans; Tick(100); Event("BAG_UPDATE_DELAYED"); Tick(100)
 equal(scans, scanStart, "finished bag-open checks leave no idle stock refresh")
 
+fixture.bags({ 4544, 101, 20390 }); Open(ContainerFrameCombinedBags); Tick()
+equal(Body(food):find("item:101", 1, true) ~= nil, true, "mage food displaces still-carried ordinary bread")
 fixture.bags({ 4544, 4593, 101, 20390 }); Open(ContainerFrameCombinedBags); Tick()
 equal(Body(food), "#showtooltip [nocombat] item:4593\n/use [nocombat] item:4593",
-    "bag opening promotes XP food while the current ordinary food remains carried")
+    "bag opening promotes XP food while mage food remains carried")
 equal(macros:Find(food.name), foodIndex, "XP promotion preserves the owned action-bar macro index")
 fixture.bags({ 4544, 101, 20390 }); FinishUse(food)
 equal(Body(food), "#showtooltip [nocombat] item:101\n/use [nocombat] item:101",
@@ -268,6 +271,45 @@ local oldLevel = fixture.level(35)
 local untouchedBandage = Body(bandage)
 bandage.created, mainhand.created = false, false
 food.item, food.combat = nil, false
+do
+    local oldAuras, oldSecrets = C_UnitAuras, C_Secrets
+    local fed, reads = false, 0
+    C_Secrets = nil
+    C_UnitAuras = { GetAuraDataBySpellName = function(unit, name, filter)
+        reads = reads + 1
+        if fed and unit == "player" and name == "Well Fed" and filter == "HELPFUL" then return { name = name } end
+    end }
+    fixture.bags({ 2888, 5349, 105 })
+    food.combat = true
+    macros:Save(food)
+    local index = macros:Find(food.name)
+    local function Has(id) return Body(food):find("/use [nocombat] item:" .. id, 1, true) ~= nil end
+    equal(Has(2888), true, "Auto starts with XP ribs")
+    local function Aura(event) macros.foodEvents.OnEvent(macros.foodEvents, event or "UNIT_AURA", "player") end
+    local before = scans
+    Aura(); Tick()
+    equal(scans, before, "unrelated aura changes never scan inventory")
+    fed = true
+    Aura(); Aura(); Tick()
+    equal(scans, before + 1, "Well Fed gain schedules one settled food check")
+    equal(Has(5349), true, "Well Fed switches the existing macro to Conjured Muffin")
+    equal(macros:Find(food.name), index, "keep the same action bar macro")
+    equal(Body(food):find("/use [combat] item:105", 1, true) ~= nil, true, "preserve potion")
+    local _, _, _, _, selected = macros:Generate(food, macros.snapshot)
+    equal(selected.id, 5349, "preview agrees with the saved macro on unchanged bags")
+    local oldReads = reads
+    SetCombat(true); fed = false; Aura(); Tick()
+    equal(reads, oldReads, "no combat aura lookup")
+    equal(Has(5349), true, "no combat writes")
+    SetCombat(false); Aura("PLAYER_REGEN_ENABLED"); Tick()
+    equal(Has(2888), true, "expiry during combat restores XP food after combat")
+    fed = true; Aura(); Tick()
+    food.item = 2888; macros:Save(food)
+    equal(Has(2888), true, "manual ribs outrank Well Fed")
+    equal(macros.watchedFood, nil, "manual choice releases the aura listener")
+    food.item, food.combat = nil, false
+    C_UnitAuras, C_Secrets = oldAuras, oldSecrets
+end
 fixture.bags({ 4544 }); macros:Save(food)
 fixture.bags({ 4603 }); scanStart = scans
 SupplyEvent("BAG_UPDATE_DELAYED"); SupplyEvent("BAG_UPDATE_DELAYED"); SupplyEvent("BAG_UPDATE_DELAYED")
@@ -280,6 +322,14 @@ equal(Body(bandage), untouchedBandage, "food inventory checks leave unrelated su
 equal(macros.used, nil, "inventory check completes temporary work")
 scanStart = scans; Tick(100)
 equal(scans, scanStart, "completed inventory check has no idle timer")
+do
+    local oldEnum = Enum
+    Enum = { BagIndex = { Keyring = -1 } }
+    SupplyEvent("BAG_UPDATE", -1); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
+    equal(scans,scanStart,"an isolated external bag signal skips the supply scan")
+    SupplyEvent("BAG_UPDATE", -1); SupplyEvent("BAG_UPDATE", 0)
+    Enum = oldEnum
+end
 fixture.bags({ 4544 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
 equal(Body(food), breadBody, "later inventory changes are still observed after FinishUsed")
 SetCombat(true); fixture.bags({ 4603 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick(100)
@@ -329,6 +379,11 @@ local waterIndex = macros:Find(water.name)
 local milkBody = "#showtooltip [nocombat] item:1179\n/use [nocombat] item:1179"
 local melonBody = "#showtooltip [nocombat] item:1205\n/use [nocombat] item:1205"
 equal(Body(water), milkBody, "owned drink starts with Ice Cold Milk")
+fixture.bags({ 1179, 103 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
+equal(Body(water), "#showtooltip [nocombat] item:103\n/use [nocombat] item:103", "mage water displaces still-carried milk")
+fixture.bags({ 1179 }); SupplyEvent("BAG_UPDATE_DELAYED"); Tick()
+equal(Body(water), milkBody, "milk returns after mage water runs out")
+equal(macros:Find(water.name), waterIndex, "mage water changes preserve the macro slot")
 fixture.bags({}); SupplyEvent("BAG_UPDATE_DELAYED")
 fixture.bags({ 1205 }); SupplyEvent("BAG_UPDATE_DELAYED")
 scanStart = scans; Tick(0.15)

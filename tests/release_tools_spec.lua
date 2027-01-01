@@ -331,18 +331,49 @@ local page = Suite.GUI.page
 Suite.GUI:OpenPage("whatsnew"); equal(Suite.GUI.page, "whatsnew", "What's New has a normal navigation route")
 equal(Suite.GUI.newsVersion, Suite.version, "What's New covers the current release")
 local oldPreview, oldView = Suite.db.navigationPreview, Suite.CharacterDashboard.view
+local destinations = {
+    { "chat", "autoThanks" }, { "professions", "modifierComprehendScroll" }, { "professions", "modifierDisenchant" },
+    { "bags", "bagSpaceAlert" }, { "worldmap", "transportTimers" }, { "macros" },
+    { "audio", "audioSync" }, { "bags", "autoOpenContainers" }, { "items", "itemLevels" }, { "support" },
+}
+local gui, catalog = Suite.GUI, Suite.SettingsCatalog
+equal(#catalog.pages.whatsnew.rows, #destinations, "every news row has a destination test")
 for _, preview in ipairs({ false, true }) do
     Suite.db.navigationPreview = preview
-    Suite.GUI:OpenPage("whatsnew")
-    for index, target in ipairs({ "mail", "vendor", preview and "restock" or "supplies", "vendor", "bags",
-        "characters", "characters", "items", "worldmap", "macros", "buffs", "bags", "support" }) do
-        if target == "characters" then Suite.CharacterDashboard.view = "inventory" end
-        Suite.GUI.rows[index].OnClick()
-        equal(Suite.GUI.page, target, "What's New opens " .. target)
-        if target == "characters" then
-            equal(Suite.CharacterDashboard.view, "characters", "cooldown controls are visible after browsing inventory")
+    gui:OpenPage("whatsnew")
+    for index, route in ipairs(destinations) do
+        local target, setting = route[1], route[2]
+        local before = setting and Suite.db[setting]
+        gui:ScrollTo(gui.rowOffsets[index])
+        local row = gui.rows[index]
+        gui.homeToolButtons[4].OnClick()
+        equal(gui.page, "whatsnew", "inactive Home macro shortcut cannot change the news page")
+        row.OnClick(row, "LeftButton")
+        equal(gui.page, target, "What's New opens " .. target)
+        equal(row.newsLink:IsShown(), false, "reused rows clear the news hit area")
+        gui:OpenPage("whatsnew")
+        local link = row.newsLink
+        equal(link:GetParent(), row, "link belongs to its visible row")
+        equal(link.allPoints, row, "click area spans the label, blank space and right arrow")
+        equal(link:IsShown(), true, "news link is active after returning")
+        if setting then
+            for i, data in ipairs(catalog:Page(target, preview).rows) do
+                if data.key == setting then gui:SetSectionCollapsed(target, catalog:SectionFor(target, i, preview), true) end
+            end
         end
-        Suite.GUI:OpenPage("whatsnew")
+        link.OnClick(link, "LeftButton")
+        equal(gui.page, target, "right edge opens " .. target)
+        if setting then
+            local control = gui.settingHighlight:GetParent()
+            local expected = setting == "autoThanks" and gui.autoThanksToggle or nil
+            for i, data in ipairs(catalog:Page(target, preview).rows) do
+                if data.key == setting then expected = gui.rows[i] end
+            end
+            equal(control, expected, "reveals " .. setting)
+            equal(gui.settingHighlight:IsShown(), true, "highlights " .. setting)
+            equal(Suite.db[setting], before, "news does not toggle " .. setting)
+        end
+        gui:OpenPage("whatsnew")
     end
 end
 Suite.db.navigationPreview, Suite.CharacterDashboard.view = oldPreview, oldView

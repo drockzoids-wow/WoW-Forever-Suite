@@ -1,7 +1,7 @@
 local Suite, equal, Frame, SetCombat = ...
 local savedMenus = Suite.Menus
 local helper, bars, rep = Suite.ProfessionHelper, Suite.Castbars, Suite.ZoneReputation
-local names = { "CreateFrame", "C_Timer", "RegisterStateDriver", "C_SpellBook", "C_Container", "C_Item", "C_Map", "C_Reputation", "GetMouseFoci",
+local names = { "CreateFrame", "C_Timer", "RegisterStateDriver", "C_SpellBook", "C_Container", "ItemLocation", "C_Item", "C_Map", "C_Reputation", "GetMouseFoci",
     "UnitCastingInfo", "UnitChannelInfo", "UnitIsDeadOrGhost", "GetCursorInfo", "IsAltKeyDown", "IsControlKeyDown", "IsShiftKeyDown", "IsInInstance",
     "UnitFactionGroup", "GetRealZoneText", "GetSubZoneText", "PlayerCastingBarFrame", "TargetFrame", "FocusFrame", "EditModeManagerFrame", "TooltipDataProcessor", "Enum", "UIParent" }
 local old, states, oldDB, oldPending = {}, {}, Suite.db, Suite.pending
@@ -78,9 +78,12 @@ UnitCastingInfo=function()return cast end; UnitChannelInfo=function()end; UnitIs
 GetCursorInfo=function()return cursor end
 IsAltKeyDown=function()return alt end; IsControlKeyDown=function()return ctrl end; IsShiftKeyDown=function()return shift end
 C_SpellBook={IsSpellKnown=function()return learned end}
-local itemID=100
+local itemID, itemGUID = 100, "Item-A"
+ItemLocation={CreateFromBagAndSlot=function(_,bag,slot) return {bag=bag,slot=slot} end}
 C_Container={GetContainerItemInfo=function()return {itemID=itemID,isLocked=locked,stackCount=1}end}
-C_Item={GetItemInfo=function()return "Item","item:100",quality,20,0,nil,nil,nil,"INVTYPE_HEAD",nil,nil,class end}
+C_Item={GetItemGUID=function(location)
+    if location.bag==0 and location.slot==1 then return itemGUID end
+end,GetItemInfo=function()return "Item","item:100",quality,20,0,nil,nil,nil,"INVTYPE_HEAD",nil,nil,class end}
 RegisterStateDriver=function(controller,key,condition)controller.condition=condition end
 TooltipDataProcessor={AddTooltipPostCall=function()end}; Enum={TooltipDataType={Item=1}}
 local instance,side,zone,subzone=false,"Alliance","Dun Morogh",""
@@ -213,6 +216,54 @@ Suite.db.modifierDisenchant=true; SetCombat(true);helper:Apply()
 equal(made,0,"profession overlay creation defers in combat")
 SetCombat(false);Suite.pending.professions();Suite.pending.professions=nil
 equal(helper.item,100,"learned modifier Disenchant offers eligible carried gear")
+equal(helper.button.attributes.spell,13262,"gear prepares Disenchant")
+helper.button.PreClick(helper.button,"LeftButton",false)
+equal(helper.button.attributes["alt-type1"],"spell","same gear instance stays armed")
+itemGUID="Item-B"
+helper.button.PreClick(helper.button,"LeftButton",false)
+equal(helper.button.attributes["alt-type1"],nil,"same item ID with a different GUID cancels Disenchant")
+equal(helper.button.attributes["target-slot"],nil,"replacement gear loses its target")
+helper:Refresh()
+equal(helper.button:IsShown(),false,"refresh cannot retarget the old overlay")
+helper:Refresh()
+equal(helper.gearGUID,"Item-B","new hover can select the new gear")
+itemGUID={secret=true}
+helper.button.PreClick(helper.button,"LeftButton",false)
+equal(helper.button.attributes["alt-type1"],nil,"restricted identity cancels a prepared cast")
+helper:Refresh()
+equal(helper.button:IsShown(),false,"restricted identity cannot arm Disenchant")
+itemGUID=nil; helper:Refresh()
+equal(helper.button:IsShown(),false,"missing identity cannot arm Disenchant")
+itemGUID="Item-A"; helper:Refresh()
+do
+    local known = C_SpellBook.IsSpellKnown
+    itemID=211780
+    equal(helper:Eligible(0,1),nil,"existing Disenchant setting does not enable scrolls")
+    Suite.db.modifierDisenchant=false
+    Suite.db.modifierComprehendScroll=true
+    C_SpellBook.IsSpellKnown=function(id) return id==1296017 end
+    helper:Apply()
+    equal(helper.item,211780,"mage can use scrolls independently")
+    equal(helper.button.attributes.spell,1296017,"scroll prepares Comprehend Scroll")
+    equal(helper.button.attributes["alt-type1"],"spell","scroll defaults to Alt")
+    itemID=100
+    equal(helper:Eligible(0,1),nil,"scroll shortcut excludes equipment")
+    C_SpellBook.IsSpellKnown=known
+    Suite.db.modifierDisenchant=true
+    helper.button.PreClick(helper.button,"LeftButton",false)
+    equal(helper.button.attributes["alt-type1"],nil,"scroll swapped for gear cancels click")
+    itemID=281018
+    Suite.db.disenchantModifier="ctrl";alt=false;ctrl=true
+    helper:Apply()
+    equal(helper.button.attributes["ctrl-type1"],"spell","scroll honors saved modifier")
+    equal(helper.button.attributes.spell,1296017,"both enabled still select scroll spell")
+    learned=false
+    equal(helper:Eligible(0,1),nil,"unknown scroll spell blocked")
+    learned=true;ctrl=false;alt=true;Suite.db.disenchantModifier="alt"
+    itemID=100;helper:Apply()
+    equal(helper.button.attributes.spell,13262,"gear switches back to Disenchant")
+    Suite.db.modifierComprehendScroll=false
+end
 equal(helper.button.attributes["alt-type1"],"spell","only deliberate modifier-left action is prepared")
 equal(helper.button.attributes["target-bag"],0,"secure spell targets the exact bag")
 equal(helper.button.attributes["target-slot"],1,"secure spell targets the exact slot")
@@ -532,6 +583,7 @@ equal(rep.events.registered.FACTION_STANDING_CHANGED,nil,"disable unregisters st
 rep.events.OnEvent(rep.events,"FACTION_STANDING_CHANGED",47,13);Drain()
 equal(writes,previous,"stale standing callbacks cannot switch tracking after disable")
 C_Reputation.GetFactionDataByID=factionGetter
+equal(Suite.SettingsCatalog:Search("comprehension")[1].page,"professions","mage shortcut is searchable")
 equal(Suite.SettingsCatalog:Search("disenchant")[1].page,"professions","profession tools are searchable")
 equal(Suite.SettingsCatalog:Search("castbar sizes")[1].page,"castbars","castbar controls are searchable")
 equal(Suite.SettingsCatalog:Search("crafting casts")[1].page,"castbars","target crafting is searchable")

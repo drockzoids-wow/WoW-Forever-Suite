@@ -692,6 +692,7 @@ function Map:UpdateStats()
     local db, label = Suite.db, self.panel.text
     local stats = self.statsCache
     if not stats then stats = {}; self.statsCache = stats end
+    if Suite.CountActivity and db.showCoordinates then Suite.CountActivity("mapCoordRead") end
     local location = db.showCoordinates and self:ReadCoordinates(stats)
     local x, y = location and location.x, location and location.y
     if not stats.coords or stats.lastX ~= x or stats.lastY ~= y then
@@ -722,33 +723,43 @@ function Map:UpdateStats()
         if Suite.CountActivity then Suite.CountActivity("mapStatsSkip") end
         return
     end
+    -- Rebuild only the components that changed. FPS can change every tick
+    -- while latency remains stable for minutes.
+    if stats.fps ~= fps then
+        stats.fpsText = fps and string.format("%d |cff8ca6b3FPS|r", fps)
+        if Suite.CountActivity then Suite.CountActivity("mapFPSChanged") end
+    end
+    if stats.home ~= home or stats.world ~= world then
+        local h = home and string.format("|cff8ca6b3H:|r %d |cff8ca6b3ms|r", home)
+        local w = world and string.format("|cff8ca6b3W:|r %d |cff8ca6b3ms|r", world)
+        stats.latency = h and w and (h .. " " .. w) or h or w
+        stats.compactLatency = nil
+        if Suite.CountActivity then Suite.CountActivity("mapLatencyChanged") end
+    elseif stats.latency and Suite.CountActivity then Suite.CountActivity("mapLatencyReuse") end
     stats.width = Number(width) and width or nil
     stats.fps, stats.home, stats.world, stats.clock = fps, home, world, clock
-    local values = {}
-    if fps then values[1] = string.format("%d |cff8ca6b3FPS|r", fps) end
-    local latency = home and string.format("|cff8ca6b3H:|r %d |cff8ca6b3ms|r", home)
-    if world then
-        local remote = string.format("|cff8ca6b3W:|r %d |cff8ca6b3ms|r", world)
-        latency = latency and latency .. " " .. remote or remote
-    end
-    if latency then values[#values + 1] = latency end
-    if clock then values[#values + 1] = clock end
+    local values = stats.parts or {}
+    stats.parts = values
+    local count = 0
+    if fps then count = 1; values[1] = stats.fpsText end
+    if stats.latency then count = count + 1; values[count] = stats.latency end
+    if clock then count = count + 1; values[count] = clock end
     if Suite.CountActivity then Suite.CountActivity("mapStatsFormat"); Suite.CountActivity("mapStatsWrite") end
-    label:SetText(table.concat(values, " |cff658381/|r "))
-    -- Preserve home and world labels on narrow minimaps. Only abbreviate
-    -- when the actual font metrics show the normal line would be clipped.
+    label:SetText(table.concat(values, " |cff658381/|r ", 1, count))
     local measured = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth()
-    local available = width
-    if Number(measured) and Number(available) and available > 0 and measured > available then
-        local compact = table.concat(values, "  "):gsub(" |cff8ca6b3ms|r", "")
-        compact = compact:gsub("H:|r ", "H|r"):gsub("W:|r ", "W|r")
-        if db.showLatency and #values > 0 then
-            compact = compact:gsub("([HW]|r%d+)(%s%s)", "%1ms%2"):gsub("([HW]|r%d+)$", "%1ms")
+    if Number(measured) and Number(width) and width > 0 and measured > width then
+        if stats.latency then
+            if not stats.compactLatency then
+                local h = home and string.format("|cff8ca6b3H|r%d", home)
+                local w = world and string.format("|cff8ca6b3W|r%d", world)
+                stats.compactLatency = (h and w and (h .. " " .. w) or h or w) .. "ms"
+            end
+            values[fps and 2 or 1] = stats.compactLatency
         end
-        label:SetText(compact)
-        if Suite.CountActivity then Suite.CountActivity("mapStatsWrite") end
+        label:SetText(table.concat(values, "  ", 1, count))
+        if Suite.CountActivity then Suite.CountActivity("mapStatsWrite"); Suite.CountActivity("mapStatsCompact") end
     end
-    self.panel:SetShown(#values > 0)
+    self.panel:SetShown(count > 0)
 end
 
 function Map:Apply()

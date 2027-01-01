@@ -203,7 +203,25 @@ function Timers:UpdateCooldown(owner, spellID, onGCD, cooldownEvent, rebind, act
             if swipe.SetCooldownFromDurationObject then native = CooldownDuration(itemSpell, nil, not includeGCD) end
         end
     end
+    -- Duration objects can mutate in place. Only a publicly inactive
+    -- duration following another confirmed inactive write is redundant.
+    local idle
+    if native and native.HasSecretValues and native.IsActive then
+        local ok, secret = pcall(native.HasSecretValues, native)
+        if ok and Suite.IsReadable(secret) and secret == false then
+            local success, active = pcall(native.IsActive, native)
+            idle = success and Suite.IsReadable(active) and active == false
+        end
+    end
+    if idle and swipe.nativeIdle and not rebind and swipe.spellID == spellID and swipe.itemID == itemID
+        and swipe.actionSlot == actionSlot and swipe.includeGCD == includeGCD then
+        if Suite.CountActivity then Suite.CountActivity("cooldownIdleSkip") end
+        return
+    end
+    swipe.nativeIdle = nil
     if native and pcall(swipe.SetCooldownFromDurationObject, swipe, native, true) then
+        swipe.nativeIdle = idle
+        if idle and Suite.CountActivity then Suite.CountActivity("cooldownIdleWrite") end
         if Suite.CountActivity then
             Suite.CountActivity("cooldownNativeWrite")
             Suite.CountActivity(rebind and "cooldownWriteRebind" or not cooldownEvent and "cooldownWriteSetup"

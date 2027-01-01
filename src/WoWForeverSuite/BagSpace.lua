@@ -134,7 +134,7 @@ end
 
 function BagSpace:Hide()
     self:StopDrag(false)
-    self.candidate = nil
+    self.candidate, self.ranked = nil, nil
     self.free, self.status, self.hovered = nil, nil, nil
     self:HideTooltip()
     if self.button then self.button:Hide() end
@@ -149,20 +149,19 @@ function BagSpace:CursorGUID()
 end
 
 function BagSpace:CancelDelete()
-    local data, guid = self.popupData, self.heldGUID
-    self.popupData, self.heldGUID = nil, nil
-    if data and type(StaticPopup_Hide) == "function" then StaticPopup_Hide("DELETE_ITEM", data) end
+    local guid = self.heldGUID
+    self.heldGUID = nil
     -- Never clear an item or other cursor payload acquired independently by the user.
     if guid and self:CursorGUID() == guid and type(ClearCursor) == "function" then ClearCursor() end
 end
 
-function BagSpace:ReadSlot(bag, slot, request, reader, summary)
+function BagSpace:ReadSlot(bag, slot, request, reader, summary, readID)
     local api = C_Container
     local info = (reader or api.GetContainerItemInfo)(bag, slot)
     if not Suite.IsReadable(info) then return nil, "unavailable" end
     if info == nil then
         -- A loading occupied slot must not disappear from the minimum-value comparison.
-        local id = api.GetContainerItemID(bag, slot)
+        local id = (readID or api.GetContainerItemID)(bag, slot)
         if not Suite.IsReadable(id) or id ~= nil then return nil, "unavailable" end
         return nil
     end
@@ -218,9 +217,9 @@ function BagSpace:ReadSlot(bag, slot, request, reader, summary)
         value = value, quality = quality }
 end
 
-function BagSpace:Snapshot(request, reader)
-    -- Only a settled public bag delta may reuse complete per-bag minima.
-    -- Clicks always re-evaluate every stack before the native confirmation.
+function BagSpace:Snapshot(request, reader, pass)
+    -- Only a settled public bag delta may reuse complete per-bag lists.
+    -- Clicks always re-evaluate every stack before taking action.
     local previous, dirty = self.bagCache, self.changedBags
     self.bagCache, self.changedBags = nil, nil
     if not request or self.pendingBags then previous = nil end
@@ -234,19 +233,30 @@ function BagSpace:Snapshot(request, reader)
     if not Integer(last, 32) then last = NUM_BAG_SLOTS end
     if not Integer(last, 32) then return nil end
     local free, bags = 0, {}
+    local readSize = pass and pass.slots or api.GetContainerNumSlots
+    if pass and pass.slots and Suite.CountWork then Suite.CountWork("bagSpaceSharedSizes") end
     for bag = 0, last do
-        local slots = api.GetContainerNumSlots(bag)
+        local slots = readSize(bag)
         if not Integer(slots, 200) or slots == 0 and not Suite.Inventory:IsEmptyBagSlot(bag) then return nil end
         if slots > 0 then
             local available, family = api.GetContainerNumFreeSlots(bag)
             if not Integer(available, slots) or not Integer(family, 2147483647) then return nil end
             -- Specialized and reagent slots cannot relieve general inventory pressure.
-            if family == 0 then free = free + available; bags[#bags + 1] = { id = bag, slots = slots, free = available } end
+            if family == 0 then
+                free = free + available
+                -- A background warning only needs to know that the threshold
+                -- was exceeded. Manual confirmation keeps its independent walk.
+                if request and free > 2 then
+                    if Suite.CountWork then Suite.CountWork("bagSpaceEarlyClear") end
+                    return free
+                end
+                bags[#bags + 1] = { id = bag, slots = slots, free = available }
+            end
         end
     end
     if free > 2 then return free end
     if Suite.CountWork then Suite.CountWork("bagSpaceScans") end
-    local best, status
+    local best, status, ranked = nil, nil, request and {}
     local reuse = previous and dirty and #previous == #bags
     if reuse then
         for index, bag in ipairs(bags) do
@@ -262,25 +272,39 @@ function BagSpace:Snapshot(request, reader)
     for index, bag in ipairs(bags) do
         local prior = reuse and previous[index]
         if prior and not dirty[bag.id] and prior.free == bag.free and not (prior.reserve and next(dirty)) then
-            bag.best, bag.reserve, bag.questSensitive = prior.best, prior.reserve, prior.questSensitive
+            bag.items, bag.reserve, bag.questSensitive = prior.items, prior.reserve, prior.questSensitive
             if Suite.CountWork then Suite.CountWork("bagSpaceBagReuse") end
             if Suite.CountWork then Suite.CountWork("bagSpaceSlotSkips", bag.slots) end
-            if Suite.CountActivity and bag.best then Suite.CountActivity("bagSpaceCandidateReuse") end
+            if Suite.CountActivity and #bag.items > 0 then Suite.CountActivity("bagSpaceCandidateReuse") end
         else
             if Suite.CountWork then Suite.CountWork("bagSpaceSlotReads", bag.slots) end
+            if request then bag.items = {} end
             for slot = 1, bag.slots do
-                local item, unknown = self:ReadSlot(bag.id, slot, request, reader, bag)
+                local item, unknown = self:ReadSlot(bag.id, slot, request, reader, bag, pass and pass.readID)
                 if unknown == "loading" then status = "loading"
                 elseif unknown and status ~= "loading" then status = "unavailable" end
-                if item and (not bag.best or item.value < bag.best.value) then bag.best = item end
+                if item then
+                    if request then bag.items[#bag.items + 1] = item
+                    elseif not best or item.value < best.value then best = item end
+                end
             end
         end
-        if bag.best and (not best or bag.best.value < best.value) then best = bag.best end
+        if request then
+            for _, item in ipairs(bag.items) do ranked[#ranked + 1] = item end
+        end
     end
     if request and not status and not self.pendingBags then self.bagCache = bags end
     -- An unresolved item could be cheaper. Do not offer a misleading minimum.
-    if status then best = nil end
-    return free, best, status
+    if status then return free, nil, status end
+    if ranked then
+        table.sort(ranked, function(a, b)
+            if a.value ~= b.value then return a.value < b.value end
+            if a.bag ~= b.bag then return a.bag < b.bag end
+            return a.slot < b.slot
+        end)
+        best = ranked[1]
+    end
+    return free, best, nil, ranked
 end
 
 local function Money(value)
@@ -290,26 +314,44 @@ local function Money(value)
     return (gold > 0 and gold .. "g " or "") .. (silver > 0 and silver .. "s " or "") .. copper .. "c"
 end
 
+local PAGE_SIZE = 7
+
+local function StackLine(tip, item)
+    local label = "|T" .. item.icon .. ":16:16|t " .. item.count .. "x " .. item.name
+    local shade = item.quality == 0 and 0.72 or 1
+    if type(tip.AddDoubleLine) == "function" then
+        tip:AddDoubleLine(label, Money(item.value), shade, shade, shade, 1, 0.8, 0.45)
+    else
+        tip:AddLine(label .. "  " .. Money(item.value), shade, shade, shade, true)
+    end
+end
+
 function BagSpace:ShowTooltip()
     local item, tip = self.candidate, GameTooltip
     if self.moving or not Integer(self.free, 2) or InCombatLockdown() or not tip or type(tip.SetOwner) ~= "function"
         or type(tip.AddLine) ~= "function" or type(tip.Show) ~= "function" then return end
-    local itemTooltip = item and type(tip.SetHyperlink) == "function"
-    if not itemTooltip and type(tip.ClearLines) ~= "function" then return end
+    if type(tip.ClearLines) ~= "function" then return end
     tip:SetOwner(self.button, "ANCHOR_RIGHT")
-    if itemTooltip then tip:SetHyperlink(item.link)
-    else
-        tip:ClearLines()
-        tip:AddLine(item and item.name or "Low bag space", 0.88, 0.91, 0.93)
-    end
+    tip:ClearLines()
+    tip:AddLine("Low bag space", 0.88, 0.91, 0.93)
     tip:AddLine(" ")
     tip:AddLine(self.free .. (self.free == 1 and " bag slot left" or " bag slots left"), 0.41, 0.84, 0.75)
     if item then
-        tip:AddLine("Stack count: " .. item.count, 0.88, 0.91, 0.93)
-        tip:AddLine("Stack vendor value: " .. Money(item.value), 0.9, 0.72, 0.4)
-        tip:AddLine(" ")
-        tip:AddLine("Left-click: confirm discarding this stack", 0.41, 0.84, 0.75)
-        tip:AddLine("Right-click: blacklist this item type", 0.55, 0.65, 0.7)
+        tip:AddLine("Shift-left-click to destroy this stack immediately", 1, 0.65, 0.4)
+        StackLine(tip, item)
+        tip:AddLine("Right-click to blacklist this item type", 0.75, 0.8, 0.84)
+        local total = #self.ranked - 1
+        if total > 0 then
+            local pages = math.ceil(total / PAGE_SIZE)
+            self.page = math.min(self.page or 1, pages)
+            local first = 2 + (self.page - 1) * PAGE_SIZE
+            tip:AddLine(" ")
+            tip:AddLine("Other stacks by vendor value", 0.41, 0.84, 0.75)
+            for i = first, math.min(first + PAGE_SIZE - 1, #self.ranked) do
+                StackLine(tip, self.ranked[i])
+            end
+            if pages > 1 then tip:AddLine("Scroll for more (" .. self.page .. "/" .. pages .. ")", 0.75, 0.8, 0.84) end
+        end
     else
         tip:AddLine(self.status == "loading" and "Loading item values..."
             or self.status and "Item values unavailable" or "No eligible gray or white items", 0.88, 0.91, 0.93)
@@ -356,7 +398,14 @@ function BagSpace:Build()
     end)
     button:SetScript("OnDragStart", function() self:StartDrag() end)
     button:SetScript("OnDragStop", function() self:StopDrag(true) end)
+    button:EnableMouseWheel(true)
+    button:SetScript("OnMouseWheel", function(_, delta)
+        if not self.ranked or not self:OwnsTooltip() or not Number(delta) or delta == 0 then return end
+        self.page = math.max(1, (self.page or 1) + (delta < 0 and 1 or -1))
+        self:ShowTooltip()
+    end)
     button:SetScript("OnEnter", function()
+        self.page = 1
         self.hovered = true
         Suite.Theme:Backdrop(button, 1)
         self:ShowTooltip()
@@ -375,11 +424,12 @@ function BagSpace:Refresh(pass)
     if not self.active or not Enabled() or InCombatLockdown() then self:Hide(); return end
     if not CursorEmpty() then self:Hide(); return end
     self:CancelDelete()
-    local free, item, status = self:Snapshot(true, pass and pass.read)
+    local free, item, status, ranked = self:Snapshot(true, pass and pass.read, pass)
     if free == nil or free > 2 then self:Hide(); return end
     self:Build()
     local refreshTooltip = self.hovered and self:OwnsTooltip()
-    if not Same(self.candidate, item) then self:HideTooltip() end
+    if not Same(self.candidate, item) then self.page = 1; self:HideTooltip() end
+    self.ranked = ranked
     self.candidate, self.free, self.status = item, free, status
     local button = self.button
     button.icon:SetTexture(item and item.icon or "Interface\\Buttons\\Button-Backpack-Up")
@@ -392,6 +442,11 @@ function BagSpace:Click(mouse)
     if self.moving or self.suppressClick then return end
     if not Suite.IsReadable(mouse) or (mouse ~= "LeftButton" and mouse ~= "RightButton") then return end
     if not self.active or not Enabled() or InCombatLockdown() or not CursorEmpty() or not self.candidate then return end
+    if mouse == "LeftButton" then
+        if type(IsShiftKeyDown) ~= "function" then return end
+        local shift = IsShiftKeyDown()
+        if not Suite.IsReadable(shift) or shift ~= true then return end
+    end
     local offered = self.candidate
     local free, current = self:Snapshot(false)
     local verified = free ~= nil and free <= 2 and Same(offered, current)
@@ -404,30 +459,24 @@ function BagSpace:Click(mouse)
     end
     if not C_Cursor or type(C_Cursor.GetCursorItem) ~= "function" or type(DeleteCursorItem) ~= "function"
         or type(C_Container.PickupContainerItem) ~= "function" or type(ClearCursor) ~= "function"
-        or type(StaticPopup_Show) ~= "function" or type(StaticPopup_Hide) ~= "function"
         or type(StaticPopup_IsAnyDialogShown) ~= "function" then
-        Suite.Print("Item deletion confirmation is unavailable."); return
+        Suite.Print("Item deletion is unavailable."); return
     end
     local popupShown = StaticPopup_IsAnyDialogShown()
     if not Suite.IsReadable(popupShown) or popupShown ~= false then return end
     self.heldGUID = offered.guid
     local pickedUp = pcall(C_Container.PickupContainerItem, offered.bag, offered.slot)
-    if not pickedUp or self:CursorGUID() ~= offered.guid then
+    if not pickedUp or self.heldGUID ~= offered.guid or self:CursorGUID() ~= offered.guid
+        or InCombatLockdown() or not self.active or not Enabled() then
         self:CancelDelete(); self:Queue(); return
     end
+    -- One synchronous attempt from the player's Shift-click. Never accept a dialog or retry.
+    local ok = pcall(DeleteCursorItem)
+    local stillHeld = self:CursorGUID() == offered.guid
+    self:CancelDelete()
     self:Hide()
-    -- GUID-based ConfirmDeleteItem is protected on Forever. Use the native cursor
-    -- dialog instead: without itemGUID its Accept calls DeleteCursorItem on the
-    -- user's confirmation click. The unique data table only scopes our cleanup.
-    local data = {}
-    self.popupData = data
-    local requested, dialog = pcall(StaticPopup_Show, "DELETE_ITEM", offered.link, nil, data)
-    if requested and Object(dialog) and Suite.IsReadable(dialog.data) and dialog.data == data
-        and self.heldGUID == offered.guid and self:CursorGUID() == offered.guid then
-        return
-    end
-    self:CancelDelete(); self:Queue()
-    Suite.Print("The game did not open item deletion confirmation; the item was kept.")
+    self:Queue()
+    if not ok or stillHeld then Suite.Print("The game did not complete item deletion.") end
 end
 
 function BagSpace:Queue()

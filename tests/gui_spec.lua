@@ -41,7 +41,7 @@ equal(newsTab.point[3], gui.groupTabs.tools.point[3] - 42, "news sits directly b
 equal(newsTab.badge:IsShown(), true, "new accounts see the news cue")
 newsTab.OnClick()
 equal(gui.page, "whatsnew", "news opens directly")
-equal(Suite.db.newsSeenVersion, Suite.version, "opening news records this version")
+equal(Suite.db.newsSeenVersion, gui.newsVersion, "opening news records the displayed release")
 equal(newsTab.badge:IsShown(), false, "news stops drawing attention once viewed")
 gui:Select("overview")
 equal(newsTab.badge:IsShown(), false, "returning to Home leaves read news quiet")
@@ -55,7 +55,7 @@ equal(newsTab.badge:IsShown(), true, "version changes bring the cue back")
 newsTab.OnClick()
 equal(newsTab.badge.pulse.playing, false, "viewing this version stops the animation")
 newsTab.badge.pulse = pulse
-equal(Suite.InitializeDB({ newsSeenVersion = Suite.version }).newsSeenVersion, Suite.version, "news receipt survives reload")
+equal(Suite.InitializeDB({ newsSeenVersion = gui.newsVersion }).newsSeenVersion, gui.newsVersion, "news receipt survives reload")
 equal(Suite.Profiles.excluded.newsSeenVersion, true, "switching profiles cannot reset read news")
 local baseline = Serialize(Suite.db)
 equal(gui.sidebar.point[1], "BOTTOMLEFT", "the sidebar fills down to the inner edge of the window")
@@ -403,7 +403,7 @@ GetCursorPosition = cursorBefore
 -- Choice menus show every option and reject callbacks from a stale UI context.
 local ChooseMenu=assert(loadfile("tests/menu_helper.lua"))(Suite)
 gui:OpenPage("professions")
-local recipeRow = gui.rows[5]
+local recipeRow = gui.rows[6]
 equal(recipeRow.label.text, "Select current leveling recipe", "professions layout tests the recipe selection row")
 equal(recipeRow.help.width + recipeRow.help.point[2] < recipeRow.width - 14 - recipeRow.switch.width, true,
     "recipe help wraps before the toggle column")

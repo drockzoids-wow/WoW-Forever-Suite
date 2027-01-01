@@ -229,6 +229,18 @@ local function CancelRead(job)
     if not next(batch.jobs) then batch.timer:Cancel(); batch = nil end
 end
 
+-- Publish after both snapshots when the same pass has two producers.
+-- A cancelled inventory job must not swallow a completed bank update.
+function Inventory:NotifyViews(pass)
+    if pass and pass.deferViews then
+        if pass.viewsPending and Suite.CountActivity then Suite.CountActivity("bankViewsMerged") end
+        pass.viewsPending = true
+        return
+    end
+    if Suite.InventorySearch then Suite.InventorySearch:InventoryChanged() end
+    if Suite.CharacterDashboard then Suite.CharacterDashboard:RefreshView() end
+end
+
 function Inventory:QueueRead(callback, bankCapture, settle)
     if Suite.CountActivity then Suite.CountActivity(batch and "inventoryJoined" or "inventoryBatch") end
     if not batch then
@@ -248,6 +260,7 @@ function Inventory:QueueRead(callback, bankCapture, settle)
             -- A complete detailed bank view already publishes aggregate totals.
             local bankJob = pending.bankJob
             if bankJob and jobs[bankJob] then
+                pass.deferViews = self.timer and jobs[self.timer] ~= nil
                 local ok, err = pcall(jobs[bankJob], pass)
                 jobs[bankJob] = nil
                 if not ok then
@@ -263,6 +276,13 @@ function Inventory:QueueRead(callback, bankCapture, settle)
                     end
                 end
             end
+            if pass.viewsPending then
+                pass.deferViews, pass.viewsPending = nil, nil
+                local ok, err = pcall(self.NotifyViews, self)
+                if not ok then
+                    if geterrorhandler then geterrorhandler()(err) else error(err) end
+                end
+            end
             -- No read-only consumer can run after a possible native item use.
             if tail and jobs[tail] and not tail.cancelled then jobs[tail](pass) end
         end
@@ -273,7 +293,19 @@ function Inventory:QueueRead(callback, bankCapture, settle)
         pending.timer = firstTimer
     end
     local job = { Cancel = CancelRead }
-    if bankCapture then batch.bankJob = job end
+    if bankCapture then
+        batch.bankJob = job
+        -- Only follow-up bank changes settle longer. Do not postpone the
+        -- first snapshot or repeatedly extend a busy inventory batch.
+        if settle and not batch.extended and not batch.autoJob then
+            batch.extended = true
+            if next(batch.jobs) then
+                batch.timer:Cancel()
+                batch.timer = C_Timer.NewTimer(settle, batch.run)
+            end
+            if Suite.CountActivity then Suite.CountActivity("bankFollowBatch") end
+        end
+    end
     batch.jobs[job] = callback
     return job
 end
@@ -313,7 +345,7 @@ function Inventory:JoinPending(callback)
     return job
 end
 
-function Inventory:ScanContainers(ids, bank, bankType, captureView, reader, trackPending, previous, readID)
+function Inventory:ScanContainers(ids, bank, bankType, captureView, reader, trackPending, previous, readID, readSize)
     if not C_Container or not C_Container.GetContainerNumSlots or not C_Container.GetContainerItemInfo
         or not C_Container.GetContainerItemID then return end
     if Suite.CountWork then Suite.CountWork(bank and "bankScans" or "inventoryScans") end
@@ -322,7 +354,7 @@ function Inventory:ScanContainers(ids, bank, bankType, captureView, reader, trac
     for index, bag in ipairs(ids) do
         if not Integer(bag, 0, 1000) or seen[bag] then return end
         seen[bag] = true
-        local slots = C_Container.GetContainerNumSlots(bag)
+        local slots = (readSize or C_Container.GetContainerNumSlots)(bag)
         if not Integer(slots, 0, 1000) then return end
         if slots == 0 then
             if bank then
@@ -407,7 +439,7 @@ function Inventory:Refresh(pass, bankOnly)
     if limit then
         local ids = {}
         for bag = 0, limit do ids[#ids + 1] = bag end
-        local snapshot, view = self:ScanContainers(ids, false, nil, true, pass and pass.read, true, character.bagView, pass and pass.readID)
+        local snapshot, view = self:ScanContainers(ids, false, nil, true, pass and pass.read, true, character.bagView, pass and pass.readID, pass and pass.slots)
         if snapshot then character.bags = snapshot end
         if view then
             character.bagView = view
@@ -423,10 +455,9 @@ function Inventory:Refresh(pass, bankOnly)
         local account = not (pass and pass.account) and self:ScanBank(types.Account, pass and pass.read, self.pendingBanks)
         if account then self:Database().accountBanks[region] = account end
     end
-    if Suite.InventorySearch then Suite.InventorySearch:InventoryChanged() end
+    self:NotifyViews(pass)
     if Suite.ProfessionLeveling then Suite.ProfessionLeveling:InventoryChanged() end
     if Suite.ShoppingList then Suite.ShoppingList:Changed() end
-    if Suite.CharacterDashboard then Suite.CharacterDashboard:RefreshView() end
 end
 
 function Inventory:Cancel()

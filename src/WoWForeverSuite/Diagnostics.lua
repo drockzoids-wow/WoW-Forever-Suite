@@ -83,6 +83,7 @@ Add("questTrackerRemember", "Remember quest tracker state", "QuestTrackerState",
 Add("questTrackerSkin", "Quest tracker styling", "QuestTrackerSkin", {}, "questTrackerSkin")
 Add("questItemButton", "Nearby quest-item button", "QuestItem", { "GetQuestLogSpecialItemInfo" }, "questItemRefresh questItemApply questItemPosition")
 Add("zoneReputation", "Zone reputation selection", "ZoneReputation", { "C_Reputation.SetWatchedFactionByID" }, "zoneReputation", true)
+Add("modifierComprehendScroll", "Comprehend Scroll shortcut", "ProfessionHelper", { "C_SpellBook.IsSpellKnown" }, "professions", true)
 Add("modifierDisenchant", "Disenchant shortcut", "ProfessionHelper", { "C_Spell.GetSpellInfo" }, "professions", true)
 Add("autoReplaceEnchant", "Enchant replacement confirmation", "ProfessionHelper", {}, "professionHide", true)
 Add("professionLeveling", "Profession leveling guides", "ProfessionLeveling", { "C_TradeSkillUI.GetBaseProfessionInfo" }, "professionLevelingApply professionLevelingRefresh", true)

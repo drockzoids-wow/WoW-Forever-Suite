@@ -77,6 +77,12 @@ function Tips:PrepareItem(tooltip, data)
     if not Suite.IsReadable(lines) or type(lines) ~= "table" then return end
     local item = GetItem(tooltip, data)
     local info = item and Suite.Items:GetInfo(item)
+    if info and Suite.IsReadable(info.equipLoc) and type(info.equipLoc) == "string" and not Suite.Items:IsEquipment(info)
+        and type(item) == "string" and item:find("|Hitem:", 1, true) then
+        self:Record(tooltip).nonGearLink = item
+        if Suite.CountActivity then Suite.CountActivity("tooltipNonGearPre") end
+        return
+    end
     if not Suite.Items:IsEquipment(info)
         or not Suite.IsReadable(info.level) or type(info.level) ~= "number" or info.level <= 0 then return end
     local types = Enum.TooltipDataLineType
@@ -107,7 +113,11 @@ function Tips:Item(tooltip, data)
     local item = GetItem(tooltip, data)
     if not item then return end
     local record = self:Record(tooltip)
-    if record.itemLevelPrepared and record.preparedItem == item then
+    local nonGear = record.nonGearLink
+    record.nonGearLink = nil
+    if nonGear == item then
+        if Suite.CountActivity then Suite.CountActivity("tooltipNonGearReuse") end
+    elseif record.itemLevelPrepared and record.preparedItem == item then
         if not record.itemDone and Suite.CountActivity then Suite.CountActivity("tooltipPreparedReuse") end
         record.itemDone = true
     elseif not record.itemDone and Suite.db.itemTooltipLevels then

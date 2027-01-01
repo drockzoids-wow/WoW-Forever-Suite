@@ -87,12 +87,14 @@ function Planner:Snapshot()
     model.spells, model.spellDisplay = {}, {}
     local hash, ids = Read(api.GetTreeHash, model.tree), List(Read(api.GetTreeNodes, model.tree), 512)
     if not Table(hash) or #hash ~= 16 or not ids or #ids == 0 then return end
+    local prior = self.model
     local encoded = {}
     for i = 1, 16 do
         if not Integer(hash[i], 0, 255) then return end
         encoded[i] = string.format("%02x", hash[i])
     end
     model.hash, model.nodes, model.order, model.native = table.concat(encoded), {}, {}, {}
+    if prior and (prior.tree ~= model.tree or prior.hash ~= model.hash or prior.config ~= model.config) then prior = nil end
     model.staged = Read(api.ConfigHasStagedChanges, model.config)
     if type(model.staged) ~= "boolean" then return end
     -- Rule extraction needs the same node and entry data. Keep native
@@ -129,14 +131,24 @@ function Planner:Snapshot()
                         Suite.CountActivity(display and "talentDisplayReuse" or "talentDisplayRead")
                     end
                     if spell and Table(info) and Text(info.name, 160) and Integer(info.iconID, 1, 100000000) then
-                        display = { name = info.name, icon = info.iconID }
+                        local old = prior and prior.spellDisplay and prior.spellDisplay[spell]
+                        if old and old.name == info.name and old.icon == info.iconID then
+                            display = old
+                            if Suite.CountActivity then Suite.CountActivity("talentDisplayRetained") end
+                        else display = { name = info.name, icon = info.iconID } end
                         model.spellDisplay[spell] = display
                     end
                     local name = Text(definition.overrideName, 160) and definition.overrideName
                         or display and display.name or Table(info) and Text(info.name, 160) and info.name or ("Talent " .. id)
                     local icon = Integer(definition.overrideIcon, 1, 100000000) and definition.overrideIcon
                         or display and display.icon or Table(info) and Integer(info.iconID, 1, 100000000) and info.iconID or 134400
-                    data.entries[entryID] = { max = math.min(node.maxRanks, entry.maxRanks), name = name, icon = icon, spell = spell }
+                    local max = math.min(node.maxRanks, entry.maxRanks)
+                    local before = prior and prior.nodes[id]
+                    local old = before and before.entries[entryID]
+                    if old and old.max == max and old.name == name and old.icon == icon and old.spell == spell then
+                        data.entries[entryID] = old
+                        if Suite.CountActivity then Suite.CountActivity("talentEntryRetained") end
+                    else data.entries[entryID] = { max = max, name = name, icon = icon, spell = spell } end
                 end
                 local active = node.activeEntry
                 if not Suite.IsReadable(active) then return end
@@ -384,7 +396,7 @@ end
 function Planner:Refresh()
     if InCombatLockdown() then return end
     if not self:Enabled() then if self.root then self.root:Hide() end; return end
-    self:Attach()
+    if not self.root then self:Attach() end
     if not self.root then return end
     if self.timer then
         self.timer:Cancel()
@@ -427,7 +439,8 @@ function Planner:Queue(reason)
         return
     end
     -- OnShow queues a fresh read. Hidden tree changes need no timer.
-    if self.host and Read(self.host.IsVisible, self.host) == false then
+    local host = self.host or self.showHost
+    if host and Read(host.IsVisible, host) == false then
         if Suite.CountActivity then Suite.CountActivity("talentHiddenSkip") end
         return
     end
@@ -435,6 +448,17 @@ function Planner:Queue(reason)
         self.timer = nil
         if self.host and Read(self.host.IsVisible, self.host) == false then
             if Suite.CountActivity then Suite.CountActivity("talentHiddenAfterQueue") end
+            return
+        end
+        -- Split the first protected UI build from the live tree read and
+        -- rendering. The normal queue cancels on hide, combat or disable.
+        if not self.root and not InCombatLockdown() and self:Enabled() then
+            self:Attach()
+            if self.root then
+                if Suite.CountActivity then Suite.CountActivity("talentBuildSplit") end
+                self:Queue("AfterBuild")
+                return
+            end
             return
         end
         if Suite.CountActivity then Suite.CountActivity("talentRefresh_" .. (reason or "Show")) end

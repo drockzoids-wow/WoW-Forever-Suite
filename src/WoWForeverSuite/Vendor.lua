@@ -489,7 +489,13 @@ function Vendor:Apply()
                 if event == "GLOBAL_MOUSE_DOWN" then return self:OnMouseDown(button) end
                 if event == "BAG_UPDATE_DELAYED" and next(self.marks) then self:RefreshBadges() end
                 if event == "MERCHANT_SHOW" then self:BeginVisit()
-                elseif event == "MERCHANT_CLOSED" or event == "PLAYER_ENTERING_WORLD" then self:EndVisit()
+                elseif event == "MERCHANT_CLOSED" then
+                    local journal = Suite.Leveling and Suite.Leveling.journeyRuntime
+                    if self.visit or self.timer or self.eventPending or journal and journal.vendorPending then
+                        if Suite.CountActivity then Suite.CountActivity("vendorCloseWork") end
+                        self:EndVisit()
+                    elseif Suite.CountActivity then Suite.CountActivity("vendorIdleClose") end
+                elseif event == "PLAYER_ENTERING_WORLD" then self:EndVisit()
                 elseif event == "PLAYER_REGEN_DISABLED" then
                     self:CancelTimer()
                 else

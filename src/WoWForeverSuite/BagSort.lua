@@ -81,6 +81,12 @@ function BagSort:HasOpenBag()
     return false
 end
 
+-- A request can return before native slot changes arrive. Time the call
+-- separately from the subsequent bag and item-data events.
+function BagSort:NativeSort()
+    C_Container.SortBags()
+end
+
 function BagSort:Queue()
     if self.work or not self.active or not Enabled() or not self.visit or self.visit.requested then return end
     if InCombatLockdown() or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
@@ -97,17 +103,28 @@ function BagSort:Queue()
         if self.visit ~= visit or visit.requested or not self.active or not Enabled() or InCombatLockdown() then return end
         -- Leave an item being moved alone; reopen the bags to request another pass.
         visit.requested = true
-        if not Suite.IsReadable(held) or held ~= false then return end
+        if not Suite.IsReadable(held) or held ~= false then
+            if Suite.CountActivity then Suite.CountActivity("sortCursorSkip") end
+            return
+        end
         if not Suite.ItemRules:MaySort() then
+            if Suite.CountActivity then Suite.CountActivity("sortRuleSkip") end
             Suite.Print("Automatic bag sorting paused by keep rules or unavailable inventory."); return
         end
-        C_Container.SortBags()
+        if InCombatLockdown() or self.visit ~= visit or not self.active or not Enabled() or not self:HasOpenBag() then return end
+        if Suite.Items then Suite.Items:BeginBagSort() end
+        if Suite.CountActivity then Suite.CountActivity("sortRequest") end
+        self:NativeSort()
     end)
 end
 
 function BagSort:Opened(frame)
     if not self.active or not Enabled() or not Shown(frame) then return end
-    if not self:HasOpenBag() then self:Clear(); self.visit = { frames = {} } end
+    if not self:HasOpenBag() then
+        self:Clear()
+        self.visit = { frames = {} }
+        if Suite.CountActivity then Suite.CountActivity("sortVisit") end
+    end
     self.visit.frames[frame] = true
     self:Queue()
 end

@@ -126,6 +126,17 @@ do
     calls = 0
     module:Find()
     equal(calls, 2, "full discovery skips info tables for rows with no special item")
+    local clock = GetTime
+    GetTime = function() return 105 end
+    module.movementIndex.created, module.movementIndex.ticks = 104, 15
+    module.moveTimer = {}
+    module:OnEvent("BAG_UPDATE_DELAYED"); Drain()
+    module.moveTimer = nil
+    equal(calls,2,"a bag change rechecks indexed active quests within the discovery deadline")
+    GetTime = function() return 109 end
+    module:Find(true)
+    equal(calls,4,"active candidates still trigger periodic full discovery")
+    GetTime = clock
     rows[2].id = 20
     equal(module:Find(true).questID, 20, "changed native index identity forces a complete discovery")
     rows[2].id = 2

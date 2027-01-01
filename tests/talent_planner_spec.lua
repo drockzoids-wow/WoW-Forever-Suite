@@ -89,7 +89,15 @@ GameTooltip = Frame(); GameTooltip.SetOwner = function() end; GameTooltip.SetSpe
 local before = made
 planner:Apply(); equal(made, before, "default-off planner creates nothing")
 equal(planner:Snapshot(), nil, "disabled planner never reads a tree")
+host:Hide()
 Suite.db.talentPlanner = true; planner:Apply()
+equal(planner.root, nil, "a hidden talent tab defers the protected planner")
+planner.events:OnEvent("ADDON_LOADED", "Unrelated")
+equal(planner.timer, nil, "the hidden host waits for its first show")
+host:Show(); host:OnShow(); Drain()
+equal(planner.root ~= nil, true, "first visible pass builds the talent controls")
+equal(planner.model, nil, "first snapshot waits until after construction")
+Drain()
 equal(planner.model.class, "MAGE", "modern Forever trait tree loads by class")
 do
     local node, entry, nr, er = C_Traits.GetNodeInfo, C_Traits.GetEntryInfo, 0, 0

@@ -192,6 +192,14 @@ SetCombat(false)
 local pending = Suite.pending.borderTheme; Suite.pending.borderTheme = nil; pending()
 equal(pane.borderColor[1], 0.8, "only the final combat choice is applied")
 equal(flat.color[3], 0.4, "combat exit updates texture and backdrop together")
+before = writes
+SetCombat(true)
+theme:Texture(flat, 0.3); theme:Texture(flat, 0.7)
+SetCombat(false)
+local dirty = Suite.pending.borderTheme; Suite.pending.borderTheme = nil; dirty()
+equal(writes, before, "touching one texture never repaints unrelated panes")
+equal(flat.color[4], 0.7, "latest registration wins")
+equal(theme.dirtyBorders, nil, "border queue released after painting")
 local forbidden = Frame(); forbidden.IsForbidden = function() return true end
 theme:Backdrop(forbidden)
 equal(theme.borders[forbidden], nil, "forbidden objects are never registered")
@@ -201,6 +209,8 @@ equal(writes, before, "unreadable forbidden state blocks a previously registered
 pane.IsForbidden = nil
 do
     local oldEnum = Enum
+    local after, delayed = C_Timer.After, nil
+    C_Timer.After = function(_, callback) delayed = callback end
     Enum = { ForbiddenAspect = { SetTexture = 2048 } }
     local edge, allowed = Frame(), Frame()
     local restricted, rejected, attempts = false, false, 0
@@ -222,6 +232,9 @@ do
     theme:SetCustom(0.7, 0.4, 0.2)
     SetCombat(false)
     core:OnEvent("PLAYER_REGEN_ENABLED")
+    equal(allowed.red, 0.41, "the exit frame leaves cosmetic work scheduled")
+    equal(type(delayed), "function", "theme work is scheduled on a later frame")
+    delayed(); delayed = nil
     equal(attempts, 1, "combat exit skips a newly restricted texture even when IsForbidden is false")
     equal(allowed.red, 0.7, "a restricted border does not stop the rest of the refresh")
     restricted = secret
@@ -229,6 +242,8 @@ do
     equal(attempts, 1, "unreadable texture permissions prevent hover writes")
     restricted, rejected = false, true
     core:OnEvent("PLAYER_REGEN_ENABLED")
+    delayed()
+    C_Timer.After = after
     equal(attempts, 2, "native setter can still reject an apparently allowed texture")
     equal(theme.borders[edge].r, 0.41, "a rejected write preserves the last successful combat color")
     rejected = false

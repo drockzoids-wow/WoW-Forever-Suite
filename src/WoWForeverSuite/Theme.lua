@@ -219,6 +219,21 @@ function Theme:Paint(object, style, feedback)
     style.r, style.g, style.b = r, g, b
 end
 
+-- A palette change supersedes individual registrations in either order.
+local function FlushBorders()
+    local all, dirty = Theme.repaintAll, Theme.dirtyBorders
+    Theme.repaintAll, Theme.dirtyBorders = nil, nil
+    local count = 0
+    for object in pairs(all and Theme.borders or dirty or {}) do
+        local style = Theme.borders[object]
+        if style then
+            Theme:Paint(object, style)
+            count = count + 1
+        end
+    end
+    if Suite.CountWork then Suite.CountWork(all and "borderFullPaints" or "borderDirtyPaints", count) end
+end
+
 function Theme:Register(object, method, alpha, color)
     if not Writable(object) or type(object[method]) ~= "function" then return end
     local style = self.borders[object]
@@ -228,8 +243,15 @@ function Theme:Register(object, method, alpha, color)
     style.color = Color(color) and { r = color.r, g = color.g, b = color.b } or nil
     if InCombatLockdown() then
         if method == "SetColorTexture" then self:Paint(object, style, true) end
-        Suite.AfterCombat("borderTheme", function() self:Refresh() end)
-    else self:Paint(object, style) end
+        if not self.repaintAll then
+            self.dirtyBorders = self.dirtyBorders or setmetatable({}, { __mode = "k" })
+            self.dirtyBorders[object] = true
+        end
+        if not Suite.pending.borderTheme then Suite.AfterCombat("borderTheme", FlushBorders) end
+    else
+        if self.dirtyBorders then self.dirtyBorders[object] = nil end
+        self:Paint(object, style)
+    end
 end
 
 function Theme:Backdrop(object, alpha, color)
@@ -492,9 +514,8 @@ function Theme:RemoveButton(parent, caption, callback)
 end
 
 function Theme:Refresh()
-    Suite.AfterCombat("borderTheme", function()
-        for object, style in pairs(self.borders) do self:Paint(object, style) end
-    end)
+    self.repaintAll = true
+    Suite.AfterCombat("borderTheme", FlushBorders)
     if Suite.GUI and Suite.GUI.RefreshAppearance then Suite.GUI:RefreshAppearance() end
 end
 

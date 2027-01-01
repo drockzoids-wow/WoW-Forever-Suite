@@ -76,6 +76,8 @@ equal(type(Suite.pending.trainingApply), "function", "combat activation has a de
 SetCombat(false); Suite.pending.trainingApply(); Event("TRAINER_SHOW")
 equal(training.frame:IsShown(), true, "readable offers open planner automatically")
 local burstScans = scans
+training:OnEvent("SPELL_DATA_LOAD_RESULT", 123)
+equal(training.work, nil, "unrelated spell loads do not scan live trainer offers")
 for _ = 1, 100 do training:OnEvent("TRAINER_SERVICE_INFO_NAME_UPDATE") end
 equal(#timers, 1, "trainer event burst queues one worker")
 equal(scans, burstScans, "trainer burst does not scan before the worker")

@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.46"
+Suite.version = "1.0.47"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -29,7 +29,7 @@ Suite.defaults = {
     autoRepair = false, repairSource = "personal", autoSellJunk = false, junkMode = "slow", autoVendor = false, vendorKnownItems = false,
     autoQuestPickup = false, autoQuestTurnIn = false, autoGossip = false, questTrackerRemember = false,
     quickLoot = false, sortBagsOnOpen = false, reverseCombinedBags = false, reverseBagSlots = false, autoOpenContainers = false, questTrackerSkin = false, questItemButton = false, questItemPosition = {},
-    modifierDisenchant = false, disenchantModifier = "alt", autoReplaceEnchant = false, professionLeveling = false, castbars = {}, zoneReputation = false,
+    modifierDisenchant = false, modifierComprehendScroll = false, disenchantModifier = "alt", autoReplaceEnchant = false, professionLeveling = false, castbars = {}, zoneReputation = false,
     targetCraftingCasts = false, focusCraftingCasts = false,
     professionLevelingHideDone = true, professionLevelingAutoSteps = true, professionLevelingViewVersion = 1,
     professionLevelingAutoRecipe = true, professionLevelingAutoRecipeVersion = 1,
@@ -40,6 +40,7 @@ Suite.defaults = {
     itemKeepRulesEnabled = false, itemKeepRules = {}, professionUsage = false,
     mailHelper = false, mailRememberRecipient = false, mailExpiry = false, supplyChecklist = false, professionShopping = false, merchantRestock = false, merchantBulkBuy = false,
     mailContacts = { schema = 2, entries = {}, removed = {} }, coordinateTellHistory = {},
+    autoThanks = false,
     chatHistory = false, chatStyle = false, chatFontSize = 14, chatOpacity = 0.5, audioSync = false, chatShortcuts = false,
     itemLevels = true, itemTooltipLevels = true, characterItemLevel = true, equipmentSetToggle = false,
     equipmentIconSearch = false,
@@ -210,6 +211,41 @@ local function RunOperation(label, callback, ...)
     pcall(Suite.Print, message)
 end
 
+-- Batched widget updates retain the same per-operation error isolation.
+Suite.RunOperation = RunOperation
+
+local function Release(key, callback)
+    if Suite.CountActivity then Suite.CountActivity("workReleased") end
+    if Suite.CountDeferred then Suite.CountDeferred(key, "run") end
+    if Suite.ProfileRelease then return Suite.ProfileRelease(RunOperation, key, callback) end
+    RunOperation(key, callback)
+end
+
+-- Keep cancellation and replacement on the original pending keys. Never
+-- delay secure controls, inventory actions or explicit requests to open UI.
+local later = { "trainingLevelUp", "borderTheme", "hudSkin", "actionBarSkin", "questTrackerSkin",
+    "worldMap", "worldMapOutlineButton", "zoneReputation", "trainingIcons", "listIcons", "itemLabels" }
+local function ScheduleNext()
+    if InCombatLockdown() then return end
+    -- A new combat exit replaces the pending table and starts its own chain.
+    local queue = Suite.pending
+    for _, key in ipairs(later) do
+        if Suite.pending[key] then
+            C_Timer.After(0.02, function()
+                if queue ~= Suite.pending or InCombatLockdown() then return end
+                local callback = Suite.pending[key]
+                if callback then
+                    Suite.pending[key] = nil
+                    if Suite.CountActivity then Suite.CountActivity("workStaggered") end
+                    Release(key, callback)
+                end
+                ScheduleNext()
+            end)
+            return
+        end
+    end
+end
+
 function Suite.Apply()
     if not Suite.db then return end
     for _, module in ipairs(Suite.modules) do RunOperation(module, module.Apply, module) end
@@ -289,11 +325,13 @@ events:SetScript("OnEvent", function(_, event, name, second)
     elseif event == "PLAYER_REGEN_ENABLED" then
         local pending = Suite.pending
         Suite.pending = {}
-        for key, callback in pairs(pending) do
-            if Suite.CountActivity then Suite.CountActivity("workReleased") end
-            if Suite.CountDeferred then Suite.CountDeferred(key, "run") end
-            RunOperation(key, callback)
+        if C_Timer and type(C_Timer.After) == "function" then
+            for _, key in ipairs(later) do
+                Suite.pending[key], pending[key] = pending[key], nil
+            end
+            ScheduleNext()
         end
+        for key, callback in pairs(pending) do Release(key, callback) end
         if Suite.GUI.page == "setup" then Suite.GUI:RefreshSetup() end
     elseif event == "PLAYER_REGEN_DISABLED" then
         if Suite.GUI.page == "setup" then Suite.GUI:RefreshSetup() end

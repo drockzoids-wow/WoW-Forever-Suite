@@ -242,6 +242,7 @@ function Bank:Scan(bankType, reader, previous, pending)
         return nil, "Purchased bank lists incomplete"
     end
     local seen, details, snapshot = {}, {}, { schema = 1, tabs = {}, totalSlots = 0 }
+    local counts = pending and {}
     local incomplete
     for _, tab in ipairs(metadata) do
         if not Suite.IsReadable(tab) or type(tab) ~= "table" or not Integer(tab.ID, 6, 1000)
@@ -292,6 +293,12 @@ function Bank:Scan(bankType, reader, previous, pending)
                     if tonumber(info.hyperlink:match("item:(%d+)")) ~= info.itemID then return nil, "Bank link does not match item ID" end
                     local name = Text(info.itemName) and info.itemName or info.hyperlink:match("%[(.-)%]")
                     tab.slots[slot] = Suite.Inventory:SlotRecord(info, prior and prior[slot], true, name)
+                    -- Accumulate from validated, live stacks in this same walk.
+                    -- Publish nothing if any slot is still loading.
+                    if counts then
+                        local count = (counts[info.itemID] or 0) + info.stackCount
+                        if count > 1000000000 then counts = nil else counts[info.itemID] = count end
+                    end
                 end
             end
         end
@@ -301,7 +308,7 @@ function Bank:Scan(bankType, reader, previous, pending)
     if incomplete then return nil, incomplete end
     local now = GetServerTime and GetServerTime()
     snapshot.at = Integer(now, 1, 10000000000) and now or nil
-    return snapshot
+    return snapshot, nil, counts and { items = counts, at = snapshot.at }
 end
 
 function Bank:Status()
@@ -312,18 +319,6 @@ function Bank:Status()
     Suite.Print("Bank character record: " .. (character and "available" or "unavailable"))
     local snapshot, reason = self:Scan(0)
     Suite.Print(snapshot and ("Bank scan complete: " .. snapshot.totalSlots .. " slots") or ("Bank scan stopped: " .. (reason or "unknown")))
-end
-
-local function Aggregate(snapshot)
-    local result = { items = {}, at = snapshot.at }
-    for _, tab in ipairs(snapshot.tabs) do
-        for _, item in pairs(tab.slots) do
-            local count = (result.items[item.id] or 0) + item.count
-            if count > 1000000000 then return end
-            result.items[item.id] = count
-        end
-    end
-    return result
 end
 
 local function CompareTabs(old, snapshot)
@@ -367,14 +362,15 @@ local function CaptureSide(self, side, kind, reader, old, retry)
         return
     end
     local pending = {}
-    local view, reason = self:Scan(kind, reader, old, pending)
+    local view, reason, totals = self:Scan(kind, reader, old, pending)
     local status = view and "Complete" or reasons[reason] or "Invalid"
     self.captureState[side] = {
         status = status, pending = pending,
         loading = status == "Tabs" or status == "Capacity" or status == "Item" or status == "Artwork",
     }
     if Suite.CountWork then Suite.CountWork("bank" .. side .. status) end
-    return view
+    if totals and Suite.CountWork then Suite.CountWork("bankInlineTotals") end
+    return view, totals
 end
 
 function Bank:Capture(pass, retry)
@@ -386,27 +382,24 @@ function Bank:Capture(pass, retry)
     local types = Enum and Enum.BankType
     if not types or not Integer(types.Character, 0, 2) or not Integer(types.Account, 0, 2) then return end
     self.captureState = self.captureState or {}
-    local personal = CaptureSide(self, "Personal", types.Character, pass and pass.read, character.bankView, retry)
-    local account = CaptureSide(self, "Account", types.Account, pass and pass.read, accounts[region], retry)
+    local personal, personalTotals = CaptureSide(self, "Personal", types.Character, pass and pass.read, character.bankView, retry)
+    local account, accountTotals = CaptureSide(self, "Account", types.Account, pass and pass.read, accounts[region], retry)
     local p, a = self.captureState.Personal, self.captureState.Account
     self.viewsComplete = p.status == "Complete" and a.status == "Complete"
     if Suite.CountWork then Suite.CountWork(self.viewsComplete and "bankComplete" or "bankPartial") end
     if personal then
         CompareTabs(character.bankView, personal)
         character.bankView = personal
-        local totals = Aggregate(personal)
-        if totals and pass then pass.personal = true end
-        character.bank = totals or character.bank
+        if personalTotals and pass then pass.personal = true end
+        character.bank = personalTotals or character.bank
     end
     if account then
         CompareTabs(accounts[region], account)
         accounts[region] = account
-        local totals = Aggregate(account)
-        if totals and pass then pass.account = true end
-        if totals then Suite.Inventory:Database().accountBanks[region] = totals end
+        if accountTotals and pass then pass.account = true end
+        if accountTotals then Suite.Inventory:Database().accountBanks[region] = accountTotals end
     end
-    if Suite.InventorySearch then Suite.InventorySearch:InventoryChanged() end
-    if Suite.CharacterDashboard then Suite.CharacterDashboard:RefreshView() end
+    Suite.Inventory:NotifyViews(pass)
     return p.loading or a.loading
 end
 
@@ -910,7 +903,7 @@ function Bank:RetryCapture()
     self:Schedule(0.5, true)
 end
 
-function Bank:Schedule(delay, retry)
+function Bank:Schedule(delay, retry, follow)
     if self.timer then
         if not retry then self.retryOnly = false end
         if Suite.CountWork then Suite.CountWork("bankCaptureMerged") end
@@ -927,11 +920,13 @@ function Bank:Schedule(delay, retry)
         if Visible(self.frame) then self:Refresh() end
     end
     if delay then self.timer = C_Timer.NewTimer(delay, function() Run() end)
-    else self.timer = Suite.Inventory:QueueRead(Run, true) end
+    else self.timer = Suite.Inventory:QueueRead(Run, true, follow and 0.30 or nil) end
 end
 
 function Bank:OnEvent(event, id)
     if not Suite.db.offlineBank then return end
+    local follow = event == "BAG_UPDATE_DELAYED" and self.bankOpen and self.captureState
+        and self.captureState.Personal and self.captureState.Personal.status == "Complete"
     if event == "ITEM_DATA_LOAD_RESULT" then
         local states = self.bankOpen and self.captureState
         local personal, account = states and states.Personal, states and states.Account
@@ -977,7 +972,7 @@ function Bank:OnEvent(event, id)
     if event ~= "ITEM_DATA_LOAD_RESULT" then self.captureRetries = 0 end
     if self.bankOpen or Visible(self.frame) then
         if Suite.CountActivity then Suite.CountActivity("bankTrigger_" .. event) end
-        self:Schedule(nil, event == "ITEM_DATA_LOAD_RESULT")
+        self:Schedule(nil, event == "ITEM_DATA_LOAD_RESULT", follow)
     end
 end
 

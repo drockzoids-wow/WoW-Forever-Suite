@@ -50,6 +50,11 @@ local function OutputPreference()
     return value
 end
 
+-- Keep the native call separate so development builds can time the restart.
+function Audio:Restart()
+    return pcall(Sound_GameSystem_RestartSoundSystem)
+end
+
 function Audio:Refresh(manual)
     if not self.active or not self:Enabled() or self.syncing then return end
     if self:MediaPlaying() then self.waiting, self.manual = true, manual or self.manual; return end
@@ -70,7 +75,11 @@ function Audio:Refresh(manual)
         success = written and Suite.IsReadable(confirmed) and confirmed == true and OutputPreference() == "0"
     end
     local restarted = false
-    if success and self.active and self:Enabled() then restarted = pcall(Sound_GameSystem_RestartSoundSystem) end
+    if success and self.active and self:Enabled() then
+        if Suite.CountActivity then Suite.CountActivity(manual and "audioManualRestart" or "audioAutoRestart") end
+        restarted = self:Restart()
+        if Suite.CountActivity then Suite.CountActivity(restarted and "audioRestartOK" or "audioRestartFailed") end
+    end
     self.syncing = false
     if not self.active or not self:Enabled() then return end
     if not success then self:Report("Audio output could not switch to System Default. Check the game's Audio settings.")
@@ -143,13 +152,16 @@ function Audio:Apply()
                 elseif event == "CINEMATIC_STOP" or event == "STOP_MOVIE" then
                     if event == "CINEMATIC_STOP" then self.cinematic = nil else self.movie = nil end
                     if self.waiting then self:Schedule(self.manual, true) end
-                elseif deviceEvents[event] or event == "PLAYER_ENTERING_WORLD" then self:Schedule() end
+                elseif deviceEvents[event] then
+                    if Suite.CountActivity then Suite.CountActivity("audioDevice_" .. event) end
+                    self:Schedule()
+                end
             end)
         end
         self.active, self.lastSync = true, nil
         local automatic = false
         for event in pairs(deviceEvents) do if Register(self.events, event) then automatic = true end end
-        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "CINEMATIC_START", "CINEMATIC_STOP", "PLAY_MOVIE", "STOP_MOVIE", "PLAYER_LOGOUT" }) do
+        for _, event in ipairs({ "CINEMATIC_START", "CINEMATIC_STOP", "PLAY_MOVIE", "STOP_MOVIE", "PLAYER_LOGOUT" }) do
             Register(self.events, event)
         end
         if not automatic then self:Report("Device-change notifications are unavailable. Use Sync now after switching Windows audio.") end

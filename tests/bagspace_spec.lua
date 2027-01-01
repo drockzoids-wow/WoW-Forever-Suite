@@ -1,16 +1,17 @@
 local Suite, equal, Frame, SetCombat = ...
 local alert = Suite.BagSpace
 local names = { "CreateFrame", "C_Timer", "C_Container", "C_Item", "C_Cursor", "ItemLocation", "GetCursorInfo", "ClearCursor",
-    "DeleteCursorItem", "StaticPopup_Show", "StaticPopup_IsAnyDialogShown", "StaticPopup_Hide", "GameTooltip", "UIParent",
+    "DeleteCursorItem", "StaticPopup_Show", "StaticPopup_IsAnyDialogShown", "IsShiftKeyDown", "GameTooltip", "UIParent",
     "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "NUM_BAG_SLOTS", "GetInventoryItemID" }
 local old, oldModule = {}, {}
 for _, name in ipairs(names) do old[name] = _G[name] end
 for key, value in pairs(alert) do oldModule[key] = value end
 local oldDB, oldPending, oldPrint = Suite.db, Suite.pending, Suite.Print
 local timers, bags, metadata, requests, messages = {}, {}, {}, {}, {}
-local cursor, popup, otherPopup, reject, wrongPickup, pickupError, noPopup
-local pickups, confirmations, deletions, clears, hidden = 0, 0, 0, 0, 0
-local blockedCalls, accepting = 0, false
+local cursor, otherPopup, reject, wrongPickup, pickupError, ignoreDelete
+local pickups, confirmations, deletions, clears = 0, 0, 0, 0
+local blockedCalls, shift = 0, true
+IsShiftKeyDown = function() return shift end
 local constructed = 0
 local function Secret() return { secret = true } end
 local function Fire(event, ...)
@@ -62,35 +63,13 @@ ClearCursor = function()
     if cursor and cursor.item and cursor.bag and not bags[cursor.bag][cursor.slot] then bags[cursor.bag][cursor.slot] = cursor.item end
     cursor = nil; Fire("CURSOR_CHANGED")
 end
-StaticPopup_IsAnyDialogShown = function() return otherPopup or (popup and popup:IsShown()) or false end
-StaticPopup_Hide = function(which, data)
-    equal(which, "DELETE_ITEM", "only a deletion dialog can be dismissed")
-    if popup and popup.data == data then popup:Hide(); hidden = hidden + 1 end
-end
+StaticPopup_IsAnyDialogShown = function() return otherPopup end
+StaticPopup_Show = function() confirmations = confirmations + 1 end
 DeleteCursorItem = function()
-    assert(accepting and not InCombatLockdown() and cursor and cursor.item,
-        "cursor deletion requires the user's explicit native confirmation click")
+    assert(shift == true and not InCombatLockdown() and cursor and cursor.item, "only Shift-click may delete")
+    if reject then error("blocked") end
+    if ignoreDelete then return end
     deletions = deletions + 1; cursor = nil; Fire("CURSOR_CHANGED"); Fire("BAG_UPDATE_DELAYED")
-end
-StaticPopup_Show = function(which, link, _, data)
-    equal(which, "DELETE_ITEM", "gray/white items use the native cursor deletion dialog")
-    assert(not InCombatLockdown() and cursor and cursor.item, "native cursor confirmation keeps the item held")
-    confirmations = confirmations + 1
-    if reject then error("native confirmation rejected") end
-    if noPopup then return end
-    local offeredGUID = cursor.guid
-    popup = Frame(); popup.data, popup.link = data, link; popup:Show()
-    popup.accept = function()
-        -- Matches Blizzard's native DELETE_ITEM OnAccept; never called by the addon.
-        equal(cursor.guid, offeredGUID, "native acceptance deletes the exact offered instance")
-        accepting = true
-        if popup.data and popup.data.itemGUID then C_Item.DeleteItem(popup.data.itemGUID)
-        else DeleteCursorItem() end
-        accepting = false
-        popup:Hide()
-    end
-    popup.cancel = function() popup:Hide(); ClearCursor() end
-    return popup
 end
 local equipped = {}
 GetInventoryItemID = function(_, slot) return equipped[slot] end
@@ -153,7 +132,7 @@ local function Item(id, price, count, quality)
 end
 local function Fixture(free)
     alert:CancelWork(); alert:CancelDelete()
-    cursor, popup, otherPopup, reject, wrongPickup, pickupError, noPopup = nil, nil, false, false, false, false, false
+    cursor, otherPopup, reject, wrongPickup, pickupError, ignoreDelete = nil, false, false, false, false, false
     bags = { [0] = { slots = 4, free = free or 2, family = 0 }, [1] = { slots = 1, free = 0, family = 0 },
         [5] = { slots = 1, free = 40, family = 32 } }
     -- Actual free counts must fit the bag, even when its capacity is specialized.
@@ -279,7 +258,19 @@ equal(alert.candidate.id, 14, "completed slot records participate in the fresh m
 bags[0][4] = nil; Fire("BAG_UPDATE_DELAYED"); Drain()
 equal(alert.candidate.id, 11, "readably empty slots still permit a complete minimum")
 
-alert.button.OnEnter(); equal(GameTooltip.link, alert.candidate.link, "hover shows the offered instance link")
+alert.button.OnEnter()
+equal(GameTooltip.lines[5][1]:find("1x Item 11", 1, true) ~= nil, true, "cheapest stack is pinned")
+equal(GameTooltip.lines[9][1]:find("1x Item 13", 1, true) ~= nil, true, "ties retain bag order")
+equal(GameTooltip.lines[10][2], "20c", "other rows show full stack cost")
+equal(#alert.ranked, 3, "only eligible stacks appear")
+bags[1].slots = 9
+for i = 2, 9 do bags[1][i] = Item(40 + i, 30 + i) end
+Fire("BAG_UPDATE_DELAYED"); Drain()
+alert.button.OnMouseWheel(nil, -1)
+equal(GameTooltip.lines[9][2], "37c", "second page continues sorted values")
+equal(alert.candidate.id, 11, "scrolling never changes the destructive target")
+bags[1].slots = 1
+Fire("BAG_UPDATE_DELAYED"); Drain()
 alert.button.OnLeave(); equal(GameTooltip:IsShown(), false, "leave cleans up the alert-owned tooltip")
 GameTooltip.owner = Frame(); GameTooltip:Show(); alert:HideTooltip()
 equal(GameTooltip:IsShown(), true, "cleanup preserves another tooltip owner")
@@ -376,35 +367,25 @@ for _, change in ipairs({ "guid", "count", "value", "cheaper", "free" }) do
     equal(pickups, before, "changed " .. change .. " cancels the stale offer before pickup")
 end
 Fixture(); Fire("BAG_UPDATE_DELAYED"); Drain(); otherPopup = true
-local offeredLink = alert.candidate.link
 local before = pickups; alert:Click("LeftButton")
 equal(pickups, before, "another native dialog is preserved")
-otherPopup = false; alert:Click("LeftButton")
-equal(popup ~= nil, true, "left click opens confirmation while GUID deletion APIs reject addon calls")
-equal(cursor.guid, "Item-GUID-11", "left click holds the exact lowest-value stack for confirmation")
-equal(popup.link, offeredLink, "native confirmation names the offered item")
-equal(popup.data.itemGUID, nil, "native acceptance uses cursor deletion instead of the protected GUID API")
-equal(popup.data, alert.popupData, "confirmation cleanup owns an exact unique data table")
-equal(deletions, 0, "requesting native confirmation does not delete anything")
-equal(alert.button:IsShown(), false, "alert hides while its item is on the cursor")
-popup.cancel(); Drain()
-equal(bags[0][2].itemID, 11, "native cancel returns the offered stack to bags")
-equal(deletions, 0, "native cancel performs no deletion")
-alert:Click("LeftButton"); popup.accept(); Drain()
-equal(deletions, 1, "only the user's native acceptance deletes the offered stack")
-equal(blockedCalls, 0, "confirmation and acceptance never call protected GUID item APIs")
+otherPopup = false
+for _, state in ipairs({ false, Secret() }) do
+    shift = state; alert:Click("LeftButton")
+    equal(pickups, before, "plain click or unreadable Shift cannot pick up a stack")
+end
+shift = true; alert:Click("LeftButton")
+equal(confirmations, 0, "Shift-click bypasses the Suite confirmation")
+equal(deletions, 1, "one Shift-click deletes exactly one stack")
+equal(bags[0][2], nil, "the displayed instance is gone")
+equal(alert.button:IsShown(), false, "hide until the next scan")
+Drain()
 equal(alert.candidate.id, 13, "bag acknowledgement offers the next eligible item")
 
-local protectedConfirm, protectedDelete = C_Item.ConfirmDeleteItem, C_Item.DeleteItem
-C_Item.ConfirmDeleteItem, C_Item.DeleteItem = nil, nil
-Fixture(); Fire("BAG_UPDATE_DELAYED"); Drain(); alert:Click("LeftButton")
-equal(popup:IsShown(), true, "cursor confirmation works without the protected GUID capabilities")
-popup.cancel(); Drain()
-C_Item.ConfirmDeleteItem, C_Item.DeleteItem = protectedConfirm, protectedDelete
-
-for _, failure in ipairs({ "reject", "noPopup", "pickupError", "wrongPickup" }) do
+for _, failure in ipairs({ "reject", "ignoreDelete", "pickupError", "wrongPickup" }) do
     Fixture(); Fire("BAG_UPDATE_DELAYED"); Drain()
-    reject, noPopup, pickupError, wrongPickup = failure == "reject", failure == "noPopup", failure == "pickupError", failure == "wrongPickup"
+    reject, ignoreDelete = failure == "reject", failure == "ignoreDelete"
+    pickupError, wrongPickup = failure == "pickupError", failure == "wrongPickup"
     local deletesBefore, clearsBefore = deletions, clears
     alert:Click("LeftButton")
     equal(deletions, deletesBefore, "native " .. failure .. " failure never deletes")
@@ -413,15 +394,9 @@ for _, failure in ipairs({ "reject", "noPopup", "pickupError", "wrongPickup" }) 
         equal(cursor.guid, "different", "unrelated cursor item stays under user control")
     else equal(bags[0][2].itemID, 11, "failed native request retains its original item") end
 end
-Fixture(); Fire("BAG_UPDATE_DELAYED"); Drain(); alert:Click("LeftButton")
-local hiddenBefore = hidden
-cursor = { kind = "item", guid = "user-replacement" }; Fire("CURSOR_CHANGED")
-equal(hidden, hiddenBefore + 1, "changing cursor ownership dismisses only the Suite's native confirmation")
-equal(cursor.guid, "user-replacement", "confirmation cleanup keeps a replacement item on the cursor")
-Fixture(); Fire("BAG_UPDATE_DELAYED"); Drain(); alert:Click("LeftButton")
-SetCombat(true); Fire("PLAYER_REGEN_DISABLED")
-equal(popup:IsShown(), false, "combat entry dismisses the owned native confirmation")
-equal(bags[0][2].itemID, 11, "combat entry returns the offered item")
+Fixture(); Fire("BAG_UPDATE_DELAYED"); Drain()
+SetCombat(true); Fire("PLAYER_REGEN_DISABLED"); alert:Click("LeftButton")
+equal(bags[0][2].itemID, 11, "combat prevents deletion")
 equal(TimerCount(), 0, "combat cancels queued work")
 local constructionBefore = constructed; alert:Apply(); equal(constructed, constructionBefore, "combat reapply creates no frames")
 Suite.db.bagSpaceAlert = false; alert:Apply()
@@ -452,8 +427,8 @@ equal(button.point[5], -200, "movement restores a center-relative vertical ancho
 alert:Hide(); Fire("BAG_UPDATE_DELAYED"); Drain()
 equal(button.point[4], 250, "saved placement survives the alert hiding and reappearing")
 button.OnMouseDown(button, "LeftButton"); button.OnClick(button, "LeftButton")
-equal(confirmations, promptsBeforeDrag + 1, "a new real click still opens native confirmation after a drag")
-popup.cancel(); Drain()
+equal(deletions, 2, "a fresh Shift-click works after dragging")
+Fixture(); Fire("BAG_UPDATE_DELAYED"); Drain()
 button.OnMouseDown(button, "RightButton"); button.OnClick(button, "RightButton"); Drain()
 equal(Suite.db.bagSpaceBlacklist[11], true, "a new real right click still blacklists after a drag")
 alert:ResetBlacklist(); Drain()
@@ -499,7 +474,7 @@ equal(button:IsShown(), false, "combat hides a dragged button immediately")
 equal(type(Suite.pending.bagSpaceMove), "function", "combat movement rollback defers protected calls")
 equal(Suite.db.bagSpacePosition, completedPosition, "combat cannot save an unfinished placement")
 button.OnDragStop(button); button.OnClick(button, "LeftButton")
-equal(confirmations, promptsBeforeDrag + 1, "combat drag release cannot discard the offer")
+equal(deletions, 2, "combat drag release cannot discard the offer")
 SetCombat(false); Fire("PLAYER_REGEN_ENABLED"); Drain()
 equal(button.moving, false, "combat exit stops and restores canceled movement")
 equal(button.point[4], 250, "combat rollback restores the last completed horizontal placement")

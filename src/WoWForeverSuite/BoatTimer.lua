@@ -116,21 +116,10 @@ end
 local portal = TramTrack("portal", 1796741843.537, 1796741771.371)
 local far = TramTrack("far", 1796741771.080, 1796741843.246)
 
-local function TramPlatform(x, y, z)
-    -- The Y axis runs along the tunnel. Limit detection to the boarding
-    -- length at each terminal, excluding the ramps beyond the car stops.
-    local station
-    if y >= -23 and y <= 43 then station = 1
-    elseif y >= 2459 and y <= 2525 then station = 2
-    else return nil, y < 150 or y > 2350 end
-    if Blocked(IsFalling) or not Suite.IsReadable(z) then return nil, true end
-    if Number(z) and z ~= 0 and math.abs(z + 4.3) > 2 then return nil, true end
-    -- Rail centers run at X = 5.1 and -46.4. Keep the car and pit lanes
-    -- clear even when the client reports zero for elevation.
-    if x >= 12 and x <= 23 then return portal[station], true end
-    if x >= -64 and x <= -53 then return far[station], true end
-    if x >= -39 and x <= -2 then return portal[station], true, far[station] end
-    return nil, true
+local function TramStation(y)
+    -- The two stops are centered at Y = 10 and 2492 on world 369.
+    local station = y < 1251 and 1 or 2
+    return portal[station], true, far[station]
 end
 
 -- Local axes from the Auberdine pier patrol (ClassicDB 38997). The shared
@@ -148,9 +137,10 @@ local function AuberdinePier(x, y)
 end
 
 local function Position()
-    if not UnitPosition or Blocked(UnitOnTaxi, "player") or Blocked(IsFlying) or Blocked(IsSwimming) then return end
+    if not UnitPosition or Blocked(UnitOnTaxi, "player") or Blocked(IsFlying) then return end
     local ok, x, y, z, world = pcall(UnitPosition, "player")
     if not ok or not Number(world) or not Number(x) or not Number(y) then return end
+    if world ~= 369 and Blocked(IsSwimming) then return end
     return x, y, z, world
 end
 
@@ -200,7 +190,7 @@ end
 
 local function Nearby(confirmed)
     local x, y, z, world = Position()
-    if world == 369 then return TramPlatform(x, y, z) end
+    if world == 369 then return TramStation(y) end
     if not docks[world] then return end
     if world == 1 and x > 6390 and x < 6610 and y > 750 and y < 960 then
         local pier = AuberdinePier(x, y)
@@ -276,7 +266,7 @@ function Boats:Refresh(sync)
     local seconds = math.ceil(remaining)
     local title
     if dock.side then
-        title = dock.destination .. " tram (" .. dock.side .. " side)"
+        title = "Next tram to " .. dock.destination .. " (" .. dock.side .. " side)"
     else
         title = dock.destination .. (dock.master and " Zeppelin Tower" or " Boat Docks")
     end
@@ -462,9 +452,24 @@ function Boats:Build()
             Suite.FlightTimer:Resume()
             local speed = Read(GetUnitSpeed, "player")
             self.moving = Number(speed) and speed > 0
-        elseif event == "PLAYER_STARTED_MOVING" then
-            self.moving = true
-        elseif event == "PLAYER_STOPPED_MOVING" or event == "PLAYER_CONTROL_GAINED" then
+        elseif event == "PLAYER_STARTED_MOVING" or event == "PLAYER_STOPPED_MOVING" then
+            self.moving = event == "PLAYER_STARTED_MOVING"
+            -- Some fights emit hundreds of alternating movement notifications.
+            -- Keep the latest state and bound position reads during those bursts.
+            if InCombatLockdown() then
+                if not self.moveWork then
+                    local work = {}
+                    self.moveWork = work
+                    work.timer = C_Timer.NewTimer(0.1, function()
+                        if self.moveWork ~= work then return end
+                        self.moveWork = nil
+                        if Suite.CountActivity then Suite.CountActivity("boatMovementPoll") end
+                        self:Poll()
+                    end)
+                elseif Suite.CountActivity then Suite.CountActivity("boatMovementMerged") end
+                return
+            end
+        elseif event == "PLAYER_CONTROL_GAINED" then
             self.moving = false
         end
         self:Poll(event == "PLAYER_LEAVING_WORLD")
@@ -473,6 +478,7 @@ function Boats:Build()
 end
 
 function Boats:Poll(stop)
+    if self.moveWork then self.moveWork.timer:Cancel(); self.moveWork = nil end
     if self.timer then self.timer:Cancel(); self.timer = nil end
     if stop then
         self.confirmed = nil

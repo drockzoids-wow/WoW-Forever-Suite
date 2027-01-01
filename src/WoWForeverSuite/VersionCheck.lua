@@ -39,7 +39,7 @@ function Check:Newer(left, right)
 end
 
 function Check:Enabled()
-    return Suite.db and Suite.IsReadable(Suite.db.updateNotifications) and Suite.db.updateNotifications == true
+    return not Suite.developmentBuild and Suite.db and Suite.IsReadable(Suite.db.updateNotifications) and Suite.db.updateNotifications == true
 end
 
 function Check:Available(channel)

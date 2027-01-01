@@ -374,10 +374,14 @@ end
 function Training:Queue(allowEmpty)
     if not self:Enabled() or not self.live then return end
     if InCombatLockdown() then self.pending = true; return end
-    if self.work then self.work.allowEmpty = self.work.allowEmpty or allowEmpty; return end
+    if self.work then
+        self.work.allowEmpty = self.work.allowEmpty or allowEmpty
+        if Suite.CountActivity then Suite.CountActivity("trainingCaptureMerged") end
+        return
+    end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then self:Capture(allowEmpty); return end
     local work = { allowEmpty = allowEmpty }; self.work = work
-    self.timer = C_Timer.NewTimer(0.1, function()
+    self.timer = C_Timer.NewTimer(self.fresh and 0.2 or 0.1, function()
         if self.work ~= work then return end
         self.work, self.timer = nil, nil
         if self:Enabled() and self.live then self:Capture(work.allowEmpty) end
@@ -416,11 +420,14 @@ function Training:QueueIcons()
     Suite.AfterCombat("trainingIcons", function()
         if not self.frame or not self.frame:IsShown() or self.iconTimer then return end
         local work = {}; self.iconWork = work
-        self.iconTimer = C_Timer.NewTimer(0, function()
+        self.iconTimer = C_Timer.NewTimer(0.08, function()
             if self.iconWork ~= work then return end
             self.iconWork, self.iconTimer = nil, nil
             if self.frame:IsShown() then
-                if InCombatLockdown() then self:QueueIcons() else self:Refresh() end
+                if InCombatLockdown() then self:QueueIcons()
+                elseif self.live and self.work then
+                    if Suite.CountActivity then Suite.CountActivity("trainingIconFold") end
+                else self:Refresh() end
             end
         end)
     end)
@@ -503,6 +510,11 @@ function Training:Refresh()
     local frame = self.frame
     if not frame or not frame:IsShown() then return end
     self.view = self.view == "weapons" and "weapons" or "class"
+    if self.iconTimer and not InCombatLockdown() then
+        self.iconTimer:Cancel()
+        self.iconTimer, self.iconWork = nil, nil
+        if Suite.CountActivity then Suite.CountActivity("trainingIconFold") end
+    end
     if Suite.CountActivity then Suite.CountActivity("trainingVisibleRefresh") end
     local level = self:CurrentLevel()
     local snapshot = Suite.TrainingCatalog:Snapshot(self.db and self.db.snapshot, level, self.recordedCosts)
@@ -918,6 +930,16 @@ function Training:OnEvent(event, value)
         self.message, self.levelNotice, self.visitKind = nil, nil, nil
         if event == "PLAYER_ENTERING_WORLD" then
             self:EndSpellbook()
+            -- Resolve static spell text before the first level notification.
+            if Suite.db.trainingLevelUp and C_Timer and type(C_Timer.NewTimer) == "function" and not self.warmTimer then
+                self.warmTimer = C_Timer.NewTimer(3, function()
+                    self.warmTimer = nil
+                    if InCombatLockdown() or not self:Enabled() or not Suite.db.trainingLevelUp then return end
+                    local catalog = Suite.TrainingCatalog
+                    local token = catalog:Class()
+                    if token then catalog:Descriptors(token) end
+                end)
+            end
             self.level, self.levelWork, self.viewWork = nil, nil, nil
             Suite.pending.trainingLevelUp, Suite.pending.trainingView = nil, nil
         end
@@ -930,10 +952,12 @@ function Training:OnEvent(event, value)
         self:StopDrag(false); self:Place()
         if self.pending and self.live then self:Queue(false) end
     elseif event == "PLAYER_MONEY" then
-        if self.work and self.live then
+        if self.work and self.live or self.iconTimer then
             if Suite.CountActivity then Suite.CountActivity("trainingMoneyMerged") end
         else self:Refresh() end
-    elseif self.live then self:Queue(event == "TRAINER_UPDATE" and self.fresh == true) end
+    elseif self.live and (event == "TRAINER_UPDATE" or event == "TRAINER_SERVICE_INFO_NAME_UPDATE") then
+        self:Queue(event == "TRAINER_UPDATE" and self.fresh == true)
+    end
 end
 function Training:Apply()
     if not self.db then self:InitializeCharacter(nil) end
@@ -941,6 +965,7 @@ function Training:Apply()
     if self.events then self.events:UnregisterAllEvents() end
     if not self:Enabled() then
         self:CancelWork()
+        if self.warmTimer then self.warmTimer:Cancel(); self.warmTimer = nil end
         Suite.pending.trainingOpen, Suite.pending.trainingApply, Suite.pending.trainingLevelUp = nil, nil, nil
         self.levelWork, self.levelNotice, self.visitKind, self.viewWork = nil, nil, nil, nil
         Suite.pending.trainingView = nil
@@ -956,7 +981,7 @@ function Training:Apply()
         self.events = CreateFrame("Frame")
         self.events:SetScript("OnEvent", function(_, event, ...) self:OnEvent(event, ...) end)
     end
-    for _, event in ipairs({ "ADDON_LOADED", "TRAINER_SHOW", "TRAINER_CLOSED", "TRAINER_UPDATE", "TRAINER_SERVICE_INFO_NAME_UPDATE", "PLAYER_MONEY", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "SPELL_DATA_LOAD_RESULT" }) do
+    for _, event in ipairs({ "ADDON_LOADED", "TRAINER_SHOW", "TRAINER_CLOSED", "TRAINER_UPDATE", "TRAINER_SERVICE_INFO_NAME_UPDATE", "PLAYER_MONEY", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP" }) do
         pcall(self.events.RegisterEvent, self.events, event)
     end
 end

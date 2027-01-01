@@ -155,18 +155,23 @@ function Buffs:Auras(unit, trigger)
         Suite.CountActivity("buffAuraScan")
         Suite.CountActivity("aura_" .. (trigger or "direct"))
     end
-    local present = { names = {}, ids = {}, records = {} }
+    local expiry = Suite.db.missingBuffExpiry
+    local previous = unit == "player" and self.playerRecords
+    local present = { names = {}, ids = {}, records = expiry and {} or nil }
     for index = 1, 255 do
         if C_Secrets and type(C_Secrets.ShouldUnitAuraIndexBeSecret) == "function"
             and Call(C_Secrets.ShouldUnitAuraIndexBeSecret, unit, index, "HELPFUL") ~= false then return end
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, "HELPFUL")
         if not ok or not Suite.IsReadable(aura) then return end
-        if aura == nil then return present end
+        if aura == nil then
+            if unit == "player" then self.playerRecords = present.records end
+            return present
+        end
         if not Read(aura, "table") or not Text(aura.name) or not ID(aura.spellId) then return end
         if Suite.CountActivity then Suite.CountActivity("buffAuraInspected") end
         present.names[aura.name], present.ids[aura.spellId] = true, aura.name
         if Suite.CombatBuffs then Suite.CombatBuffs:Observe(unit, aura) end
-        if Suite.db.missingBuffExpiry then present.records[#present.records + 1] = Suite.BuffReminders:AuraRecord(aura) end
+        if expiry then present.records[index] = Suite.BuffReminders:AuraRecord(aura, previous and previous[index]) end
     end
     -- A truncated scan cannot establish that a buff is absent.
 end
@@ -1025,8 +1030,8 @@ local function NamedMacroBody(name, scan)
     return MacroBody(scan.indices[name])
 end
 
-local function ReadBinding(button, slot, scan)
-    if Call(button.IsVisible, button) ~= true then return end
+local function ResolveAction(slot, scan)
+    if Suite.CountActivity then Suite.CountActivity("bindingNativeAction") end
     local ok,kind,id,subtype=pcall(GetActionInfo,slot)
     if not ok or not Read(kind,"string") then return end
     local actionSlot, peacefulOnly = slot, false
@@ -1047,6 +1052,19 @@ local function ReadBinding(button, slot, scan)
         if not id then id, kind = SpellMacro(body), "macroSpell" end
     end
     if not kind or not (kind == "spell" or kind == "item" or kind == "macroSpell" or kind == 16 or kind == 17) or not (ID(id) or kind == "macroSpell" and Text(id)) then return end
+    return kind, id, actionSlot, peacefulOnly
+end
+
+local function ReadBinding(button, slot, scan)
+    if Call(button.IsVisible, button) ~= true then return end
+    -- Duplicate buttons can show one action with different shortcuts. Only
+    -- share the action resolution within this synchronous batch.
+    if scan.lastSlot ~= slot then
+        scan.lastSlot = slot
+        scan.kind, scan.id, scan.action, scan.peaceful = ResolveAction(slot, scan)
+    elseif Suite.CountActivity then Suite.CountActivity("bindingActionReuse") end
+    local kind, id, actionSlot, peacefulOnly = scan.kind, scan.id, scan.action, scan.peaceful
+    if not kind then return end
     local command=button.bindingAction
     local key=Text(command) and Call(GetBindingKey,command)
     if not Text(key) then
@@ -1130,43 +1148,74 @@ local function SameButtonSlots(records)
     return stable and index == #records
 end
 
+local function HarmfulOnly(added)
+    if not Suite.IsReadable(added) or type(added) ~= "table" or not next(added) then return false end
+    for _, aura in pairs(added) do
+        if not Suite.IsReadable(aura) or type(aura) ~= "table" or not Suite.IsReadable(aura.isHelpful)
+            or aura.isHelpful ~= false or not Suite.IsReadable(aura.isHarmful) or aura.isHarmful ~= true then return false end
+    end
+    return true
+end
+local function EmptyAuraDelta(values)
+    return Suite.IsReadable(values) and (values == nil or type(values) == "table" and next(values) == nil)
+end
+
+local spareBindingScan
 function Buffs:PatchBindings(slots)
     local records = self.bindingLabels and self.bindingLabels.records
     if not records or not slots or type(GetActionInfo) ~= "function" then return end
     local sources = self.bindingLabels.sources
     if not sources then return end
-    local changed, scan = false, {}
+    local changed, scan = false, spareBindingScan or {}
+    if spareBindingScan and Suite.CountActivity then Suite.CountActivity("bindingScanReuse") end
+    spareBindingScan = nil
+    local checked, count = false, 0
     for slot in pairs(slots) do
         local match = sources[slot]
         if not match then
             if Suite.CountActivity then Suite.CountActivity("bindingUnknownSlot") end
-            if next(slots) == slot and not next(slots, slot) then
-                if SameButtonSlots(records) then
-                    if Suite.CountActivity then Suite.CountActivity("bindingUntracked") end
-                    return self.bindingLabels
+            if not checked then
+                for _ in pairs(slots) do
+                    count = count + 1
+                    if count > 16 then
+                        if Suite.CountActivity then Suite.CountActivity("bindingLargeFallback") end
+                        return
+                    end
                 end
-                if Suite.CountActivity then Suite.CountActivity("bindingLayoutChanged") end
-            elseif Suite.CountActivity then Suite.CountActivity("bindingUnknownBatch") end
-            return
-        end
-        local single = type(match) == "number"
-        for i = 1, single and 1 or #match do
-            local index = single and match or match[i]
-            local record = records[index]
-            local button = record.button
-            if button.IsForbidden and Call(button.IsForbidden, button) ~= false then return end
-            local current = button.action
-            if not ID(current) or current ~= slot then return end
-            if Suite.CountActivity then Suite.CountActivity("bindingSlotRead") end
-            local kind, id, action, label, peacefulOnly = ReadBinding(button, slot, scan)
-            if kind ~= record.kind or id ~= record.id or action ~= record.slot or label ~= record.label
-                or peacefulOnly ~= record.peacefulOnly then
-                records[index] = { button = button, source = slot, kind = kind, id = id,
-                    slot = action, label = label, peacefulOnly = peacefulOnly }
-                changed = true
+                if not SameButtonSlots(records) then
+                    if Suite.CountActivity then Suite.CountActivity("bindingLayoutChanged") end
+                    return
+                end
+                checked = true
+                if Suite.CountActivity then
+                    Suite.CountActivity(count > 1 and "bindingUnknownBatch" or "bindingUntracked")
+                    Suite.CountActivity("bindingStableLayout")
+                end
+            end
+        else
+            local single = type(match) == "number"
+            for i = 1, single and 1 or #match do
+                local index = single and match or match[i]
+                local record = records[index]
+                local button = record.button
+                if button.IsForbidden and Call(button.IsForbidden, button) ~= false then return end
+                local current = button.action
+                if not ID(current) or current ~= slot then return end
+                if Suite.CountActivity then Suite.CountActivity("bindingSlotRead") end
+                local kind, id, action, label, peacefulOnly = ReadBinding(button, slot, scan)
+                if kind ~= record.kind or id ~= record.id or action ~= record.slot or label ~= record.label
+                    or peacefulOnly ~= record.peacefulOnly then
+                    records[index] = { button = button, source = slot, kind = kind, id = id,
+                        slot = action, label = label, peacefulOnly = peacefulOnly }
+                    changed = true
+                end
             end
         end
     end
+    -- Only recycle after success. A fallback or reentrant scan cannot
+    -- observe the previous batch's macro indices or action information.
+    for key in pairs(scan) do scan[key] = nil end
+    spareBindingScan = scan
     if Suite.CountActivity then Suite.CountActivity("bindingIndexedBatch") end
     if Suite.CountActivity then Suite.CountActivity(changed and "bindingPatch" or "bindingUnchanged") end
     if not changed then return self.bindingLabels end
@@ -1576,11 +1625,14 @@ function Buffs:Refresh(pass, suppliesOnly, reuseDescriptors, trigger, dirtyUnits
     -- Keep class/recipient descriptors separate from live membership,
     -- actions and durations. New choices and tracking events mark these dirty.
     local nowCache, cache = Call(GetTime), self.familyCache
-    if not reusableFamilies or not cache or not Number(nowCache) or nowCache < cache.at or nowCache - cache.at >= 5 then
+    local complete = self.learnedComplete and not (self.pendingSpells and next(self.pendingSpells))
+    if not reusableFamilies or not cache or not Number(nowCache) or nowCache < cache.at
+        or nowCache - cache.at >= (complete and 15 or 5) then
         cache = Number(nowCache) and { at = nowCache, providers = {} } or nil
         if Suite.CountActivity then Suite.CountActivity("buffFamilyCacheReset") end
-    end
+    elseif nowCache - cache.at >= 5 and Suite.CountActivity then Suite.CountActivity("buffFamilyExtended") end
     self.familyCache, context.familyCache = cache, cache
+    if Suite.CountActivity then Suite.CountActivity(reuse and "buffDescriptorsReuse" or "buffDescriptorsBuild") end
     Suite.BuffReminders:Prepare(pass, reuse, context)
     if self.bar and self.cancelMove then self:StopMoving(self.bar) end
     if not Enabled() or not self:Context(context, trigger) then
@@ -1796,7 +1848,9 @@ function Buffs:BindingChanged(batch, slot)
         end
         local timer
         if Suite.CountActivity then Suite.CountActivity("timerStartBuff") end
-        timer = C_Timer.NewTimer(0.05, function()
+        local combat = InCombatLockdown()
+        if Suite.CountActivity then Suite.CountActivity(combat and "bindingCombatBatch" or "bindingPeaceBatch") end
+        timer = C_Timer.NewTimer(combat and 0.05 or 0.10, function()
             if self.bindingTimer ~= timer then return end
             self.bindingTimer = nil
             local slots = self.bindingSlots
@@ -1818,6 +1872,7 @@ end
 function Buffs:Apply()
     self.groupAuras, self.rangeState, self.familyCache, self.presentCount = nil, nil, nil, nil
     self:Cancel(); Suite.pending.missingBuffs = nil
+    self.playerRecords = nil
     self.peaceBindings, self.descriptorsDirty = nil, true
     if self.events then self.events:UnregisterAllEvents() end
     if not Enabled() then
@@ -1833,8 +1888,17 @@ function Buffs:Apply()
     if not Enabled() then return end
         if not self.events then
             self.events = CreateFrame("Frame")
-            self.events:SetScript("OnEvent", function(_, event, unit)
+            self.events:SetScript("OnEvent", function(_, event, unit, update)
                 if Suite.CountActivity then Suite.CountActivity("dispatchBuffs") end
+                if event == "UNIT_AURA" and not InCombatLockdown() and Suite.IsReadable(update)
+                    and type(update) == "table" and Suite.IsReadable(update.isFullUpdate) and update.isFullUpdate == false
+                    and EmptyAuraDelta(update.updatedAuraInstanceIDs) and EmptyAuraDelta(update.removedAuraInstanceIDs) then
+                    local empty = EmptyAuraDelta(update.addedAuras)
+                    if empty or HarmfulOnly(update.addedAuras) then
+                        if Suite.CountActivity then Suite.CountActivity(empty and "buffEmptyDeltaSkip" or "buffHarmfulSkip") end
+                        return
+                    end
+                end
                 -- Initial action bars may still be populating during addon setup.
                 if event == "PLAYER_ENTERING_WORLD" and not InCombatLockdown() then self.bindingLabels = nil end
                 if event == "SPELL_DATA_LOAD_RESULT" then
@@ -1899,7 +1963,8 @@ function Buffs:Apply()
                         return
                     end
                     if not InCombatLockdown() and self.weaponSnapshot and not self.bookDirty and not self.descriptorsDirty
-                        and not self.itemsDirty and self:SameWeapons() then
+                        and (not self.itemsDirty or not NeedsSupplies()) and self:SameWeapons() then
+                        if self.itemsDirty and Suite.CountActivity then Suite.CountActivity("buffInventoryNoSupplies") end
                         if Suite.CountActivity then Suite.CountActivity("buffInventorySame") end
                         return
                     end

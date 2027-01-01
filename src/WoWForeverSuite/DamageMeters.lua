@@ -534,7 +534,9 @@ function Meters:Schedule(metric)
     for _, window in ipairs(self.windows) do if self:IsWindowShown(window.index) then visible = true; break end end
     if not visible then return end
     if metric then
-        self.dirtyMetrics = { [metric] = true }
+        self.dirtyMetrics = self.spareMetrics or {}
+        self.spareMetrics = nil
+        self.dirtyMetrics[metric] = true
         if related[metric] then self.dirtyMetrics[related[metric]] = true end
     end
     if Suite.CountActivity then Suite.CountActivity("timerStartMeter") end
@@ -542,6 +544,11 @@ function Meters:Schedule(metric)
         local dirty = self.dirtyMetrics
         self.timer, self.dirtyMetrics = nil, nil
         if Suite.db.damageMeters then self:Refresh(true, dirty) end
+        if dirty then
+            for key in pairs(dirty) do dirty[key] = nil end
+            self.spareMetrics = dirty
+            if Suite.CountActivity then Suite.CountActivity("meterSetRecycled") end
+        end
     end)
 end
 
@@ -1268,7 +1275,16 @@ function Meters:Apply()
                 -- visibility and the running clock once per session burst.
                 if event == "DAMAGE_METER_COMBAT_SESSION_UPDATED" and self.timer then
                     if Suite.CountActivity then Suite.CountActivity("meterSessionMerged") end
-                    self:Schedule(MetricForEvent(name))
+                    if not self.dirtyMetrics then
+                        if Suite.CountActivity then Suite.CountActivity("meterAllPending") end
+                        return
+                    end
+                    local metric = MetricForEvent(name)
+                    if metric and self.dirtyMetrics[metric] then
+                        if Suite.CountActivity then Suite.CountActivity("meterMetricPending") end
+                        return
+                    end
+                    self:Schedule(metric)
                     return
                 end
                 if event == "DAMAGE_METER_RESET" or event == "DAMAGE_METER_CURRENT_SESSION_UPDATED"

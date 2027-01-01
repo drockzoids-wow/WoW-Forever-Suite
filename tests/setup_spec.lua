@@ -155,7 +155,7 @@ for key in pairs(Suite.alwaysEnabled) do equal(keys[key], nil, "guide omits buil
 for _, key in ipairs({ "autoOpenContainers", "questItemButton", "levelingBar", "zoneReputation", "playerBuffBorders", "targetThreat",
     "missingBuffs", "missingBuffSelf", "missingBuffOutgoing", "missingBuffIncoming", "missingBuffClass", "progressBarSegments",
     "borderColorMode", "bagSpaceAlert", "reverseCombinedBags", "reverseBagSlots", "characterDashboard",
-    "classNames", "modifierDisenchant", "disenchantModifier", "audioSync" }) do
+    "classNames", "modifierDisenchant", "modifierComprehendScroll", "disenchantModifier", "audioSync" }) do
     equal(keys[key], true, "guide includes supported newer choice: " .. key)
 end
 for _, key in ipairs({ "trainingPlanner", "trainingAuto", "trainingLevelUp", "trainingSpellbook", "chatHistory",

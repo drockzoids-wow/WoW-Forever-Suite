@@ -310,24 +310,32 @@ function Camping:Refresh(pass)
     self.bar:SetSize(columns > 0 and 136 + columns * 34 or 210, 58 + math.max(0, math.ceil(#list / 8) - 1) * 34)
     for index, entry in ipairs(list) do
         local button = self:ItemButton(index)
-        button.entry = entry
-        button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", 130 + ((index - 1) % 8) * 34, -22 - math.floor((index - 1) / 8) * 34)
-        local atPlayer = entry.id == Items.sleepingBagID
-        button:SetAttribute("type1", atPlayer and "macro" or "item")
-        button:SetAttribute("item1", not atPlayer and "item:" .. entry.id or nil)
-        button:SetAttribute("macrotext1", atPlayer and "/use [@player] item:" .. entry.id or nil)
-        button.icon:SetTexture(entry.icon)
-        button.count:SetText(entry.count > 1 and tostring(entry.count) or "")
-        button:Show()
+        local old = button.entry
+        button.entry = entry -- Refresh tooltip location even for a moved stack.
+        if not old then
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", 130 + ((index - 1) % 8) * 34, -22 - math.floor((index - 1) / 8) * 34)
+        end
+        if not old or old.id ~= entry.id then
+            local atPlayer = entry.id == Items.sleepingBagID
+            button:SetAttribute("type1", atPlayer and "macro" or "item")
+            button:SetAttribute("item1", not atPlayer and "item:" .. entry.id or nil)
+            button:SetAttribute("macrotext1", atPlayer and "/use [@player] item:" .. entry.id or nil)
+            if Suite.CountActivity then Suite.CountActivity("campActionWrite") end
+        elseif Suite.CountActivity then Suite.CountActivity("campActionReuse") end
+        if not old or old.icon ~= entry.icon then button.icon:SetTexture(entry.icon) end
+        if not old or old.count ~= entry.count then button.count:SetText(entry.count > 1 and tostring(entry.count) or "") end
+        if not old then button:Show() end
     end
     for index = #list + 1, #self.buttons do
         local button = self.buttons[index]
-        button:Hide()
-        button:SetAttribute("type1", nil)
-        button:SetAttribute("item1", nil)
-        button:SetAttribute("macrotext1", nil)
-        button.entry = nil
+        if button.entry then
+            button:Hide()
+            button:SetAttribute("type1", nil)
+            button:SetAttribute("item1", nil)
+            button:SetAttribute("macrotext1", nil)
+            button.entry = nil
+        end
     end
     self.empty:SetShown(#list == 0)
     self.empty:SetText(self.snapshot and self.snapshot.incomplete and "Checking..." or "No objects")
@@ -374,9 +382,16 @@ function Camping:Apply()
                 if Suite.CountItemLoad then Suite.CountItemLoad(event == "ITEM_DATA_LOAD_RESULT" and "Camping" or "CampingInfo", needed) end
                 if needed then
                     Items.catalog[unit] = nil
-                    self:Queue(true)
+                    if self.nearby == false then
+                        self.dirty = true
+                        if Suite.CountActivity then Suite.CountActivity("campAwayLoadSkip") end
+                    else self:Queue(true) end
                 end
             elseif event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then self:Cooldowns()
+            elseif event == "BAG_UPDATE_DELAYED" and self.nearby == false then
+                -- UNIT_AURA, world entry and combat exit check proximity independently.
+                self.dirty = true
+                if Suite.CountActivity then Suite.CountActivity("campAwayBagSkip") end
             else self:Queue(true) end
         end)
     end

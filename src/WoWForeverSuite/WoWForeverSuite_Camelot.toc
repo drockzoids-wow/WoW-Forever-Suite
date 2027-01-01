@@ -3,7 +3,7 @@
 ## Notes: A personal collection of optional tools for WoW Forever.
 ## Author: Drockzoids
 ## IconTexture: Interface\AddOns\WoWForeverSuite\Media\ForeverSuiteIcon.tga
-## Version: 1.0.46
+## Version: 1.0.47
 ## Bindings: Bindings.xml
 ## SavedVariables: WoWForeverSuiteDB
 ## SavedVariablesPerCharacter: WoWForeverSuiteCharDB
@@ -103,6 +103,7 @@ SleepingBag.lua
 Journey.lua
 Leveling.lua
 BuffCatalog.lua
+AutoThanks.lua
 MissingBuffs.lua
 HealRanks.lua
 BuffActionBars.lua

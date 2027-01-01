@@ -125,14 +125,17 @@ function Open:Openable(info, bag, slot, inspect)
         self.tooltipWait = self.tooltipWait or {}; self.tooltipWait[data.dataInstanceID] = info.itemID
     end
     -- Only reuse a populated negative with a matching ID and an update
-    -- token. Sparse or unidentifiable tooltips always get a fresh probe.
+    -- token. A sparse result stays unresolved, even when a second
+    -- notification in the same loot burst can share that observation.
     if Suite.CountActivity and not inspect and not info.hasLoot then
         Suite.CountActivity(populated < 2 and "autoTipSparse" or data.id ~= info.itemID and "autoTipIdentity"
             or not Int(data.dataInstanceID, 2147483647) and "autoTipNoToken" or "autoTipCacheable")
     end
     local negative = not info.hasLoot and data.id == info.itemID and populated >= 2
         and Int(data.dataInstanceID, 2147483647) and data.dataInstanceID
-    return false, "native opening prompt absent, loading or restricted", negative
+    local sparse = populated == 1 and data.id == info.itemID and not info.hasLoot
+        and Int(data.dataInstanceID, 2147483647) and data.dataInstanceID
+    return false, "native opening prompt absent, loading or restricted", negative, sparse
 end
 -- One private cursor per synchronous walk. Never pass it to item use,
 -- store it in a candidate, or share it with a reentrant walk.
@@ -194,7 +197,34 @@ function Open:Candidate(bag, slot, inspect, carried, cursor, pass)
         return nil, "no opening prompt"
     end
     if carried and self.negatives then self.negatives[key] = nil end
-    local openable, reason, token = self:Openable(info, bag, slot, inspect)
+    -- During unrelated readable loot, fold one repeat of a recent one-line
+    -- tooltip. Never treat it as resolved or suppress a native retry.
+    local recent = carried and self.sparse and self.sparse[key]
+    if recent then self.sparse[key] = nil end
+    if recent and Suite.CountActivity then
+        Suite.CountActivity(not carried.loot and "autoSparseNoHint" or carried.loot[info.itemID] and "autoSparseMatched"
+            or (not carried.stamp or carried.stamp < recent.time or carried.stamp - recent.time >= 4)
+                and "autoSparseExpired" or "autoSparseCheck")
+    end
+    if recent and carried.loot and not carried.loot[info.itemID] and recent.id == info.itemID
+        and recent.guid == guid and recent.count == info.stackCount and Suite.IsReadable(info.hasLoot)
+        and info.hasLoot == false and carried.stamp and carried.stamp >= recent.time and carried.stamp - recent.time < 4 then
+        carried.unresolved = carried.unresolved or {}
+        carried.unresolved[info.itemID] = true
+        self.tooltipWait = self.tooltipWait or {}
+        self.tooltipWait[recent.token] = info.itemID
+        if Suite.CountActivity then Suite.CountActivity("autoLootSparseFold") end
+        return nil, "waiting for tooltip"
+    end
+    local openable, reason, token, sparse = self:Openable(info, bag, slot, inspect)
+    if carried and sparse and carried.stamp then
+        self.sparse = self.sparse or {}
+        local entry = recent or {}
+        entry.id, entry.guid, entry.count = info.itemID, guid, info.stackCount
+        entry.time, entry.token = carried.stamp, sparse
+        self.sparse[key] = entry
+        if Suite.CountActivity then Suite.CountActivity("autoSparseTracked") end
+    end
     if carried and not openable and not token and carried.slots then
         if Suite.CountWork then
             Suite.CountWork(carried.unresolved and carried.unresolved[info.itemID] and "autoUnresolvedExtraStack" or "autoUnresolvedFirst")
@@ -221,7 +251,9 @@ function Open:Cancel(keepConfirmed)
         if self[key] then self[key]:Cancel(); self[key] = nil end
     end
     self.combatBags, self.castWake, self.merchantWake = nil, nil, nil
-    self.inFlight = nil
+    self.sparse, self.lootHint, self.pendingLoot, self.lootSession = nil, nil, nil, nil
+    self.inFlight, self.merchantFiltered = nil, nil
+    self.unlockDelta, self.unlockWake = nil, nil
     self.retryIDs, self.carried = nil, nil
     self.pendingBags, self.changedBags, self.unknownBag, self.softWake = nil, nil, nil, nil
     -- Combat and loot closure end work, but do not change stack identity.
@@ -231,7 +263,7 @@ function Open:Cancel(keepConfirmed)
         self.negatives, self.tooltipWait = nil, nil
     end
 end
-function Open:PruneAttempts(bags)
+function Open:PruneAttempts(bags, pass)
     if not self.attempted or not next(self.attempted) then return end
     local api, item = C_Container or {}, C_Item or {}
     local present, cursor = {}, ScanCursor()
@@ -248,7 +280,8 @@ function Open:PruneAttempts(bags)
             local location = BagLocation(cursor, bag.id, slot)
             if not location then return end
             local exists = Read(item.DoesItemExist, location)
-            local info, state = Probe(api.GetContainerItemInfo, bag.id, slot)
+            local info, state = Probe(pass and pass.read or api.GetContainerItemInfo, bag.id, slot)
+            if Suite.CountWork then Suite.CountWork(pass and pass.read and "autoPruneShared" or "autoPruneDirect") end
             if state ~= "readable" then return end
             if exists == true and type(info) == "table" and Int(info.itemID, 10000000) and info.itemID > 0
                 and Int(info.stackCount, 1000000000) and info.stackCount > 0 then
@@ -265,7 +298,7 @@ function Open:PruneAttempts(bags)
         if not present[guid] then self.attempted[guid] = nil end
     end
 end
-function Open:Run(retryIDs, changed, pass)
+function Open:Run(retryIDs, changed, pass, loot)
     if not self.active or not self:Enabled() or self.inFlight then return end
     if not self:Idle() then
         if Suite.CountActivity then Suite.CountActivity("autoBlockedInteraction") end
@@ -336,7 +369,7 @@ function Open:Run(retryIDs, changed, pass)
     else
         retryIDs = nil
         if not old then
-            self:PruneAttempts(bags)
+            self:PruneAttempts(bags, pass)
             self.tooltipWait = nil
         end
         -- Opening an earlier slot can end this walk before another cached
@@ -350,6 +383,18 @@ function Open:Run(retryIDs, changed, pass)
         for index, bag in ipairs(bags) do carried.sizes[index] = bag.count end
     end
     self.carried = nil
+    carried.stamp = type(now) == "number" and now or nil
+    carried.loot = not retryIDs and loot or nil
+    if loot and Suite.CountActivity then
+        Suite.CountActivity(old and "autoLootDelta" or "autoLootFallback")
+        Suite.CountActivity(next(loot) and "autoHintItems" or "autoHintCoins")
+        if not old then
+            Suite.CountActivity(not prior and "autoFallbackNoIndex" or changed and "autoFallbackResize"
+                or self.unknownBag and "autoFallbackUnknown" or self.pendingBags and "autoFallbackPending"
+                or "autoFallbackNoDelta")
+        end
+    end
+    local lootReads = 0
     local cursor = ScanCursor()
     for _, bag in ipairs(bags) do
         for slot = 1, bag.count do
@@ -367,6 +412,7 @@ function Open:Run(retryIDs, changed, pass)
                 if Suite.CountActivity then Suite.CountActivity("autoSlotSkip") end
             elseif not retryIDs or retryIDs[carried.slots[key]] then
                 if Suite.CountActivity then Suite.CountActivity("autoSlotRead") end
+                if loot then lootReads = lootReads + 1 end
                 item = self:Candidate(bag.id, slot, false, carried, cursor, pass)
                 if old and old.slots[key] ~= carried.slots[key] and Suite.CountActivity then Suite.CountActivity("autoSlotChanged") end
             end
@@ -396,6 +442,11 @@ function Open:Run(retryIDs, changed, pass)
             end
         end
     end
+    if loot and Suite.CountWork then
+        Suite.CountWork("autoHintCompletedSlots", lootReads)
+        Suite.CountWork(old and "autoDeltaSlots" or "autoFallbackSlots", lootReads)
+        Suite.CountWork(old and "autoDeltaCompleted" or "autoFallbackCompleted")
+    end
     if carried.unknown and Suite.CountActivity then Suite.CountActivity("autoIndexIncomplete") end
     if not carried.unknown then
         if carried.trace and Suite.ProfileStacks then
@@ -421,6 +472,7 @@ function Open:Run(retryIDs, changed, pass)
                 if carried.unresolved[id] then Suite.CountWork("autoRetryStillUnresolved") end
             end
         end
+        carried.loot, carried.stamp = nil, nil
         self.carried = carried
         if self.tooltipWait then
             for token, id in pairs(self.tooltipWait) do
@@ -441,6 +493,8 @@ function Open:Run(retryIDs, changed, pass)
     end
 end
 local closing = { MERCHANT_CLOSED=true, BANKFRAME_CLOSED=true, MAIL_CLOSED=true, TRADE_CLOSED=true, AUCTION_HOUSE_CLOSED=true }
+local bankNoise = { ITEM_UNLOCKED=true, ITEM_DATA_LOAD_RESULT=true, TOOLTIP_DATA_UPDATE=true,
+    BAG_UPDATE=true, BAG_UPDATE_DELAYED=true, CURSOR_CHANGED=true }
 local blockers = { "MerchantFrame", "BankFrame", "MailFrame", "TradeFrame", "AuctionHouseFrame", "AuctionFrame" }
 function Open:Queue(id, changed, wake, closingFrame, settleEvent)
     if not self.active or not self:Enabled() or self.inFlight or InCombatLockdown()
@@ -465,8 +519,20 @@ function Open:Queue(id, changed, wake, closingFrame, settleEvent)
         if Suite.CountActivity then Suite.CountActivity("autoRetryCoalesced") end
         return
     end
+    if wake and self.unlockDelta then self.unlockWake = true end
     if wake and self.timer and (self.changedBags or self.softWake) then
         if Suite.CountActivity then Suite.CountActivity("autoWakeMerged") end
+        return
+    end
+    -- Hold metadata separately until settled bags arrive. A wake alone
+    -- must still visit every slot if no authoritative bag delta follows.
+    if self.timer and self.carried and (wake and self.retryIDs or id and self.softWake) then
+        self.softWake = true
+        if id then
+            self.retryIDs = self.retryIDs or {}
+            self.retryIDs[id] = true
+        end
+        if Suite.CountActivity then Suite.CountActivity(self.pendingLoot and "autoHintRetryHeld" or "autoWakeRetryHeld") end
         return
     end
     -- A mixed metadata/bag burst only needs the changed bags plus the
@@ -481,7 +547,7 @@ function Open:Queue(id, changed, wake, closingFrame, settleEvent)
             end
         end
         if not added and Suite.CountActivity then Suite.CountActivity("autoRetryCovered") end
-        self.changedBags, self.retryIDs = bags, nil
+        self.changedBags, self.retryIDs, self.softWake = bags, nil, nil
         if Suite.CountActivity then Suite.CountActivity("autoMixedTargeted") end
         return
     end
@@ -507,13 +573,42 @@ function Open:Queue(id, changed, wake, closingFrame, settleEvent)
     local function Finish(pass)
         if pass and pass.read and Suite.CountWork then Suite.CountWork("autoSharedWalk") end
         local ids, dirty = self.retryIDs, self.changedBags
-        if self.softWake and Suite.CountActivity then Suite.CountActivity("autoWakeFull") end
+        if self.softWake then
+            local coins = self.pendingLoot and not next(self.pendingLoot)
+            -- Cast completion and coin-only loot can unblock existing
+            -- candidates. Neither reports a newly carried item. Revisit
+            -- every unconfirmed bag and keep resize detection in Run.
+            if (coins or self.castWake) and self.carried and not self.pendingBags and not self.unknownBag then
+                dirty = {}
+                for key, itemID in pairs(self.carried.slots) do
+                    if not (self.negatives and self.negatives[key]) or ids and ids[itemID] then
+                        dirty[math.floor(key / 1024)] = true
+                    end
+                end
+                if Suite.CountActivity then Suite.CountActivity(coins and "autoCoinRecheck" or "autoCastRecheck") end
+            elseif Suite.CountActivity then
+                Suite.CountActivity("autoWakeFull")
+                Suite.CountActivity(self.unknownBag and "autoWakeUnknown" or self.pendingBags and "autoWakeUnsettled"
+                    or self.pendingLoot and "autoWakeItem" or self.castWake and "autoWakeCast" or "autoWakeNoHint")
+            end
+            ids = nil
+        end
+        -- An unlock identifies one slot, not every item in a loot session.
+        -- Only a settled bag event can narrow an overlapping loot wake.
+        if self.unlockWake then
+            dirty, ids = nil, nil
+            if Suite.CountActivity then Suite.CountActivity("autoUnlockFallback") end
+        end
+        self.unlockDelta, self.unlockWake = nil, nil
+        if self.pendingLoot and Suite.CountActivity then Suite.CountActivity("autoHintDispatched") end
         self.softWake, self.castWake, self.merchantWake = nil, nil, nil
         self.timer, self.retryIDs, self.changedBags = nil, nil, nil
-        self:Run(ids, dirty, pass)
+        local loot = self.pendingLoot
+        self.pendingLoot = nil
+        self:Run(ids, dirty, pass, loot)
     end
     if settleEvent and not unresolved then
-        local delayed = recent and settleEvent == "BAG_UPDATE_DELAYED"
+        local delayed = recent and (settleEvent == "BAG_UPDATE_DELAYED" or settleEvent == "LOOT_CLOSED")
         local job = Suite.Inventory:QueueSettled(Finish, delayed and 0.4 or 0.25)
         if job and settleEvent == "PLAYER_REGEN_ENABLED" then Suite.Inventory:MarkExit() end
         if delayed and job and Suite.CountWork then Suite.CountWork("autoBurstShared") end
@@ -531,11 +626,32 @@ function Open:Queue(id, changed, wake, closingFrame, settleEvent)
     end)
     self.timer = timer
 end
+-- Loot can already be empty when another addon loots synchronously.
+-- Only a complete public list can narrow work. Never use it to authorize use.
+local function LootHint(count)
+    local types = Enum and Enum.LootSlotType
+    if not types or not Int(count, 64) or count == 0 or not Int(types.Item, 100)
+        or not Int(types.Money, 100) then return end
+    local ids = {}
+    for i = 1, count do
+        local kind = Read(GetLootSlotType, i)
+        if kind == types.Item then
+            local link = Read(GetLootSlotLink, i)
+            local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+            if not Int(id, 10000000) or id == 0 then return end
+            ids[id] = true
+        elseif kind ~= types.Money then return end
+    end
+    return ids
+end
 function Open:WatchLoot()
     if self.lootRegistry or not Suite.IsReadable(EventRegistry) or type(EventRegistry) ~= "table"
         or type(EventRegistry.RegisterCallback) ~= "function" or type(EventRegistry.UnregisterCallback) ~= "function" then return end
     self.lootRegistry = EventRegistry
-    self.lootRegistry:RegisterCallback("LootFrame.Hide", function() self:Queue(nil, nil, true) end, self)
+    self.lootRegistry:RegisterCallback("LootFrame.Hide", function()
+        self.castWake = nil
+        self:Queue(nil, nil, true)
+    end, self)
 end
 function Open:UnwatchLoot()
     if not self.lootRegistry then return end
@@ -589,7 +705,111 @@ end
 function Open:OnEvent(event, value, slot)
     if not self.active then return end
     if Suite.CountActivity then Suite.CountActivity("dispatchAutoOpen") end
+    if event == "MERCHANT_SHOW" then
+        self.merchantPaused, self.merchantFiltered = true, nil
+        if Suite.CountActivity then Suite.CountActivity("autoMerchantPause") end
+        return
+    elseif event == "MERCHANT_CLOSED" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LOGOUT" then
+        self.merchantPaused = nil
+    end
+    if self.sparse then
+        if event == "ITEM_UNLOCKED" then
+            if Int(value, 255) and Int(slot, 200) and slot > 0 then
+                self.sparse[value * 1024 + slot] = nil
+            else self.sparse = nil end
+        elseif event == "TOOLTIP_DATA_UPDATE" or event == "ITEM_DATA_LOAD_RESULT" then
+            local byToken = event == "TOOLTIP_DATA_UPDATE"
+            if not Int(value, 2147483647) then self.sparse = nil
+            elseif not byToken or not self.tooltipWait or self.tooltipWait[value] then
+                for key, entry in pairs(self.sparse) do
+                    if value == (byToken and entry.token or entry.id) then
+                        self.sparse[key] = nil
+                        if Suite.CountActivity then Suite.CountActivity("autoSparseInvalidated") end
+                    end
+                end
+            end
+        end
+    end
+    if event == "BANKFRAME_OPENED" then
+        self.bankPaused, self.merchantFiltered = true, nil
+        if Suite.CountActivity then Suite.CountActivity("autoBankPause") end
+        return
+    elseif event == "BANKFRAME_CLOSED" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LOGOUT" then
+        if self.bankPaused and Suite.CountActivity then Suite.CountActivity("autoBankResume") end
+        self.bankPaused = nil
+    elseif (self.bankPaused or self.merchantPaused) and bankNoise[event] then
+        local bank = self.bankPaused and Suite.IsReadable(BankFrame) and BankFrame and Read(BankFrame.IsShown, BankFrame) == true
+        if bank or self.merchantPaused and Suite.IsReadable(MerchantFrame) and MerchantFrame and Read(MerchantFrame.IsShown, MerchantFrame) == true then
+            self.sparse, self.pendingLoot = nil, nil
+            -- No suppressed metadata result may leave a stale negative.
+            -- Close always requests a full walk and native use stays gated.
+            if not bank and self.negatives then
+                -- No bag reads here. Preserve only confirmed loaded entries.
+                -- Matching native invalidations retire them even while paused.
+                local filter = self.merchantFiltered
+                if not filter or filter.entries ~= self.negatives then
+                    filter = { entries = self.negatives, ids = {}, tokens = {} }
+                    for index, entry in pairs(self.negatives) do
+                        if entry.loaded and entry.token and entry.guid then
+                            filter.ids[entry.id], filter.tokens[entry.token] = true, entry.id
+                        else
+                            self.negatives[index] = nil
+                            if Suite.CountActivity then Suite.CountActivity("autoMerchantRetired") end
+                        end
+                    end
+                    self.merchantFiltered = filter
+                end
+                if event == "ITEM_UNLOCKED" then
+                    if Int(value, 255) and Suite.IsReadable(slot) and (slot == nil or value > 5) then
+                        if Suite.CountActivity then Suite.CountActivity("autoMerchantEquipmentUnlock") end
+                    elseif Int(value, 255) and Int(slot, 200) and slot > 0 then
+                        local key = value * 1024 + slot
+                        if self.negatives[key] and Suite.CountActivity then
+                            Suite.CountActivity("autoMerchantRetired")
+                            Suite.CountActivity("autoMerchantUnlockRetired")
+                        end
+                        self.negatives[key] = nil
+                    else self.negatives = nil end
+                elseif event == "ITEM_DATA_LOAD_RESULT" or event == "TOOLTIP_DATA_UPDATE" then
+                    local byItem = event == "ITEM_DATA_LOAD_RESULT"
+                    local keys = byItem and filter.ids or filter.tokens
+                    if not Int(value, 2147483647) then
+                        self.negatives = nil
+                        if Suite.CountActivity then Suite.CountActivity("autoMerchantUnknownReset") end
+                    elseif keys[value] and byItem and Suite.IsReadable(slot) and slot == true
+                        and Read(C_Item and C_Item.IsItemDataCachedByID, value) == true then
+                        -- Filter membership requires an already loaded, tokenized result.
+                        if Suite.CountActivity then Suite.CountActivity("autoMerchantDuplicateLoad") end
+                    elseif keys[value] then
+                        keys[value] = nil
+                        for index, entry in pairs(self.negatives) do
+                            if value == (byItem and entry.id or entry.token) then
+                                if Suite.CountActivity then Suite.CountActivity(byItem and "autoMerchantLoadRetired" or "autoMerchantTokenRetired") end
+                                self.negatives[index] = nil
+                                if Suite.CountActivity then Suite.CountActivity("autoMerchantRetired") end
+                            end
+                        end
+                    end
+                end
+                if not self.negatives or not next(self.negatives) then self.negatives, self.merchantFiltered = nil, nil end
+                -- Native updates can arrive after the merchant hides but
+                -- before the close worker runs. Keep token routing live.
+                self.tooltipWait = self.merchantFiltered and filter.tokens or nil
+            elseif self.negatives or self.tooltipWait then
+                self.negatives, self.tooltipWait = nil, nil
+                if Suite.CountActivity then Suite.CountActivity(bank and "autoBankInvalidate" or "autoMerchantInvalidate") end
+            end
+            self.carried, self.pendingBags, self.changedBags, self.unknownBag = nil, nil, nil, nil
+            if Suite.CountActivity then Suite.CountActivity((bank and "autoBankSkip_" or "autoMerchantSkip_") .. event) end
+            return
+        end
+        self.bankPaused, self.merchantPaused, self.merchantFiltered = nil, nil, nil
+    end
     if event == "MERCHANT_CLOSED" then
+        if self.merchantFiltered and self.negatives and Suite.CountActivity then
+            for _ in pairs(self.negatives) do Suite.CountActivity("autoMerchantRetained") end
+        end
+        self.merchantFiltered = nil
         if self.merchantWake and self.timer == self.merchantWake then
             if Suite.CountActivity then Suite.CountActivity("autoMerchantCloseMerged") end
             return
@@ -597,6 +817,11 @@ function Open:OnEvent(event, value, slot)
     else self.merchantWake = nil end
     local retry, changed
     if event == "BAG_UPDATE" then
+        -- A full fallback already covers every subsequent slot in this burst.
+        if self.unknownBag then
+            if Suite.CountActivity then Suite.CountActivity("autoBagCovered") end
+            return
+        end
         local signal = Suite.Inventory:BagSignal(value)
         if signal == "External" then
             -- Never widen an otherwise known carried delta for a native
@@ -630,6 +855,15 @@ function Open:OnEvent(event, value, slot)
         elseif Int(slot, 200) and slot > 0 then
             retry = self.carried.slots[value * 1024 + slot]
             if retry and Suite.CountWork then Suite.CountWork("autoUnlockTargets") end
+            if not retry and self.carried.sizes and slot <= (self.carried.sizes[value + 1] or 0) then
+                -- A newly occupied slot has no previous ID. Its public
+                -- location is enough to recheck that bag on an unlock.
+                changed = { [value] = true }
+                if not self.changedBags and not InCombatLockdown() then
+                    self.unlockDelta, self.unlockWake = true, self.softWake
+                end
+                if Suite.CountActivity then Suite.CountActivity("autoUnlockNewSlot") end
+            end
         end
     elseif event == "ITEM_DATA_LOAD_RESULT" and Int(value, 10000000) then
         if self.carried and not self.carried[value] then
@@ -649,12 +883,16 @@ function Open:OnEvent(event, value, slot)
     -- native invalidation below before coalescing the wake.
     if self.negatives and (event == "TOOLTIP_DATA_UPDATE" or event == "ITEM_DATA_LOAD_RESULT") then
         if not Suite.IsReadable(value) then return end
+        local cached
         for key, entry in pairs(self.negatives) do
             if value == nil or value == (event == "TOOLTIP_DATA_UPDATE" and entry.token or entry.id) then
                 -- A successful duplicate load cannot complete an already loaded
                 -- tooltip. Still retry other slots and check current stack identity.
                 if event == "ITEM_DATA_LOAD_RESULT" and Suite.IsReadable(slot) and slot == true
-                    and entry.loaded and Read(C_Item and C_Item.IsItemDataCachedByID, entry.id) == true then
+                    and entry.loaded and value ~= nil and cached == nil then
+                    cached = Suite.Items:ConfirmLoad(entry.id, self)
+                end
+                if entry.loaded and cached then
                     if Suite.CountActivity then Suite.CountActivity("autoLoadSkip") end
                 else
                     self.negatives[key] = nil
@@ -686,6 +924,7 @@ function Open:OnEvent(event, value, slot)
         if Suite.CountActivity then
             Suite.CountActivity(self.unknownBag and "autoDeltaUnknown" or self.pendingBags and "autoDeltaKnown" or "autoDeltaMissing")
         end
+        self.unlockDelta, self.unlockWake = nil, nil
         if not self.unknownBag then changed = self.pendingBags end
         self.pendingBags, self.unknownBag = nil, nil
         if not changed then
@@ -702,7 +941,7 @@ function Open:OnEvent(event, value, slot)
         -- deltas without scanning slots or attempting use during lockdown.
         -- A queued cast-stop wake has no new bag information. Preserve the
         -- settled index and include unresolved stacks in combat recovery.
-        local castOnly = self.timer and self.softWake and self.castWake
+        local castOnly = self.timer and self.softWake and self.castWake and not self.retryIDs and not self.pendingLoot
         local index = (not self.timer or castOnly) and not self.pendingBags and not self.unknownBag
             and not self.inFlight and not self.settle and self.carried
         if castOnly and index and Suite.CountActivity then Suite.CountActivity("autoCombatCastRetained") end
@@ -742,7 +981,13 @@ function Open:OnEvent(event, value, slot)
         -- Another synchronous loot listener may have emptied/closed this session
         -- before this handler runs. Never latch a completed session as still open.
         -- Unknown/restricted counts remain blocked; visible loot is checked by Idle.
-        self.lootOpen = Read(GetNumLootItems) ~= 0 or nil
+        local count = Read(GetNumLootItems)
+        self.lootOpen = count ~= 0 or nil
+        self.lootSession = true
+        if event == "LOOT_READY" or not self.lootHint then
+            self.lootHint = not InCombatLockdown() and LootHint(count) or nil
+            if Suite.CountActivity then Suite.CountActivity(self.lootHint and "autoLootReadable" or "autoLootUnknown") end
+        end
         return
     end
     if event == "PLAYER_ENTERING_WORLD" then
@@ -755,6 +1000,26 @@ function Open:OnEvent(event, value, slot)
     if not castStop then self.castWake = nil end
     if event == "LOOT_CLOSED" then
         self.lootOpen = nil
+        local hint, session = self.lootHint, self.lootSession
+        self.lootHint, self.lootSession = nil, nil
+        if hint and not next(hint) and self.carried and not self.timer and not self.pendingBags
+            and not self.unknownBag and not self.inFlight and not self.settle and not self.carried.unresolved then
+            if Suite.CountActivity then Suite.CountActivity("autoLootMoneySkip") end
+            return
+        end
+        -- A second close without another ready/open belongs to the same
+        -- settling window. An unreadable *new* session forces a fallback.
+        if hint then
+            if self.pendingLoot then
+                for id in pairs(hint) do self.pendingLoot[id] = true end
+                if Suite.CountActivity then Suite.CountActivity("autoHintUnion") end
+            else self.pendingLoot = hint end
+        elseif self.pendingLoot then
+            if session then
+                self.pendingLoot = nil
+                if Suite.CountActivity then Suite.CountActivity("autoHintUnknownReset") end
+            elseif Suite.CountActivity then Suite.CountActivity("autoHintDuplicateClose") end
+        end
         if self.inFlight or self.settle then
             self:Cancel(true)
             if Suite.CountActivity then Suite.CountActivity("autoCloseAttempt") end
@@ -772,11 +1037,16 @@ function Open:OnEvent(event, value, slot)
     end
     local freshCast = castStop and not self.timer
     local settle = event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED"
+    -- When loot arrives first, start the shared pass so other bag readers
+    -- can join. A subsequent BAG_UPDATE_DELAYED narrows it to dirty bags.
+    if event == "LOOT_CLOSED" and self.pendingLoot then settle = true end
     self:Queue(retry, changed, wake, closing[event], settle and event)
+    if not self.timer then self.pendingLoot, self.unlockDelta, self.unlockWake = nil, nil, nil end
     if event == "MERCHANT_CLOSED" then self.merchantWake = self.timer end
     if freshCast and self.timer and self.softWake then self.castWake = true end
 end
 function Open:Apply()
+    self.bankPaused, self.merchantPaused, self.merchantFiltered = nil, nil, nil
     Suite.pending.autoOpen = nil
     if not self:Enabled() then
         self.active, self.lootOpen, self.attempted, self.lastAttempt = nil, nil, nil, nil; self:Cancel(); self:UnwatchLoot()
@@ -792,8 +1062,8 @@ function Open:Apply()
         self.active = true
         self:WatchLoot()
         for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT",
-            "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_UNLOCKED", "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "MERCHANT_CLOSED",
-            "BANKFRAME_CLOSED", "MAIL_CLOSED", "TRADE_CLOSED", "AUCTION_HOUSE_CLOSED", "CURSOR_CHANGED", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP",
+            "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_UNLOCKED", "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
+            "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MAIL_CLOSED", "TRADE_CLOSED", "AUCTION_HOUSE_CLOSED", "CURSOR_CHANGED", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP",
             "ITEM_DATA_LOAD_RESULT", "TOOLTIP_DATA_UPDATE" }) do
             pcall(self.events.RegisterEvent, self.events, event)
         end

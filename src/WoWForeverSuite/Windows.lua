@@ -123,6 +123,7 @@ local function Overlaps(rects, left, bottom, right, top)
 end
 
 local controlTypes = { Button = true, CheckButton = true, DropdownButton = true, ItemButton = true, EditBox = true, Slider = true }
+local inputScripts = { "OnMouseDown", "OnMouseUp", "OnDragStart" }
 local function IsInputControl(child, height)
     local kind = child:GetObjectType()
     if not Suite.IsReadable(kind) then return false end
@@ -130,7 +131,7 @@ local function IsInputControl(child, height)
     -- Mouse-enabled decoration/layout frames are not clickable header controls.
     -- Large content frames (models, scroll containers) do not own the title bar.
     if height > 64 or not child.GetScript then return false end
-    for _, script in ipairs({ "OnMouseDown", "OnMouseUp", "OnDragStart" }) do
+    for _, script in ipairs(inputScripts) do
         if not child.HasScript or child:HasScript(script) then
             local callback = child:GetScript(script)
             if Suite.IsReadable(callback) and type(callback) == "function" then return true end
@@ -192,20 +193,25 @@ function Windows:HeaderRects(record)
     local visits = 0
 
     local map = record.name == "WorldMapFrame"
-    if map then record.mapLayout = (record.mapLayout or 0) + 1 end
+    local storage = isBagName[record.name] or isBankName[record.name]
+    local trackGeometry = map or storage
+    if trackGeometry then record.mapLayout = (record.mapLayout or 0) + 1 end
     local function WatchChild(child, x, y, scale)
         local state = record.headerWatched[child]
         if state then
-            if map then state.x, state.y, state.scale, state.layout = x, y, scale, record.mapLayout end
+            if trackGeometry then state.x, state.y, state.scale, state.layout = x, y, scale, record.mapLayout end
             return
         end
-        state = map and { x = x, y = y, scale = scale, layout = record.mapLayout } or true
+        state = trackGeometry and { x = x, y = y, scale = scale, layout = record.mapLayout } or true
         record.headerWatched[child] = state
-        if map then
+        if Suite.CountActivity then Suite.CountActivity("windowWatchAdded_" .. (record.profileName or "Other")) end
+        if trackGeometry then
             local kind = child:GetObjectType()
             kind = Suite.IsReadable(kind) and (kind == "Button" or kind == "Frame" or kind == "CheckButton") and kind or "Other"
             local function Notify(operation)
-                if Suite.CountActivity then Suite.CountActivity("mapChild_" .. kind .. "_" .. operation) end
+                if Suite.CountActivity then
+                    Suite.CountActivity(map and "mapChild_" .. kind .. "_" .. operation or "storageChild_" .. operation)
+                end
                 local stable
                 if operation == "Point" and state.layout == record.mapLayout and not record.queued
                     and record.wasVisible and not InCombatLockdown()
@@ -223,20 +229,35 @@ function Windows:HeaderRects(record)
             hooksecurefunc(child, "SetPoint", function() Notify("Point") end)
             return
         end
-        local function Refresh() self:Schedule(record, "Child") end
+        -- Non-geometric observers share one callback per window. Once
+        -- queued, the pending layout already rechecks all descendants.
+        local Refresh = record.childRefresh
+        if not Refresh then
+            Refresh = function()
+                if record.queued then
+                    if Suite.CountActivity then Suite.CountActivity("windowChildCoalesced") end
+                    return
+                end
+                self:Schedule(record, "Child")
+            end
+            record.childRefresh = Refresh
+        end
         child:HookScript("OnShow", Refresh)
         child:HookScript("OnHide", Refresh)
         child:HookScript("OnSizeChanged", Refresh)
         hooksecurefunc(child, "SetPoint", Refresh)
     end
 
-    local function ExcludeChildren(parent, depth)
-        if not parent.GetChildren then return true end
-        if parent.GetNumChildren then
-            local n = parent:GetNumChildren()
-            if ReadableNumber(n) and n == 0 then return true end
-        end
-        for _, child in ipairs({ parent:GetChildren() }) do
+    local ExcludeChildren
+    local function VisitChildren(depth, ...)
+        local count = select("#", ...)
+        -- Avoid a temporary array for small sibling groups. Large groups
+        -- still use indexed iteration to avoid repeated vararg copies.
+        local children = count > 8 and { ... } or nil
+        if Suite.CountWork then Suite.CountWork(children and "windowLargeGroups" or "windowSmallGroups") end
+        for i = 1, count do
+            local child
+            if children then child = children[i] else child = select(i, ...) end
             visits = visits + 1
             if Suite.IsReadable(child) and child ~= frame.suiteDragHeader and not (record.owned and record.owned[child])
                 and not (child.IsForbidden and child:IsForbidden()) then
@@ -293,7 +314,18 @@ function Windows:HeaderRects(record)
                 local canvas = map and known and Suite.IsReadable(frame.ScrollContainer)
                     and child == frame.ScrollContainer and scale > 0
                     and (bottom + childHeight) * scale / frameScale <= frameTop - 34
-                if canvas then
+                -- Only a clipping parent guarantees that a child button
+                -- cannot extend back into the draggable header.
+                local clipped
+                if storage and visible and known and scale > 0 and child.DoesClipChildren
+                    and (bottom + childHeight) * scale / frameScale < frameTop - 40 then
+                    local clips = child:DoesClipChildren()
+                    clipped = Suite.IsReadable(clips) and clips == true
+                end
+                if clipped then
+                    WatchChild(child, left, bottom, scale)
+                    if Suite.CountWork then Suite.CountWork("storageClipped_" .. record.profileName) end
+                elseif canvas then
                     WatchChild(child, left, bottom, scale)
                     if Suite.CountWork then Suite.CountWork("mapCanvasSkipped") end
                 elseif visible then
@@ -302,6 +334,14 @@ function Windows:HeaderRects(record)
             end
         end
         return true
+    end
+    ExcludeChildren = function(parent, depth)
+        if not parent.GetChildren then return true end
+        if parent.GetNumChildren then
+            local n = parent:GetNumChildren()
+            if ReadableNumber(n) and n == 0 then return true end
+        end
+        return VisitChildren(depth, parent:GetChildren())
     end
     -- Leave an uncertain or restricted header alone rather than covering an unknown control.
     local known = ExcludeChildren(frame, 0)
@@ -680,11 +720,21 @@ function Windows:Schedule(record, reason, operation, stable)
     end
     if record.queued then return end
     local mapChild = record.name == "WorldMapFrame" and reason == "Child"
+    local storageChild = reason == "Child" and (isBagName[record.name] or isBankName[record.name])
+    if storageChild and record.wasVisible == false and not record.cancelDrag then
+        if Suite.CountActivity then Suite.CountActivity("storageHiddenChildSkip") end
+        return
+    end
     if mapChild and record.wasVisible == false and not record.cancelDrag then
         if Suite.CountActivity then Suite.CountActivity("mapHiddenChildSkip") end
         return
     end
-    if (reason == "Point" or reason == "Scale" or mapChild and stable)
+    -- Repeated combined-bag discovery and native placement can be caused
+    -- by the same slot refresh. Reuse only the short-lived geometry proof.
+    -- Show, hide, size, changed children and the trailing verification bypass it.
+    local combined = record.name == "ContainerFrameCombinedBags" and record.wasVisible
+        and (reason == nil or reason == "Point" or reason == "Scale")
+    if (combined or reason == "Point" or reason == "Scale" or (mapChild or storageChild) and stable)
         and not InCombatLockdown() and not record.cancelDrag then
         local shown = frame:IsShown()
         if Suite.IsReadable(shown) and shown == false and record.wasVisible == false
@@ -692,12 +742,15 @@ function Windows:Schedule(record, reason, operation, stable)
             if Suite.CountActivity then Suite.CountActivity("windowHiddenSkip_" .. record.profileName) end
             return
         end
-        if Suite.IsReadable(shown) and shown == true and not isBagName[record.name]
+        if Suite.IsReadable(shown) and shown == true and (combined or not isBagName[record.name] or storageChild and stable)
             and SameHeader(record) and C_Timer and C_Timer.NewTimer then
             if Suite.CountActivity then Suite.CountActivity("windowEarlySkip_" .. record.profileName) end
+            if combined and Suite.CountWork then Suite.CountWork("combinedHeaderReuse") end
+            if storageChild and Suite.CountActivity then Suite.CountActivity("storageStablePoint_" .. record.profileName) end
             if not record.headerTimer then
                 record.headerTimer = C_Timer.NewTimer(0.2, function()
                     record.headerTimer = nil
+                    if storageChild and Suite.CountActivity then Suite.CountActivity("storageHeaderVerify") end
                     self:Schedule(record, "Verify")
                 end)
             end

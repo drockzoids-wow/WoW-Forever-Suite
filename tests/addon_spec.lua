@@ -246,6 +246,7 @@ end
 
 equal(Suite.IsReadable({ secret = true }), false, "secret values rejected")
 assert(loadfile("tests/core_spec.lua"))(Suite, equal)
+assert(loadfile("tests/auto_thanks_spec.lua"))(Suite, equal)
 assert(loadfile("tests/test_diagnostics_spec.lua"))(Suite, equal)
 equal(SLASH_WFSLEGACY1, "/wfslegacy", "Legacy Points command registered in all builds")
 assert(loadfile("tests/legacy_guide_spec.lua"))(Suite, equal)
@@ -258,6 +259,62 @@ equal(calls, 0, "defer combat changes")
 combat = false
 frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
 equal(calls, 1, "coalesce stale combat changes")
+do
+    local oldTimer, nextFrame, ran = C_Timer, nil, 0
+    C_Timer = { After = function(_, callback) nextFrame = callback end }
+    combat = true
+    Suite.AfterCombat("trainingLevelUp", function() ran = ran + 1 end)
+    Suite.AfterCombat("worldMap", function() ran = ran + 10 end)
+    Suite.AfterCombat("trainingIcons", function() error("cancelled") end)
+    combat = false
+    frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
+    equal(ran, 0, "cosmetic updates leave the exit frame")
+    Suite.pending.trainingIcons = nil
+    nextFrame()
+    equal(ran, 1, "one deferred operation per timer")
+    combat = true
+    nextFrame()
+    equal(ran, 1, "reentry preserves pending work")
+    Suite.AfterCombat("worldMap", function() ran = ran + 2 end)
+    combat = false
+    frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
+    nextFrame()
+    equal(ran, 3, "replacement wins after combat")
+    combat = true
+    Suite.AfterCombat("borderTheme", function() ran = ran + 10 end)
+    combat = false
+    frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
+    local oldFrame = nextFrame
+    combat = true
+    Suite.AfterCombat("borderTheme", function() ran = ran + 1 end)
+    combat = false
+    frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
+    oldFrame()
+    equal(ran, 3, "stale timer cannot run another combat exit's queue")
+    nextFrame()
+    equal(ran, 4, "fresh exit releases the latest visual update once")
+    local items, savedButtons, savedUpdate, enabled = Suite.Items, Suite.Items.buttons, Suite.Items.Update, Suite.db.itemLevels
+    Suite.db.itemLevels, items.buttons, combat = true, {}, true
+    for i = 1, 26 do
+        local button, record = Frame(), {}
+        items.buttons[button] = record
+        items:Update(button, record)
+        items:Update(button, record)
+        equal(Suite.pending[button], nil, "item decisions share a single job")
+    end
+    local labels = 0
+    items.Update = function() labels = labels + 1 end
+    combat = false
+    frames[1].OnEvent(frames[1], "PLAYER_REGEN_ENABLED")
+    equal(labels, 0, "cosmetic labels leave the exit frame")
+    nextFrame()
+    equal(labels, 12, "first batch is bounded")
+    nextFrame(); nextFrame()
+    equal(labels, 26, "each button runs once")
+    equal(items.pendingLabels, nil, "completed queue releases buttons")
+    items.buttons, items.Update, Suite.db.itemLevels = savedButtons, savedUpdate, enabled
+    C_Timer = oldTimer
+end
 do
     local modules, handler, previous = Suite.modules, geterrorhandler, Suite.lastFailedOperation
     local reported, applied, attempted = {}, 0, 0
@@ -467,6 +524,13 @@ do
     for i = 1, 20 do Suite.Windows:Schedule(nativeHeader, "Scale") end
     equal(nativeHeader.headerTimer, verification, "parent hook bursts reuse the trailing check")
     equal(nativeHeader.queued, nil, "stable parent hooks avoid next-frame scans")
+    local oldName = nativeHeader.name
+    nativeHeader.name = "ContainerFrameCombinedBags"
+    Suite.Windows:Schedule(nativeHeader, "Point")
+    Suite.Windows:Schedule(nativeHeader)
+    equal(nativeHeader.queued, nil, "combined bag can reuse unchanged header on rediscovery")
+    equal(nativeHeader.headerTimer, verification, "combined bag keeps a trailing check")
+    nativeHeader.name = oldName
     Suite.Windows:Schedule(nativeHeader, "Child")
     equal(nativeHeader.queued, true, "a changed child bypasses the parent cache")
     equal(verification.cancelled, true, "a live header refresh supersedes the trailing check")
@@ -873,12 +937,12 @@ do
     do
         combat = true
         Suite.Items:Update(reagent, Suite.Items.buttons[reagent])
-        local job = Suite.pending[reagent]
+        local job = Suite.pending.itemLabels
         for i = 1, 50 do Suite.Items:Update(reagent, Suite.Items.buttons[reagent]) end
         equal(type(job), "function", "combat queues one label decision")
-        equal(Suite.pending[reagent], job, "combat label requests reuse the pending callback")
+        equal(Suite.pending.itemLabels, job, "combat label requests reuse the pending callback")
         combat = false
-        Suite.pending[reagent] = nil
+        Suite.pending.itemLabels = nil
         job()
         equal(Suite.Items.buttons[reagent].level, nil, "rechecking a reagent creates no label")
     end
@@ -1066,6 +1130,41 @@ do
     currentLevel = 28
     ContainerFrameCombinedBags:UpdateItems()
     equal(record.level.text, 28, "slot data takes priority over an inherited stale link")
+    do
+        local priorTime, priorInfo, priorCached = GetTime, C_Container.GetContainerItemInfo, C_Item.IsItemDataCachedByID
+        GetTime = function() return 250 end
+        C_Container.GetContainerItemInfo = function() return nil end
+        local checks = 0
+        C_Item.IsItemDataCachedByID = function() checks = checks + 1; return true end
+        Suite.Items:ConfirmLoad(101, Suite.AutoOpen)
+        Suite.Items:ConfirmLoad(101, Suite.MacroItems)
+        equal(checks, 1, "two item-load consumers share a successful public read")
+        Suite.Items:ConfirmLoad(101, Suite.AutoOpen)
+        equal(checks, 2, "confirmation cannot persist across another notification pair")
+        C_Item.IsItemDataCachedByID = priorCached
+        link = nil
+        bagButton:SetItemButtonQuality(2, nil)
+        local first = bagReads
+        for i = 1, 60 do bagButton:SetItemButtonQuality(2, nil) end
+        equal(bagReads, first, "empty quality burst skips redundant slot reads")
+        link, currentLevel = "better", 32
+        FlushTimers()
+        equal(record.level.text, 32, "empty slot filled in the same frame receives its current level")
+        Suite.Items:BeginBagSort()
+        first = bagReads
+        for i = 1, 40 do
+            Suite.Items.events:OnEvent("BAG_UPDATE", 0)
+            bagButton:SetItemButtonQuality(2, "rawFish")
+        end
+        equal(bagReads, first, "sort callbacks wait for settlement")
+        equal(record.level.text, "", "old equipment label cleared while moving")
+        Suite.Items.events:OnEvent("BAG_UPDATE_DELAYED")
+        currentLevel = 28
+        FlushTimers()
+        equal(record.level.text, 28, "merged bag pass reads current instance data")
+        Suite.Items.sortAt = nil
+        C_Container.GetContainerItemInfo, GetTime = priorInfo, priorTime
+    end
     link = "rawFish"
     ContainerFrameCombinedBags:UpdateItems()
     equal(record.level.text, "", "native bag refresh removes numbers on non-equipment")
@@ -1220,13 +1319,14 @@ do
     link, combat = "better", true
     Suite.Items:Track(combatButton)
     equal(Suite.Items.buttons[combatButton].level, nil, "new icon regions wait until combat ends")
-    equal(type(Suite.pending[combatButton]), "function", "combat queues the current button")
+    equal(Suite.Items.pendingLabels[combatButton], Suite.Items.buttons[combatButton], "combat queues the current button")
     Suite.Items.events.OnEvent(Suite.Items.events, "BAG_UPDATE_DELAYED")
     local pendingTimer = Suite.Items.refreshTimer
     Suite.db.itemLevels = false
     Suite.Items:Apply()
     equal(pendingTimer.cancelled, true, "disabling cancels the queued icon refresh")
-    equal(Suite.pending[combatButton], nil, "disabling cancels deferred region creation")
+    equal(Suite.pending.itemLabels, nil, "disabling cancels deferred region creation")
+    equal(Suite.Items.pendingLabels, nil, "disabled labels release the queued widgets")
     equal(record.level.text, "", "disabling clears visible bag labels")
     combat = false
     combatButton.OnShow(combatButton)
@@ -1547,6 +1647,12 @@ do
     map:UpdateStats()
     equal(label.text:find("H|r42", 1, true) ~= nil, true, "narrow stats keep home latency")
     equal(label.text:find("W|r19ms", 1, true) ~= nil, true, "narrow stats keep world latency and units")
+    local parts, latency = map.statsCache.parts, map.statsCache.compactLatency
+    Suite.db.showFPS = false; map:UpdateStats()
+    equal(map.statsCache.parts, parts, "stats reuse the component buffer")
+    equal(map.statsCache.compactLatency, latency, "FPS changes reuse compact latency")
+    equal(label.text, latency, "hiding FPS leaves no stale compact component")
+    Suite.db.showFPS = true; map:UpdateStats()
     local write = label.SetText
     label.SetText = function() error("unchanged minimap stats rewritten") end
     map:UpdateStats()

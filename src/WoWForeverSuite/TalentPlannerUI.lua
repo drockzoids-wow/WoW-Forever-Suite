@@ -62,6 +62,20 @@ function Planner:Attach()
     if self.root or not host or InCombatLockdown() or not self:Enabled() then return end
     if not host.ClassBackground or not host.ApplyButton or not RegisterStateDriver or not UnregisterStateDriver then return end
     if not Accessible(host) then return end
+    -- Loading the spellbook can create the talent host long before the
+    -- player visits it. Only the show hook is needed while it is hidden.
+    if self.showHost ~= host then
+        self.showHost = host
+        host:HookScript("OnShow", function()
+            if self:Enabled() and not InCombatLockdown() then self:Queue("Show") end
+        end)
+    end
+    local visible = host:IsVisible()
+    if not Suite.IsReadable(visible) or not visible then
+        if Suite.CountActivity then Suite.CountActivity("talentAttachDeferred") end
+        return
+    end
+    if Suite.CountActivity then Suite.CountActivity("talentUIBuild") end
     -- A secure visibility driver hides the entire owned planner before combat input.
     -- No native widget scripts, parent, anchors, enabled state or config are changed.
     local root = CreateFrame("Frame", nil, host, "SecureHandlerStateTemplate")
@@ -210,7 +224,6 @@ function Planner:Attach()
     self.buildLevelText = Label(footer, 11, 6, -26, "", 550); self.buildLevelText:SetJustifyH("CENTER")
     self.budgetText:SetHeight(16); self.buildLevelText:SetHeight(16)
     footer:Hide()
-    host:HookScript("OnShow", function() self:Queue() end)
     host:HookScript("OnHide", function()
         if self.timer then self.timer:Cancel(); self.timer = nil end
         -- Owned protected descendants inherit the native hide; cleanup waits for safety.

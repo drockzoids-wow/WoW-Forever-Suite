@@ -64,7 +64,7 @@ function Items:Invalidate(event, value, success)
         if id and self.descriptions[id] then
             local entry = self.descriptions[id]
             if event == "ITEM_DATA_LOAD_RESULT" and Suite.IsReadable(success) and success == true
-                and entry.loaded and Read(C_Item and C_Item.IsItemDataCachedByID, id) == true then
+                and entry.loaded and Suite.Items:ConfirmLoad(id, self) then
                 if Suite.CountActivity then
                     Suite.CountActivity("supplyLoadSkip")
                     if entry.noSpell then Suite.CountActivity("supplyNoSpellSkip") end
@@ -489,6 +489,7 @@ function Items:Scan(pass)
 
     local reused = 0
     local same = previous and #ids == #previous.snapshot.carried
+    local sameOrder = same
     for _, id in ipairs(ids) do
         local key, link, count = first[id], links[id], counts[id]
         local old = previous and previous.first[id] == key and link and previous.links[id] == link
@@ -504,10 +505,9 @@ function Items:Scan(pass)
                 self:Request(id)
             end
         end
-        if choice then
-            snapshot.carriedByID[id] = choice
-            snapshot.carried[#snapshot.carried + 1] = choice
-        end
+        if choice then snapshot.carriedByID[id] = choice end
+        local priorChoice = sameOrder and previous.snapshot.carriedByID[id]
+        if not choice or not priorChoice or priorChoice.name ~= choice.name then sameOrder = false end
 
         -- Only confirmed descriptions are reusable. An absent use spell or
         -- pending tooltip may become available even when the link is unchanged.
@@ -518,6 +518,15 @@ function Items:Scan(pass)
             local ok, spell = pcall(C_Item.GetItemSpell, id)
             inactive = ok and Suite.IsReadable(spell) and spell == nil
             if inactive and old.count ~= count and Suite.CountWork then Suite.CountWork("supplyCountReuse") end
+        end
+        -- A count change only affects the row. Keep the previous snapshot
+        -- immutable and retain the validated description and read-only flags.
+        if not item and cached and cached.loaded and not cached.noSpell and previous.snapshot.byID[id]
+            and Read(C_Item and C_Item.GetItemSpell, id) == cached.spell then
+            item = {}
+            for field, value in pairs(previous.snapshot.byID[id]) do item[field] = value end
+            item.count = count
+            if Suite.CountActivity then Suite.CountActivity("supplyCountCopy") end
         end
         if item or inactive then
             descriptions[id] = cached
@@ -536,8 +545,26 @@ function Items:Scan(pass)
             snapshot.list[#snapshot.list + 1], snapshot.byID[id] = item, item
             for kind, usable in pairs(item.flags) do
                 if usable and Better(item, snapshot.best[kind], kind) then snapshot.best[kind] = item end
+                -- The aura can change while this inventory snapshot stays valid.
+                if usable and kind == "food" and item.conjured and Better(item, snapshot.mageFood, kind) then
+                    snapshot.mageFood = item
+                end
             end
         end
+    end
+    -- Quantities and the best supply can change without changing the
+    -- alphabetical order. Only copy current rows into the new snapshot.
+    if sameOrder then
+        for i, choice in ipairs(previous.snapshot.carried) do
+            snapshot.carried[i] = snapshot.carriedByID[choice.id]
+        end
+        if Suite.CountWork then Suite.CountWork("supplyOrderReuse") end
+    else
+        for _, id in ipairs(ids) do
+            local choice = snapshot.carriedByID[id]
+            if choice then snapshot.carried[#snapshot.carried + 1] = choice end
+        end
+        if Suite.CountWork then Suite.CountWork("supplyOrderBuild") end
     end
     if Suite.CountWork then
         Suite.CountWork(reused > 0 and "supplyIncrementalScans" or "supplyFullScans")
@@ -567,7 +594,7 @@ function Items:Scan(pass)
         snapshot = previous.snapshot
     else
         table.sort(snapshot.list, ByName)
-        table.sort(snapshot.carried, ByName)
+        if not sameOrder then table.sort(snapshot.carried, ByName) end
     end
     if pass then
         -- All consumers in one synchronous batch see the same pending flags.

@@ -102,6 +102,8 @@ equal(CountTimers(), 0, "synchronous sound/voice restart feedback creates no loo
 Fire("SOUND_DEVICE_UPDATE"); Fire("VOICE_CHAT_OUTPUT_DEVICES_UPDATED")
 equal(CountTimers(), 0, "brief post-restart feedback is throttled")
 Advance()
+Fire("PLAYER_ENTERING_WORLD"); Flush()
+equal(restarts, 1, "an instance transition alone never restarts sound")
 for _ = 1, 500 do Fire("VOICE_CHAT_OUTPUT_DEVICES_UPDATED"); Fire("SOUND_DEVICE_UPDATE") end
 equal(CountTimers(), 1, "a large device-event burst coalesces to one worker")
 Flush()

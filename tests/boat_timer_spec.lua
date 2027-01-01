@@ -73,6 +73,16 @@ do
     InCombatLockdown = function() return true end
     bar:OnEvent("PLAYER_REGEN_DISABLED")
     equal(bar.moving, false, "combat interrupts movement")
+    bar:OnEvent("PLAYER_STARTED_MOVING")
+    local work = boats.moveWork
+    for _ = 1, 50 do
+        bar:OnEvent("PLAYER_STARTED_MOVING")
+        bar:OnEvent("PLAYER_STOPPED_MOVING")
+    end
+    equal(boats.moveWork, work, "combat movement burst shares one poll")
+    work.timer.callback()
+    equal(boats.moveWork, nil, "movement worker releases its timer")
+    equal(boats.moving, false, "last combat movement wins")
     bar:OnDragStart()
     equal(bar.moving, false, "combat blocks drag")
     InCombatLockdown = combat
@@ -235,25 +245,37 @@ equal(bar:IsShown(), false, "custom range never confirms platform")
 world, x, y, z, now = 369, -20, 10, 0, 1796741760
 boats:Refresh()
 equal(bar:IsShown(), true, "shared switch includes Ironforge center platform")
-equal(bar.title:GetText(), "Stormwind tram (far side)", "prefer boarding car")
+equal(bar.title:GetText(), "Next tram to Stormwind (far side)", "prefer boarding car")
 CheckBoarding("Departs", "0:12", "far side dwell")
 now = now + 12
 boats:Refresh()
-equal(bar.title:GetText(), "Stormwind tram (portal side)", "center switches after departure")
+equal(bar.title:GetText(), "Next tram to Stormwind (portal side)", "center switches after departure")
 equal(bar.title.width >= bar.title:GetUnboundedStringWidth(), true, "tram platform fits above countdown")
 equal(bar.time.point[1], "BOTTOM", "tram clock inside fill")
 CheckBoarding("Arrives", "1:00", "next center arrival")
 x = -59
 boats:Refresh()
-equal(bar.title:GetText(), "Stormwind tram (far side)", "outer far platform sticks to adjacent car")
-CheckBoarding("Arrives", "2:11", "full track cycle")
+equal(bar.title:GetText(), "Next tram to Stormwind (portal side)", "far platform points across to earlier tram")
+CheckBoarding("Arrives", "1:00", "same ETA across platforms")
 x = 16
+now = 1796741844
 boats:Refresh()
-equal(bar.title:GetText(), "Stormwind tram (portal side)", "outer portal platform")
+equal(bar.title:GetText(), "Next tram to Stormwind (far side)", "portal platform switches after departure")
+CheckBoarding("Arrives", "0:59", "far track arrives first")
 for _, point in ipairs({
     { 5.1, 8, 0, "aboard portal car" }, { -46.4, 11, 0, "far track pit" },
     { 45, 8, 0, "entrance" }, { -20, 73, 0, "ramp" }, { -20, 1200, 0, "tunnel" },
-    { -20, 2492, -13.86, "below platform" }, { -20, 2492, -4.3, "wrong world", 0 },
+    { -20, 2492, -13.86, "below platform" }, { 45, 2550, 0, "Stormwind entrance" },
+    { -20, 1250, 0, "before midpoint" }, { -20, 1251, 0, "at midpoint" },
+}) do
+    x, y, z = point[1], point[2], point[3]
+    boats:Refresh()
+    equal(bar:IsShown(), true, "tram visible at " .. point[4])
+    equal(boats.current.destination, y < 1251 and "Stormwind" or "Ironforge", "nearest station at " .. point[4])
+end
+for _, point in ipairs({
+    { -20, 2492, -4.3, "wrong world", 0 },
+    { -20, {secret = true}, 0, "restricted station" },
     { {secret = true}, 2492, 0, "restricted location" },
 }) do
     x, y, z, world = point[1], point[2], point[3], point[5] or 369
@@ -262,15 +284,20 @@ for _, point in ipairs({
 end
 x, y, z, now = -20, 2492, -4.3, 1796741772
 boats:Refresh()
-equal(bar.title:GetText(), "Ironforge tram (far side)", "Stormwind center platform")
+equal(bar.title:GetText(), "Next tram to Ironforge (far side)", "Stormwind center platform")
 boats:Refresh(true)
 CheckBoarding("Departs", "0:13", "sync displayed far car")
 x = 17
 boats:Refresh()
-CheckBoarding("Arrives", "2:11", "sync leaves portal track unchanged")
+equal(bar.title:GetText(), "Next tram to Ironforge (far side)", "boarding car across from portal platform")
+CheckBoarding("Departs", "0:13", "sync follows the displayed track")
+now = now + 13
+boats:Refresh()
+equal(bar.title:GetText(), "Next tram to Ironforge (portal side)", "switch after corrected departure")
+CheckBoarding("Arrives", "1:58", "sync leaves portal track unchanged")
 falling = true
 boats:Refresh()
-equal(bar:IsShown(), false, "falling off tram platform")
+equal(bar:IsShown(), true, "falling off tram platform")
 Suite.db.transportTimers = false
 boats:Apply()
 equal(boats.timer, nil, "tram timer cancelled")

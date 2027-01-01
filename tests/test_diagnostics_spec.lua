@@ -219,7 +219,9 @@ end }
 CreateFrame = function()
     watcher = { events = {},
         RegisterEvent = function(self, event) self.events[event] = true end,
-        SetScript = function(self, _, callback) self.callback = callback end,
+        SetScript = function(self, name, callback)
+            if name == "OnUpdate" then self.update = callback else self.callback = callback end
+        end,
         UnregisterAllEvents = function(self) self.events = {} end,
     }
     return watcher
@@ -287,9 +289,12 @@ collectgarbage = function() return heap end
 local oldGroupCount, oldInstance = GetNumGroupMembers, IsInInstance
 GetNumGroupMembers = function() assert(not combat); return 5 end
 IsInInstance = function() assert(not combat); return true, "party" end
-memory("profile")
+local oldProfileClock, oldPrecise, ticks = debugprofilestop, GetTimePreciseSec, 0
+GetTimePreciseSec = nil
+debugprofilestop = function() ticks = ticks + 1; return ticks end
+memory("profile 5")
 local profile = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
-equal(profile.profilerRevision, 19, "saved profile identifies the new instrumentation")
+equal(profile.profilerRevision, 27, "saved profile identifies the new instrumentation")
 equal(profile.samples[1].groupSize, 5, "public party size saved")
 equal(profile.samples[1].instanceType, "dungeon", "instance context contains only the category")
 fake.CountItemLoad("Inventory", false)
@@ -320,7 +325,28 @@ fake.CountWork("inventoryScans")
 equal(profile.counters.repeatInventory250, 1, "repeat scan counters use a short per-scanner window")
 memory("idle")
 equal(fake.Items.Update, wrapped, "short captures cannot stack profiling wrappers")
+watcher.callback(watcher, "PLAYER_STARTED_MOVING")
+watcher.update(watcher, 0.016)
+fake.CountWork("windowChildren_Map", 12)
 VerifyReturns(fake.WorldMap:Render(pin))
+watcher.update(watcher, 0.5)
+local hitch = profile.hitches.records[1]
+equal(hitch.moving, true, "movement state carried across frames")
+equal(hitch.previous.PLAYER_STARTED_MOVING, 1, "previous frame markers copied")
+equal(hitch.current.windowChildren, 12, "window inspections attributed to the frame")
+equal(hitch.current.mapMs, 4, "map frame excludes nested item work")
+fake.ProfileRelease(function(_, fn) fn() end, "private-key", function() end)
+equal(profile.releases.Other.selfMs, 1, "release timing hides arbitrary keys")
+equal(hitch.current.method, "WorldMap.Render", "most expensive exclusive call")
+equal(profile.methods[1][1].totalMs, 5, "nested inclusive time")
+equal(profile.methods[1][1].selfMs, 3, "nested exclusive time")
+for i = 1, 70 do watcher.update(watcher, 0.05) end
+watcher.update(watcher, 0.25)
+equal(#profile.hitches.records, 64, "bounded hitch history")
+equal(profile.hitches.over50, 72, "all hitches counted after retention cap")
+equal(profile.hitches.over250, 2, "thresholds include boundary")
+equal(profile.hitches.over500, 1, "worst frame survives")
+equal(hitch.current.windowChildren, 12, "scratch reuse leaves history intact")
 ticker.callback()
 equal(profile.samples[2].activity.peace.world_WorldMap_Render, 1, "entry window counts method calls")
 equal(profile.samples[2].counters.itemDuplicates, 4, "work counters accumulate within an interval")
@@ -335,11 +361,15 @@ watcher.callback(watcher, "PLAYER_REGEN_DISABLED")
 watcher.callback(watcher, "PLAYER_REGEN_ENABLED")
 memory("watch status")
 equal(OutputContains("Combat entries 1 · exits 1"), true, "live transitions include fights between samples")
-equal(OutputContains("Profiler r19"), true, "the loaded revision is visible during profiling")
+equal(OutputContains("Profiler r27"), true, "the loaded revision is visible during profiling")
 equal(OutputContains("4 duplicate writes skipped"), true, "status includes skipped work")
 equal(OutputContains("WorldMap · +55.0 KiB · 2 sampled calls"), true, "profile status ranks measured modules")
 fake.CountActivity("buffPrepare")
 combat = true
+local beforeClock = ticks
+watcher.update(watcher, 0.1)
+equal(ticks, beforeClock, "combat frame monitoring skips the timing clock")
+equal(profile.hitches.over100, 3, "combat hitches included")
 fake.CountActivity("meterRefresh")
 fake.CountActivity("bindingPatch")
 fake.CountActivity("cooldownMerged")
@@ -369,7 +399,11 @@ equal(profile.activity.peace.meterRead, 1, "peaceful total excludes combat reads
 equal(profile.transition.netKiB, 512, "transition tracks change in the Suite counter")
 watcher.callback(watcher, "BAG_UPDATE_DELAYED")
 reported = reported + 100
+for i = 1, 40 do fake.CountActivity("meterTrigger_DAMAGE_METER_COMBAT_SESSION_UPDATED") end
+for i = 1, 20 do fake.CountActivity("cooldownNativeWrite") end
 ticker.callback()
+equal(profile.busyMeters.intervals,1,"combat meter burst counted without heap sampling")
+equal(profile.busyCooldowns.intervals,1,"cooldown load counted separately")
 equal(profile.combat.maxRiseKiB, 100, "samples within combat measure Suite growth without method instrumentation")
 equal(profile.samples[3].counters, nil, "combat does not measure suppressed work")
 equal(profile.samples[3].sizes, nil, "combat samples never inspect module caches")
@@ -386,6 +420,9 @@ watcher.callback(watcher, "MERCHANT_SHOW")
 fake.CountWork("supplySlotScans", 2)
 watcher.callback(watcher, "PLAYER_EQUIPMENT_CHANGED")
 fake.CountActivity("trainingVisibleRefresh")
+fake.CountActivity("talentUIBuild")
+fake.CountActivity("bindingUnchanged")
+fake.CountActivity("mapStatsFormat")
 fake.CountActivity("talentSnapshot")
 fake.CountItemLoad("AutoOpen", true, 42)
 fake.CountItemLoad("AutoOpen", false, 42)
@@ -402,25 +439,47 @@ do
 end
 fake.CountActivity("vendorSaleRequest")
 fake.CountActivity("restockPurchaseRequest")
+fake.CountActivity("autoLootDelta")
+fake.CountActivity("autoHintDuplicateClose")
+fake.CountActivity("autoFallbackNoDelta")
+fake.CountActivity("autoTipSparse")
+watcher.callback(watcher, "PLAYER_LEVEL_UP")
+fake.CountActivity("questIndexBuild")
+for i = 1, 50 do watcher.callback(watcher, "ITEM_DATA_LOAD_RESULT") end
 watcher.callback(watcher, "MERCHANT_CLOSED")
 watcher.callback(watcher, "MERCHANT_CLOSED")
 watcher.callback(watcher, "BAG_UPDATE_DELAYED")
 reported = reported - 2048
 VerifyReturns(fake.WorldMap:Render(pin))
 watcher.callback(watcher, "PLAYER_LOGOUT")
+equal(watcher.update, nil, "logout detaches hitch monitor")
+equal(fake.ProfileRelease, nil, "release timer removed on logout")
+debugprofilestop, GetTimePreciseSec = oldProfileClock, oldPrecise
 equal(profile.merchantOpen.intervals, 1, "merchant opening measured")
 equal(profile.activity.peace.merchantDuplicateClose, 1, "repeat close measured separately")
 equal(profile.activity.peace.loadRepeat_AutoOpen, 1, "consecutive repeated IDs counted by path")
 equal(profile.equipmentChanges.intervals, 1, "equipment event window")
 equal(profile.training.intervals, 1, "training refresh window")
+equal(profile.talentBuilds.intervals, 1, "planner construction separated from snapshots")
+equal(profile.unchangedBindings.intervals, 1, "unchanged binding windows counted")
+equal(profile.minimapFormats.intervals, 1, "minimap formatting windows counted")
 equal(profile.talentSnapshots.intervals, 1, "talent snapshot window")
 equal(fake.ProfileStacks, nil, "stack comparison state released at logout")
 equal(profile.merchantClose.intervals, 1, "merchant closing measured")
 equal(profile.merchantCloseWork.supplySlotScans, 2, "merchant closure retains measured scan counts")
+equal(profile.itemLoadBursts.intervals, 1, "dense item load interval tracked once")
+equal(profile.levelUp.intervals,1,"level-up intervals recorded separately")
+equal(profile.lootNoDelta.intervals,1,"hint without settled changes recorded")
+equal(profile.sparseProbes.intervals,1,"sparse probes recorded before compression")
+equal(profile.duplicateLoot.intervals, 1, "duplicate close interval retained")
+equal(profile.questDiscovery.intervals, 1, "quest discovery counted before compression")
+equal(profile.lootDelta.intervals, 1, "loot delta interval retained with compression")
 equal(profile.merchantSell.intervals, 1, "sale requests counted separately")
 equal(profile.merchantBuy.intervals, 1, "purchase requests counted separately")
 equal(profile.samples[5].merchantClosed, true, "merchant closure records cache sizes")
 equal(profile.sampleHeapReads, 3, "only peaceful samples estimate sampling cost")
+equal(profile.samples[5].dropAge, 0, "first safe drop sample records pool sizes")
+equal(type(profile.poolGrowth), "table", "pool deltas retained")
 equal(profile.largeDrops, 1, "final drop recorded")
 equal(profile.lastDropKiB, reported, "post-drop level is measured independently of the peak")
 equal(profile.merchantBags.netKiB, -2048, "merchant interval includes decreases")
@@ -455,8 +514,11 @@ fake.Items.Update = update
 memory("profile")
 local closes = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
 combat = true
+watcher.callback(watcher, "BANKFRAME_OPENED")
 watcher.callback(watcher, "BANKFRAME_CLOSED")
 ticker.callback()
+equal(closes.bankOpen.intervals, 1, "bank opening counted without a bag event")
+equal(closes.bankClose.intervals, 1, "bank closing counted without a bag event")
 equal(closes.samples[2].sizes, nil, "combat defers the bank close sample")
 combat = false
 ticker.callback()
@@ -491,6 +553,138 @@ local total = 0
 for _, amount in pairs(closes.sampleBreakdownKiB) do total = total + amount end
 equal(total, closes.sampleEstimateKiB, "sample breakdown reconciles to logical size")
 memory("watch stop")
+do
+    local previousGC, previousPrecise, reads, ms = collectgarbage, GetTimePreciseSec, 0, 0
+    collectgarbage = function() reads = reads + 1; return heap end
+    GetTimePreciseSec = function() ms = ms + 1; return ms / 1000 end
+    local prior = updates
+    fake.Audio = { Restart = function() return true end }
+    fake.BagSort = { NativeSort = function() ms = ms + 5 end }
+    local savedRegistry, openBag, owner = EventRegistry
+    EventRegistry = {
+        RegisterCallback = function(_, name, callback, token)
+            if name == "ContainerFrame.OpenBag" then openBag, owner = callback, token end
+        end,
+        UnregisterCallback = function(_, name, token)
+            if name == "ContainerFrame.OpenBag" and owner == token then openBag, owner = nil, nil end
+        end,
+    }
+    memory("cpu")
+    local cpu = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
+    equal(cpu.mode, "cpu", "CPU mode selected")
+    openBag(owner); openBag(owner)
+    equal(cpu.bagTrace.open, 1, "numbered bag openings coalesce without needing sorting or window tools")
+    equal(cpu.bagTrace.sort, 0, "an ordinary opening does not imply a sort")
+    watcher.update(watcher, 0.02)
+    watcher.update(watcher, 0.02)
+    combat = true
+    watcher.callback(watcher, "PLAYER_STARTED_MOVING")
+    watcher.callback(watcher, "PLAYER_STOPPED_MOVING")
+    watcher.callback(watcher, "PLAYER_STOPPED_MOVING")
+    equal(cpu.movement.reversals, 1, "same-frame changes detected")
+    equal(cpu.movement.duplicates, 1, "same-state events distinguished")
+    equal(cpu.movement.combat, 3, "movement combat count")
+    combat = false
+    watcher.callback(watcher, "BAG_UPDATE", 99)
+    fake.CountWork("itemLookups", 3)
+    fake.CountItemLoad("Items", true, 1001)
+    VerifyReturns(fake.WorldMap:Render(pin))
+    watcher.update(watcher, 0.11)
+    equal(cpu.hitches.records[1].overlap, "none", "gameplay frame separated")
+    equal(cpu.hitches.records[1].current.itemLookups, 3, "item activity recorded")
+    equal(cpu.hitches.records[1].current.loadHandled, 1, "load handling recorded")
+    equal(cpu.hitches.records[1].current.BAG_UPDATE, 1, "bag events without payloads")
+    for i = 1, 40 do fake.CountActivity("cpuTest" .. i) end
+    ticker.callback()
+    watcher.update(watcher, 0.12)
+    equal(cpu.hitches.records[2].overlap, "counters", "counter overlap tracked")
+    equal(cpu.packedPhases > 0, true, "CPU mode still packs activity")
+    equal(cpu.methods[1][1].timedCalls, 1, "CPU method time without memory access")
+    equal(cpu.listeners.LUA_WARNING, true, "warning observer registered")
+    watcher.callback(watcher, "LOADING_SCREEN_ENABLED")
+    now = now + 1
+    watcher.update(watcher, 0.3)
+    equal(cpu.hitches.records[3].phase, "loading", "loading frame classified")
+    watcher.callback(watcher, "PLAYER_ENTERING_WORLD")
+    watcher.callback(watcher, "LOADING_SCREEN_DISABLED")
+    equal(cpu.timeline[3].loadMs, 1000, "measured loading screen duration")
+    for i = 1, 80 do watcher.callback(watcher, "BAG_UPDATE", i) end
+    watcher.callback(watcher, "BAG_UPDATE_DELAYED")
+    equal(cpu.transitions.maxBagBurst, 81, "one burst until delayed notification")
+    equal(cpu.transitions.bursts, 1, "only large bursts retained")
+    watcher.update(watcher, 0.4)
+    equal(cpu.hitches.records[4].phase, "entry", "entry frame classified")
+    watcher.update(watcher, 0.016)
+    fake.CountActivity("audioAutoRestart")
+    equal(fake.Audio:Restart(), true, "audio wrapper forwards results")
+    watcher.update(watcher, 0.32)
+    equal(cpu.hitches.records[5].phase, "settling", "post-entry frame classified")
+    equal(cpu.hitches.records[5].current.audioMs > 0, true, "audio timing attributed")
+    now = now + 3
+    watcher.callback(watcher, "LUA_WARNING", "insecure scripts exceeded execution limit for addon PrivateName")
+    watcher.callback(watcher, "LUA_WARNING", { secret = true })
+    equal(cpu.warnings.total, 2, "warning count includes unreadable messages")
+    equal(cpu.warnings.executionLimit, 1, "only readable execution limits classified")
+    equal(cpu.timeline[6].kind, "executionLimit", "warning reduced to fixed category")
+    for i = 1, 150 do watcher.callback(watcher, "LUA_WARNING", "PrivateName") end
+    equal(#cpu.timeline, 128, "diagnostic history stays bounded")
+    watcher.update(watcher, 0.12)
+    equal(cpu.hitches.records[6].phase, "gameplay", "entry window expires")
+    watcher.callback(watcher, "MERCHANT_CLOSED")
+    watcher.callback(watcher, "MERCHANT_CLOSED")
+    fake.CountActivity("sortVisit")
+    fake.CountActivity("sortRequest")
+    fake.BagSort:NativeSort()
+    for i = 1, 50 do watcher.callback(watcher, "BAG_UPDATE", i) end
+    watcher.callback(watcher, "BAG_UPDATE_DELAYED")
+    watcher.update(watcher, 0.14)
+    local hit = cpu.hitches.records[7]
+    equal(hit.nearMs.sort, 0, "sort context survives until hitch")
+    equal(hit.nearMs.merchantClose, 0, "overlapping merchant context preserved")
+    equal(cpu.bagTrace.merchantClose, 1, "close duplicates folded")
+    equal(cpu.bagTrace.bursts.sort, 1, "large sort burst attributed once")
+    equal(hit.current.sortNativeMs > 4, true, "native sort timed independently")
+    equal(cpu.bagTrace.timed, 1, "sort duration aggregated once")
+    equal(cpu.bagTrace.maxMs, hit.current.sortNativeMs, "native timing reaches status summary")
+    fake.CountActivity("sortVisit"); fake.CountActivity("sortRequest")
+    equal(cpu.bagTrace.quietReopens, 1, "quiet reopen is a candidate only")
+    watcher.callback(watcher, "BAG_UPDATE")
+    watcher.callback(watcher, "BAG_UPDATE_DELAYED")
+    watcher.callback(watcher, "BAG_SLOT_FLAGS_UPDATED")
+    fake.CountActivity("sortRequest")
+    equal(cpu.bagTrace.quietReopens, 1, "bag policy changes invalidate candidates")
+    now = now + 2
+    watcher.callback(watcher, "LOOT_CLOSED")
+    watcher.callback(watcher, "PLAYER_EQUIPMENT_CHANGED")
+    watcher.update(watcher, 0.07)
+    equal(cpu.hitches.records[8].nearMs.sort, nil, "old sort context expires")
+    equal(cpu.hitches.records[8].nearMs.loot, 0, "loot separately marked")
+    equal(cpu.hitches.records[8].nearMs.gear, 0, "equipment separately marked")
+    fake.Audio, fake.BagSort = nil, nil
+    memory("watch stop")
+    equal(openBag, nil, "stopping removes the temporary native opening listener")
+    EventRegistry = savedRegistry
+    equal(reads, 0, "no heap probes throughout CPU session")
+    equal(updates, prior, "CPU mode skips native memory including stop")
+    memory("profile")
+    local sparse = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
+    equal(WoWForeverSuiteTestDiagnosticsDB.comparisonWatch, cpu, "switching modes retains the previous CPU capture")
+    equal(sparse.memoryInterval, 30, "sparse memory cadence")
+    watcher.update(watcher, 0.11)
+    equal(sparse.hitches.records[1].overlap, "memory", "native sampling tracked")
+    VerifyReturns(fake.WorldMap:Render(pin))
+    equal(sparse.methods[1][1].timedCalls, nil, "memory mode skips per-call clocks")
+    for i = 1, 5 do now = now + 5; ticker.callback() end
+    equal(updates, prior + 1, "counter ticks do not refresh addon memory")
+    equal(sparse.samples[2].suiteKiB, nil, "no fabricated memory readings")
+    now = now + 5; ticker.callback()
+    equal(updates, prior + 2, "full read at thirty seconds")
+    equal(sparse.nativeMemory.calls, 2, "native refresh timing retained")
+    equal(sparse.samples[7].spanRows, 6, "sparse changes span multiple intervals")
+    equal(sparse.samples[7].changeKiB, nil, "no five-second attribution for sparse delta")
+    memory("watch stop")
+    collectgarbage, GetTimePreciseSec = previousGC, previousPrecise
+end
 GetTime, C_Timer, WorldMapFrame, GetBuildInfo = oldClock, oldTimer, oldMap, oldBuild
 C_AddOns, collectgarbage, gcinfo, InCombatLockdown = oldAddOns, oldGC, oldGCInfo, oldCombat
 UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = oldUpdateMemory, oldGetMemory

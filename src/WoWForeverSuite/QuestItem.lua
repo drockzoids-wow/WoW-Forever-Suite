@@ -76,10 +76,14 @@ function QuestItem:Enabled()
 end
 function QuestItem:IndexDue(index)
     -- Target, movement and POI bursts must not consume the whole five-second
-    -- empty-index lifetime in a single frame. Retain the tick fallback.
-    if #index == 0 and index.created then
+    -- index lifetime in a single frame. Keep rechecking live candidates.
+    if index.created then
         local now = Read(GetTime)
-        if Number(now) then return now < index.created or now - index.created >= 5 end
+        if Number(now) then
+            local due = now < index.created or now - index.created >= 5
+            if not due and index.ticks >= 9 and #index > 0 and Suite.CountActivity then Suite.CountActivity("questActiveBurstReuse") end
+            return due
+        end
     end
     return index.ticks >= 9
 end
@@ -115,7 +119,12 @@ function QuestItem:Find(movement)
         local info, probed, specialLink, specialIcon
         if not cached and type(api.GetQuestIDForLogIndex) == "function" then
             local id = Read(api.GetQuestIDForLogIndex, index)
-            if ID(id, 1000000000) and not corpseItems[id] and id ~= yetiQuest and id ~= aquementasQuest then
+            if id == 0 then
+                -- Public zero denotes a row without a quest identity. Never
+                -- infer that from a missing or restricted ID.
+                probed = true
+                if Suite.CountActivity then Suite.CountActivity("questZeroRowSkip") end
+            elseif ID(id, 1000000000) and not corpseItems[id] and id ~= yetiQuest and id ~= aquementasQuest then
                 specialLink, specialIcon = Read(GetQuestLogSpecialItemInfo, index)
                 probed = true
             end
@@ -430,7 +439,13 @@ function QuestItem:OnEvent(event)
         local speed = Read(GetUnitSpeed, "player")
         self.traveling = Number(speed) and speed > 0 or nil; self:MovingScan()
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then self:StopDrag(false); self:Place() end
-    local reuse = event == "PLAYER_STARTED_MOVING" or event == "PLAYER_STOPPED_MOVING"
+    -- The candidate index includes uncarried special items. A bag event
+    -- still rechecks quantity, range, link and the current quest identity.
+    -- Stationary players have no periodic discovery timer to catch new items.
+    local bagReuse = event == "BAG_UPDATE_DELAYED" and self.moveTimer and self.movementIndex and #self.movementIndex > 0
+        and C_QuestLog and type(C_QuestLog.GetQuestIDForLogIndex) == "function"
+    if bagReuse and Suite.CountActivity then Suite.CountActivity("questBagRecheck") end
+    local reuse = bagReuse or event == "PLAYER_STARTED_MOVING" or event == "PLAYER_STOPPED_MOVING"
         or event == "SUPER_TRACKING_CHANGED" or event == "QUEST_POI_UPDATE" or event == "PLAYER_TARGET_CHANGED"
         or event == "PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED"
     if not reuse and Suite.CountActivity then Suite.CountActivity("questInvalidate_" .. event) end

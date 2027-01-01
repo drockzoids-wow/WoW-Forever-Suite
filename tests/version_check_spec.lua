@@ -1,5 +1,6 @@
 local Suite, equal, Combat = ...
 local check = Suite.VersionCheck
+local developmentBuild = Suite.developmentBuild
 local old = { db = Suite.db, api = C_ChatInfo, timer = C_Timer, time = GetTime, guild = IsInGuild,
     group = IsInGroup, raid = IsInRaid, category = LE_PARTY_CATEGORY_INSTANCE, version = Suite.version, print = Suite.Print }
 local state = {}; for key, value in pairs(check) do state[key] = value end
@@ -38,6 +39,12 @@ C_ChatInfo = {
 Suite.Print = function(message) notices[#notices + 1] = message end
 Suite.version, Suite.db = "1.0.18", { updateNotifications = false }
 Combat(false)
+Suite.developmentBuild, Suite.db.updateNotifications = true, true
+check:Apply(); Advance(2)
+equal(#sent, 0, "an unpublished build cannot announce an update")
+equal(check.active, false, "development builds skip version exchange")
+equal(Suite.db.updateNotifications, true, "the saved preference survives development")
+Suite.developmentBuild, Suite.db.updateNotifications = nil, false
 equal(Suite.defaults.updateNotifications, false, "update detection is independently default off")
 check:Apply()
 equal(check.events, nil, "disabled update detection creates no frame")
@@ -132,3 +139,4 @@ for key, value in pairs(state) do check[key] = value end
 Suite.db, C_ChatInfo, C_Timer, GetTime = old.db, old.api, old.timer, old.time
 IsInGuild, IsInGroup, IsInRaid, LE_PARTY_CATEGORY_INSTANCE = old.guild, old.group, old.raid, old.category
 Suite.version, Suite.Print = old.version, old.print
+Suite.developmentBuild = developmentBuild

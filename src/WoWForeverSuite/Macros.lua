@@ -19,8 +19,8 @@ local function DirectSpell(class, key, id, title, name, note)
 end
 
 Macros.recipes = {
-    { key = "food", name = "FS Food", title = "Food / Health", help = "Eat outside combat: experience-bonus food first, then mage food, event food and regular food. Your selected food takes priority. Optional combat Healthstone and healing potion." },
-    { key = "water", name = "FS Drink", title = "Drink / Mana", help = "Drink outside combat: mage water, then event drinks, then regular water. Optional combat mana potion." },
+    { key = "food", name = "FS Food", title = "Food / Health", help = "Auto uses XP food first, then mage food while Well Fed. Your selected food takes priority. Optional combat Healthstone and healing potion." },
+    { key = "water", name = "FS Drink", title = "Drink / Mana", help = "Drink outside combat: mage water, then event drinks, then regular water. Your selected drink takes priority. Optional combat mana potion." },
     { key = "bandage", name = "FS Bandage", title = "Bandage", help = "Use your strongest carried bandage with normal item targeting. Choose someone to bandage as usual; native targeting and self-cast settings apply." },
     { key = "mainhand", name = "FS Main Hand", title = "Main-hand coating", slot = 16,
         help = "Match an ordinary stone to your weapon, or choose an oil or poison. Apply outside combat." },
@@ -459,6 +459,50 @@ function Macros:RemoveItem(entry)
     return false
 end
 
+-- Automatic food selection already requires English item descriptions.
+-- Read only the public player buff outside combat, never cache it on bag data.
+local function WellFed()
+    if InCombatLockdown() then return end
+    local secret = C_Secrets and C_Secrets.ShouldSpellAuraBeSecret
+    if secret and ReadResult(secret, "Well Fed") ~= false then return end
+    local lookup = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
+    if type(lookup) ~= "function" then return end
+    local ok, aura = pcall(lookup, "player", "Well Fed", "HELPFUL")
+    if ok and Suite.IsReadable(aura) then return type(aura) == "table" end
+end
+
+local function FoodAuraChanged(_, event, unit)
+    local entry = Macros.watchedFood
+    if not entry or entry.item or InCombatLockdown() then return end
+    if event == "UNIT_AURA" and (not Text(unit) or unit ~= "player") then return end
+    local fed = WellFed()
+    if fed == nil or fed == Macros.wellFed then return end
+    Macros.wellFed = fed
+    if entry.created and Macros:TrackItemCheck(entry) then
+        Macros:QueueUsed(0.15)
+    elseif Macros.visible then Macros:Notify() end
+end
+
+local function WatchFood(entry)
+    if not entry then
+        if Macros.watchedFood then Macros.foodEvents:UnregisterAllEvents() end
+        Macros.watchedFood, Macros.wellFed = nil, nil
+        return
+    end
+    if not Macros.foodEvents then
+        Macros.foodEvents = CreateFrame("Frame")
+        Macros.foodEvents:SetScript("OnEvent", FoodAuraChanged)
+    end
+    if not Macros.watchedFood then
+        local events = Macros.foodEvents
+        if events.RegisterUnitEvent then events:RegisterUnitEvent("UNIT_AURA", "player")
+        else events:RegisterEvent("UNIT_AURA") end
+        events:RegisterEvent("PLAYER_REGEN_ENABLED")
+    end
+    Macros.watchedFood, Macros.wellFed = entry, WellFed()
+    return Macros.wellFed
+end
+
 function Macros:Generate(entry, snapshot, currentItem)
     if InCombatLockdown() then return nil, "Macro changes wait until combat ends.", true end
     local recipe = self.byRecipe[entry.recipe]
@@ -535,24 +579,31 @@ function Macros:Generate(entry, snapshot, currentItem)
     end
     local item, note, pending
     local preferred = entry.item or not recipe.slot and entry.recipe ~= "bandage" and currentItem
+    local recovery = entry.recipe == "food" or entry.recipe == "water"
     if preferred then
         if snapshot.pendingByID and snapshot.pendingByID[preferred] then
             return nil, "Chosen item data is loading. Existing text is kept.", true
         end
         item = snapshot.byID[preferred]
     end
-    if entry.recipe == "food" and not entry.item and snapshot.english then
-        -- A still-carried automatic choice must not hide newly stocked XP food.
-        -- Wait for relevant tooltips before deciding whether to promote it.
-        if waiting.food then return nil, "Recovery supply data is loading. Existing text is kept.", true end
-        local best = snapshot.best.food
-        if best and (best.experienceBonus or 0) > (item and item.experienceBonus or 0) then item = best end
+    local mageFood
+    if entry.recipe == "food" then
+        local xp = snapshot.best.food
+        local switchable = not entry.item and snapshot.english and snapshot.mageFood and xp and (xp.experienceBonus or 0) > 0
+        if WatchFood(switchable and entry) then mageFood = snapshot.mageFood end
+    end
+    if recovery and not entry.item and snapshot.english then
+        -- Reconsider the previous automatic stack when XP or mage supplies arrive.
+        if waiting[entry.recipe] then return nil, "Recovery supply data is loading. Existing text is kept.", true end
+        local best = mageFood or snapshot.best[entry.recipe]
+        if best and (best.conjured or entry.recipe == "food"
+            and (best.experienceBonus or 0) > (item and item.experienceBonus or 0)) then item = best end
     end
     if recipe.slot and (not item or item.family) then item, note, pending = Items:WeaponStone(snapshot, recipe.slot, item)
     elseif not item and entry.recipe == "item" then
         if not entry.item then return nil, "Choose a carried item first.", true end
         note = "Chosen item is not carried. Restock it or choose another item."
-    elseif not item and (entry.recipe == "food" or entry.recipe == "water") and not snapshot.english then
+    elseif not item and recovery and not snapshot.english then
         return nil, "Choose food or drink for this language.", true
     elseif not item then
         if waiting[entry.recipe] then return nil, "Recovery supply data is loading. Existing text is kept.", true end
@@ -568,7 +619,7 @@ function Macros:Generate(entry, snapshot, currentItem)
         commands[#commands + 1] = "/use " .. qualifier .. "item:" .. candidate.id
         details[#details + 1] = candidate.name
     end
-    if entry.combat and (entry.recipe == "food" or entry.recipe == "water") then
+    if entry.combat and recovery then
         if entry.recipe == "food" then
             -- Both lines are attempted on a press; this is not a cooldown-based fallback.
             Use(snapshot.best.healthstone, "combat")
@@ -576,7 +627,7 @@ function Macros:Generate(entry, snapshot, currentItem)
             if snapshot.best.healthstone and snapshot.best.healing then table.remove(tooltip, #tooltip) end
         else Use(snapshot.best.mana, "combat") end
     end
-    local rest = entry.recipe == "food" or entry.recipe == "water" or recipe.slot ~= nil
+    local rest = recovery or recipe.slot ~= nil
     Use(item, rest and "nocombat" or nil)
     if recipe.slot and item then commands[#commands + 1] = "/use [nocombat] " .. recipe.slot end
     if #commands == 0 then return "#showtooltip", note or "Carry suitable supplies, or choose an item.", false, false end
@@ -1203,9 +1254,26 @@ function Macros:WatchUses()
     if not self.supplyEvents then
         self.supplyEvents = CreateFrame("Frame")
         self.supplyEvents:SetScript("OnEvent", function(_, event, slot)
+            if event == "BAG_UPDATE" then
+                -- A carried or uncertain signal already requires a settled scan.
+                if self.supplyCarried then return end
+                local signal = Suite.Inventory:BagSignal(slot)
+                if signal == "External" then self.supplyExternal = true
+                else self.supplyCarried = true end -- Unknown signals require a scan.
+                return
+            end
+            if event == "BAG_UPDATE_DELAYED" then
+                local external = self.supplyExternal and not self.supplyCarried
+                self.supplyExternal, self.supplyCarried = nil, nil
+                if external and not self.used and not self.useWaiting and not self.useBagWaiting then
+                    if Suite.CountActivity then Suite.CountActivity("supplyExternalSkip") end
+                    return
+                end
+            end
             if event == "PLAYER_EQUIPMENT_CHANGED" then self:CheckSupplies(event, slot)
             else self:CheckSupplies(event) end
         end)
+        self.supplyEvents:RegisterEvent("BAG_UPDATE")
         self.supplyEvents:RegisterEvent("BAG_UPDATE_DELAYED")
         self.supplyEvents:RegisterEvent("PLAYER_LEVEL_UP")
         self.supplyEvents:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")

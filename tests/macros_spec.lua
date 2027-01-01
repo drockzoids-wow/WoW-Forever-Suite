@@ -5,6 +5,9 @@ SetCombat(false)
 macros:Cancel()
 local data = {
     [100] = { name = "Vendor Bread", sub = 5, description = "Restores 2600 health over 30 seconds." },
+    [2888] = { name = "Beer Basted Boar Ribs", sub = 5,
+        description = "Restores 59 health over 18 sec. Experience gained from kills is increased by 5%." },
+    [5349] = { name = "Conjured Muffin", sub = 5, description = "Restores 72 health over 18 sec." },
     [101] = { name = "Conjured Bread", sub = 5, description = "Restores 600 health over 24 seconds." },
     [102] = { name = "Buff Steak", sub = 5, description = "Restores 4000 health. You become well fed." },
     [103] = { name = "Conjured Water", sub = 5, description = "Restores 800 mana over 24 seconds." },

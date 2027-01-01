@@ -87,6 +87,26 @@ end
 CharacterFrame = Window("CharacterFrame", true)
 ContainerFrameCombinedBags = Window("ContainerFrameCombinedBags", true)
 ContainerFrame2 = Window("ContainerFrame2", false)
+do
+    local host = Window("BankFrame", true)
+    host.rect = {100, 100, 300, 200}
+    local body = CreateFrame("Frame", nil, host)
+    body.shown, body.rect = true, {100, 110, 300, 120}
+    local clipped, visits = true, 0
+    body.DoesClipChildren = function() return clipped end
+    local button = CreateFrame("Button", nil, body)
+    button.shown, button.rect = true, {180, 277, 20, 20}
+    body.GetChildren = function() visits = visits + 1; return button end
+    local record = {frame=host, name="BankFrame", profileName="BankFrame"}
+    oldHeaderRects(windows, record)
+    equal(visits, 0, "a clipped bank body below the title skips its item grid")
+    clipped = false
+    oldHeaderRects(windows, record)
+    equal(visits, 1, "an unclipped body can still contain header controls")
+    clipped = true; body.rect = {100, 110, 300, 190}
+    oldHeaderRects(windows, record)
+    equal(visits, 2, "clipping at header height still requires checking the controls")
+end
 local bagPasses = 0
 UpdateContainerFrameAnchors = function()
     bagPasses = bagPasses + 1

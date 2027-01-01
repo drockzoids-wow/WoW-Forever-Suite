@@ -290,11 +290,39 @@ do
     reads = 0
     buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 99); buffs.bindingTimer.callback()
     equal(reads, 0, "an untracked slot on unchanged bars needs no action reads")
+    buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 98)
+    buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 99)
+    buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 2)
+    buffs.bindingTimer.callback()
+    equal(reads, 1, "a stable mixed batch reads only the tracked action")
+    reads = 0
     buttons[2].action = 99
     buffs.events:OnEvent("ACTIONBAR_SLOT_CHANGED", 99); buffs.bindingTimer.callback()
     equal(reads, 2, "a remapped button forces fresh binding reads")
+    buttons[1].action = 99
+    reads = 0
+    local duplicate = buffs:BuildBindingLabels()
+    equal(reads, 1, "two buttons sharing a slot resolve its action once")
+    equal(duplicate.records[1].label, "1", "first button retains its effective key")
+    equal(duplicate.records[2].label, "2", "duplicate button still checks its own key")
     Suite.ActionBars.VisitButtons, GetActionInfo, GetBindingKey, GetBindingAction = visit, info, key, action
     SetCombat(false); buffs.events:OnEvent("PLAYER_REGEN_ENABLED")
+end
+do
+    local aura = {name="Intellect", spellId=1461, duration=1800, expirationTime=2500}
+    local owner = Suite.BuffReminders
+    local before = owner:AuraRecord(aura)
+    equal(owner:AuraRecord(aura,before),before,"unchanged public aura timing can be reused")
+    aura.expirationTime=2600
+    equal(owner:AuraRecord(aura,before).expiry,2600,"renewal refreshes timing even for the same spell")
+    equal(before.expiry,2500,"renewal does not mutate a prior record")
+    local queue, queued = buffs.Queue, 0
+    buffs.Queue=function() queued=queued+1 end
+    buffs.events:OnEvent("UNIT_AURA","player",{isFullUpdate=false,addedAuras={{isHelpful=false,isHarmful=true}}})
+    equal(queued,0,"harmful-only additions leave helpful reminders alone")
+    buffs.events:OnEvent("UNIT_AURA","player",{isFullUpdate=false,addedAuras={{isHelpful=true}}})
+    equal(queued,1,"helpful additions still refresh reminders")
+    buffs.Queue=queue
 end
 local initialBookReads = bookReads
 do

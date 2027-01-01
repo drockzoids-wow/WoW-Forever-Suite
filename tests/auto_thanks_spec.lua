@@ -1,0 +1,143 @@
+local Suite, equal = ...
+local mod = Suite.AutoThanks
+equal(Suite.db.autoThanks, false, "auto thanks defaults off")
+equal(Suite.InitializeDB({autoThanks=true}).autoThanks, true, "keep saved auto thanks")
+equal(Suite.Profiles:Settings({autoThanks=true}).autoThanks, true, "profile remembers auto thanks")
+local oldSpell, oldAura, oldParty, oldChat = C_Spell, C_UnitAuras, C_PartyInfo, C_ChatInfo
+local oldInfo, oldTime, oldGUID, oldCombat = GetPlayerInfoByGUID, GetTime, UnitGUID, InCombatLockdown
+local home, instance = LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE
+LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = 1, 2
+local now, guid, member, locked, combat = 100, "Player-2", 0, false, false
+local sent, actions, secret = {}, {}, {secret=true}
+local spell = "Power Word: Fortitude"
+local mark = "Mark of the Wild"
+local themes = {
+    {1459,23028,"intellect","Thanks! Now I can spell Stranglethorn without looking!"},
+    {19740,25782,"might","Thanks! I just bent my sword trying to sheathe it!"},
+    {19742,25894,"wisdom","My blue bar just started paying interest. Thanks!"},
+    {20217,25898,"kings","Thanks! I guess I need a crown to go with these stats now!"},
+    {20911,25899,"sanctuary","A little less ouch per punch now. Thanks!"},
+    {19977,25890,"light","I've just been pre-approved for extra healing. Cheers!"},
+    {1038,25895,"salvation","Thanks! Now my next crit can be our little secret."},
+    {604,604,"dampen","You just switched me to decaf magic. Cheers!"},
+    {1008,1008,"amplify","Thanks! You just turned the magic up to eleven!"},
+}
+local localized={}
+for _, pair in ipairs(themes) do
+    localized[pair[1]], localized[pair[2]] = "Buff "..pair[1], "Buff "..pair[2]
+end
+C_Spell = {
+    GetSpellName=function(id)
+        if id == 1243 then return spell end
+        if id == 1126 then return mark end
+        return localized[id]
+    end,
+    GetSpellLink=function(id)
+        if id == 6756 then return "|cff71d5ff|Hspell:6756:0|h[Mark of the Wild (Rank 3)]|h|r" end
+        return "|cff71d5ff|Hspell:1244:0|h[Power Word: Fortitude (Rank 2)]|h|r"
+    end,
+}
+C_UnitAuras = {GetAuraCasterGUID=function(unit,id) if unit=="player" and id==7 then return guid end end}
+C_PartyInfo = {IsGUIDInGroup=function(_,category) if member == secret then return secret end return member == category end}
+UnitGUID = function() return "Player-1" end
+GetTime = function() return now end
+InCombatLockdown = function() return combat end
+GetPlayerInfoByGUID = function() return nil,nil,nil,nil,nil,"Mira","Other Realm" end
+C_ChatInfo = {
+    InChatMessagingLockdown=function() return locked end,
+    SendChatMessage=function(msg,channel,_,target)
+        sent[#sent+1]=msg
+        actions[#actions+1]=channel .. (target ~= nil and " " .. target or "")
+    end,
+    PerformEmote=function(token,target) actions[#actions+1]=token .. " " .. target end,
+}
+local registered
+mod.events = {
+    RegisterUnitEvent=function(_,event,unit) registered=event .. unit end,
+    UnregisterAllEvents=function() registered=nil end,
+    SetScript=function(self,key,fn) self[key]=fn end,
+}
+Suite.db.autoThanks=true
+mod:Apply()
+equal(registered,"UNIT_AURAplayer","only player aura events")
+local aura = {name=spell,spellId=1244,isHelpful=true,auraInstanceID=7}
+local function Fire(full)
+    mod.events:OnEvent("UNIT_AURA","player",{isFullUpdate=full or false,addedAuras={aura,aura}})
+end
+Fire(true)
+for _, value in ipairs({"Player-1","Creature-3",secret}) do guid=value; Fire() end
+guid="Player-2"
+for _, value in ipairs({1,2,secret}) do member=value; Fire() end
+member=0
+combat=true; Fire(); combat=false
+locked=true; Fire(); locked=false
+aura.name="Random proc"; Fire(); aura.name=spell
+equal(#sent,0,"ignore full updates, self, NPCs, groups, secrets, combat, lockdown and procs")
+equal(#actions,0,"no emote for ineligible buffs")
+Fire()
+equal(mod.panel,nil,"no popup for an eligible buff")
+equal(actions[1],"WHISPER Mira-OtherRealm","automatically whisper only the caster")
+equal(#actions,2,"one response per batch")
+guid="Player-3"; Fire()
+now=699; guid="Player-2"; Fire()
+equal(#sent,1,"global and same-player throttles")
+local seen={}
+for i=1,12 do
+    if i>1 then now=now+600; Fire() end
+    equal(type(sent[i]),"string","respond after cooldown")
+    equal(sent[i]:find(spell,1,true),nil,"omit ranked Fortitude even with a valid link")
+    equal(sent[i]:find("Mira",1,true),nil,"caster only used for routing")
+    equal(seen[sent[i]],nil,"no early Fortitude repeat")
+    seen[sent[i]]=true
+end
+equal(seen["Wow! I can live forever now!"],true,"short Fortitude example")
+aura.name, aura.spellId = mark, 6756
+local short={}
+for i=1,12 do
+    now=now+600; Fire()
+    local msg=sent[12+i]
+    equal(msg:find("Mira") or msg:find(mark,1,true) or msg:find("Rank") or msg:find("[%[%]|%%]"),nil,"omit caster, spell, rank and markup")
+    short[msg]=true
+end
+equal(short["I feel right at home in the wild now! Thanks!"],true,"short Mark of the Wild example")
+for _, pair in ipairs(themes) do
+    local drawn={}
+    for i=1,12 do
+        aura.name = localized[pair[i%2+1]]
+        equal(mod.names[aura.name],pair[3],"localized base and greater versions share a theme")
+        now=now+600; Fire()
+        equal(drawn[sent[#sent]],nil,"no repeated joke within a cycle")
+        drawn[sent[#sent]]=i
+    end
+    equal((drawn[pair[4]] or 0)%6~=0,true,"specific joke appears in a themed slot")
+end
+local cycle={}
+for i=1,#sent do
+    equal(actions[2*i-1],"WHISPER Mira-OtherRealm","whisper before emote")
+    local action=actions[2*i]
+    local token=action:match("^(%u+) Mira%-OtherRealm$")
+    equal(token=="THANK" or token=="LOVE" or token=="CHEER",true,"targeted social emote")
+    equal(action==actions[2*i-2],false,"no consecutive duplicate emotes")
+    equal(cycle[token],nil,"all three emotes before repeating")
+    cycle[token]=true
+    if i%3==0 then cycle={} end
+end
+local beforeError=#actions
+now=now+600
+local attempts=0
+C_ChatInfo.SendChatMessage=function()
+    attempts=attempts+1
+    error("whisper unavailable")
+end
+Fire(); Fire()
+equal(attempts,1,"no retry or public fallback on whisper error")
+equal(#actions,beforeError,"no emote after whisper error")
+Suite.db.autoThanks=false
+mod:Apply()
+now=now+600; Fire()
+equal(attempts,1,"disabled module stays silent")
+equal(registered,nil,"disable stops listening")
+mod.events=nil
+C_Spell, C_UnitAuras, C_PartyInfo, C_ChatInfo = oldSpell, oldAura, oldParty, oldChat
+GetPlayerInfoByGUID, GetTime, UnitGUID, InCombatLockdown = oldInfo, oldTime, oldGUID, oldCombat
+LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = home, instance

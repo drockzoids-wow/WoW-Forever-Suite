@@ -196,6 +196,17 @@ do
     equal(calls, before, "bank consumers reuse the same native read")
 end
 local personal = bank:GetSnapshot(0)
+do
+    local _, _, totals = bank:Scan(0, nil, personal, {})
+    equal(totals.items[100], 8, "live totals combine stacks across tabs")
+    local passes = 0
+    Suite.Inventory:QueueRead(function(pass) if pass.personal then passes = passes + 1 end end)
+    Fire("BAG_UPDATE_DELAYED"); Fire("BAG_UPDATE_DELAYED")
+    equal(TimerCount(), 1, "bank updates settle with previously queued bag consumers")
+    Flush()
+    equal(passes, 1, "only the settled bank pass publishes its totals")
+    personal = bank:GetSnapshot(0)
+end
 local fresh = bank:Scan(0, nil, personal)
 equal(fresh.tabs[1].slots[1], personal.tabs[1].slots[1], "unchanged bank slot reused after live validation")
 equal(personal.tabs[2].icon, 6100, "capture uses the equipped bank bag icon ahead of the tab placeholder")

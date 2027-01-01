@@ -12,6 +12,21 @@ C_Spell = { GetSpellName = function() end, GetSpellSubtext = function() end, Get
 local function Find(snapshot, id)
     for _, row in ipairs(snapshot.rows) do if row.spellID == id then return row end end
 end
+do
+    local reads = 0
+    local id = Suite.TrainingCatalogData[token][1].id
+    C_Spell.GetSpellName = function(spell) reads = reads + 1; return "Spell " .. spell end
+    C_Spell.GetSpellSubtext = function() return "Rank" end
+    local first = catalog:Snapshot(nil, 1)
+    local baseline = reads
+    learned[id] = true
+    local second = catalog:Snapshot(nil, 60)
+    equal(reads, baseline, "localized descriptors reused")
+    equal(Find(second, id).state, "used", "learned state refreshed")
+    equal(Find(first, id).state == "used", false, "previous snapshot unchanged")
+    learned[id], catalog.cache = nil, nil
+    C_Spell.GetSpellName, C_Spell.GetSpellSubtext = function() end, function() end
+end
 local total = 0
 for class, entries in pairs(Suite.TrainingCatalogData) do
     token = class
