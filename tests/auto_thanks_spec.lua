@@ -1,5 +1,9 @@
 local Suite, equal = ...
 local mod = Suite.AutoThanks
+local oldClass, playerClass = UnitClass, "HUNTER"
+UnitClass=function(unit)
+    if unit == "player" then return "Localized class",playerClass end
+end
 equal(Suite.db.autoThanks, false, "auto thanks defaults off")
 equal(Suite.InitializeDB({autoThanks=true}).autoThanks, true, "keep saved auto thanks")
 equal(Suite.Profiles:Settings({autoThanks=true}).autoThanks, true, "profile remembers auto thanks")
@@ -13,7 +17,7 @@ local spell = "Power Word: Fortitude"
 local mark = "Mark of the Wild"
 local themes = {
     {1459,23028,"intellect","Thanks! Now I can spell Stranglethorn without looking!"},
-    {19740,25782,"might","Thanks! I just bent my sword trying to sheathe it!"},
+    {19740,25782,"might","Thanks! Now I can put a little more muscle behind a swing!"},
     {19742,25894,"wisdom","My blue bar just started paying interest. Thanks!"},
     {20217,25898,"kings","Thanks! I guess I need a crown to go with these stats now!"},
     {20911,25899,"sanctuary","A little less ouch per punch now. Thanks!"},
@@ -82,35 +86,62 @@ guid="Player-3"; Fire()
 now=699; guid="Player-2"; Fire()
 equal(#sent,1,"global and same-player throttles")
 local seen={}
-for i=1,12 do
+-- Three sets cover the ten shared themed lines plus both class jokes.
+for i=1,18 do
     if i>1 then now=now+600; Fire() end
     equal(type(sent[i]),"string","respond after cooldown")
     equal(sent[i]:find(spell,1,true),nil,"omit ranked Fortitude even with a valid link")
     equal(sent[i]:find("Mira",1,true),nil,"caster only used for routing")
-    equal(seen[sent[i]],nil,"no early Fortitude repeat")
+    if i<=12 then equal(seen[sent[i]],nil,"no early Fortitude repeat") end
     seen[sent[i]]=true
 end
 equal(seen["Wow! I can live forever now!"],true,"short Fortitude example")
+equal(sent[1]:find("pet",1,true)~=nil,true,"hunter starts with a pet joke")
+equal(sent[7]:find("pet",1,true)~=nil,true,"second hunter joke after one set")
 aura.name, aura.spellId = mark, 6756
 local short={}
-for i=1,12 do
+for i=1,18 do
     now=now+600; Fire()
-    local msg=sent[12+i]
+    local msg=sent[18+i]
     equal(msg:find("Mira") or msg:find(mark,1,true) or msg:find("Rank") or msg:find("[%[%]|%%]"),nil,"omit caster, spell, rank and markup")
     short[msg]=true
 end
 equal(short["I feel right at home in the wild now! Thanks!"],true,"short Mark of the Wild example")
 for _, pair in ipairs(themes) do
     local drawn={}
-    for i=1,12 do
+    for i=1,18 do
         aura.name = localized[pair[i%2+1]]
         equal(mod.names[aura.name],pair[3],"localized base and greater versions share a theme")
         now=now+600; Fire()
-        equal(drawn[sent[#sent]],nil,"no repeated joke within a cycle")
+        if i<=12 then equal(drawn[sent[#sent]],nil,"no repeated joke within a cycle") end
         drawn[sent[#sent]]=i
     end
     equal((drawn[pair[4]] or 0)%6~=0,true,"specific joke appears in a themed slot")
 end
+for _,case in ipairs({{"WARLOCK","imp"},{"WARRIOR","helmet"},{"ROGUE","lockpick"},
+    {"PRIEST","prayer book"},{"MAGE","portal math"},{"SHAMAN","totem"},
+    {"DRUID","squirrels"},{"PALADIN","oath"}}) do
+    playerClass=case[1]
+    aura.name=localized[1459]
+    local found=false
+    for i=1,12 do
+        now=now+600; Fire()
+        local msg=sent[#sent]
+        if i%6==1 and msg:find(case[2],1,true) then found=true end
+        equal(msg:find("cave",1,true),nil,"no assumed cave")
+    end
+    equal(found,true,"player class selected for "..case[1])
+end
+for _,token in ipairs({"WARRIOR","ROGUE",secret}) do
+    playerClass=token
+    aura.name=localized[19742]
+    for i=1,12 do
+        now=now+600; Fire()
+        local msg=sent[#sent]
+        equal(msg:find("blue bar just") or msg:find("refills") or msg:find("earned mana"),nil,"no assumed mana gain")
+    end
+end
+UnitClass=oldClass
 local cycle={}
 for i=1,#sent do
     equal(actions[2*i-1],"WHISPER Mira-OtherRealm","whisper before emote")
@@ -121,6 +152,45 @@ for i=1,#sent do
     equal(cycle[token],nil,"all three emotes before repeating")
     cycle[token]=true
     if i%3==0 then cycle={} end
+end
+do
+    local savedCount, counts = Suite.CountActivity, {}
+    Suite.CountActivity = function(key) counts[key] = (counts[key] or 0) + 1 end
+    local before = #sent
+    mod.names[mark] = nil -- root spell name unavailable at login
+    aura.name, aura.spellId = mark, 6756
+    local function NewMark()
+        mod.events:OnEvent("UNIT_AURA", "player", {isFullUpdate=false, addedAuras={aura}})
+    end
+    now = now + 600
+    combat=true; NewMark(); combat=false
+    mod.events:OnEvent("PLAYER_REGEN_ENABLED")
+    equal(#sent,before,"no combat response or deferred whisper")
+    equal(counts.thanksMarkAdded,nil,"combat never inspects Mark")
+    NewMark()
+    equal(#sent,before+1,"learned rank recognized without cached root name")
+    equal(counts.thanksMarkRankFallback,1,"missing localization counted")
+    equal(counts.thanksMarkAttempt,1,"one Mark response attempted")
+    NewMark()
+    equal(counts.thanksMarkGlobalCooldown,1,"global cooldown measured")
+    now=now+6; NewMark()
+    equal(counts.thanksMarkRepeat,1,"repeat caster measured")
+    now=now+600
+    mod.events:OnEvent("UNIT_AURA","player",{isFullUpdate=false,updatedAuraInstanceIDs={secret,7}})
+    equal(counts.thanksMarkUpdated,1,"existing Mark update observed without replying")
+    member=2; NewMark(); member=0
+    equal(counts.thanksMarkGroupOrUnknown,1,"group suppression measured")
+    locked=true; NewMark(); locked=false
+    equal(counts.thanksMarkChatLocked,1,"chat lockdown measured")
+    guid=secret; NewMark(); guid="Player-2"
+    equal(counts.thanksMarkUnknown,1,"unknown caster measured")
+    aura.spellId=secret; NewMark()
+    equal(#sent,before+1,"refresh, restrictions and unreadable rank never cause a whisper")
+    aura.spellId=21850; NewMark()
+    equal(#sent,before+2,"Gift of the Wild has the same fallback")
+    equal(counts.thanksHandlerError,nil,"restricted inputs do not throw")
+    mod.names[mark] = "mark"
+    Suite.CountActivity = savedCount
 end
 local beforeError=#actions
 now=now+600

@@ -144,6 +144,18 @@ equal(snapshot.byID[901].count, 2, "unknown IDs and wrapped colored requirement 
 equal(snapshot.byID[902], nil, "exclude camp object recipes")
 equal(snapshot.byID[903], nil, "exclude ingredients without a use action")
 equal(snapshot.byID[904], nil, "exclude unrelated use items")
+do
+    local before = bagReads
+    local pass = { supplies = { carried = { { id = 900, count = 4 }, { id = 902, count = 2 } } },
+        supplyFirst = { [900] = 1, [902] = 4 }, read = function() return { iconFileID = 123 } end }
+    local grouped = items:Scan(pass)
+    equal(grouped.byID[900].count, 4, "camping uses grouped stack totals")
+    equal(grouped.byID[900].icon, 123, "camping reads the current first slot icon")
+    equal(grouped.carried[902], true, "non-camp items remain in the carried set")
+    equal(bagReads, before, "grouped camping view avoids another slot walk")
+    pass.supplyFirst, pass.read = nil, nil
+    equal(items:Scan(pass).byID[901].count, 2, "incomplete supply pass falls back to current bags")
+end
 bag[#bag + 1], missing = 905, 905
 snapshot = items:Scan(); items:Scan()
 equal(snapshot.incomplete, true, "uncached objects report incomplete data")

@@ -4,7 +4,7 @@ Suite.Audio = Audio
 table.insert(Suite.modules, Audio)
 
 local OUTPUT = "Sound_OutputDriverIndex"
-local SETTLE, INTERVAL = 0.2, 2
+local SETTLE, INTERVAL = 0.75, 2
 local deviceEvents = { VOICE_CHAT_OUTPUT_DEVICES_UPDATED = true, SOUND_DEVICE_UPDATE = true }
 
 local function Number(value)
@@ -65,7 +65,15 @@ function Audio:Refresh(manual)
     end
     local ok, now = pcall(GetTime)
     if not ok or not Number(now) then return end
-    if not manual and self.lastSync and now - self.lastSync < INTERVAL then return end
+    local startup = self.starting
+    self.starting = nil
+    -- A voice-chat default can keep the same ID across physical switches.
+    -- Only skip activation with no pending device notification.
+    if startup and not manual and value == "0" then
+        self.startupResult = "skipped"
+        if Suite.CountActivity then Suite.CountActivity("audioStartupSkip") end
+        return
+    end
     -- Restart/CVar changes can synchronously emit device events themselves.
     -- Bound delayed feedback too; only a fresh event or manual request starts work.
     self.lastSync, self.syncing = now, true
@@ -81,6 +89,7 @@ function Audio:Refresh(manual)
         if Suite.CountActivity then Suite.CountActivity(restarted and "audioRestartOK" or "audioRestartFailed") end
     end
     self.syncing = false
+    if startup then self.startupResult = restarted and "requested" or "failed" end
     if not self.active or not self:Enabled() then return end
     if not success then self:Report("Audio output could not switch to System Default. Check the game's Audio settings.")
     elseif not restarted then self:Report("The game declined the audio refresh. Try Sync now when it is available.")
@@ -94,23 +103,35 @@ function Audio:Schedule(manual, mediaStopped)
     if not self.active or not self:Enabled() or self.syncing then return end
     local ok, now = pcall(GetTime)
     if not ok or not Number(now) then return end
-    if not manual and self.lastSync and now - self.lastSync < INTERVAL then return end
+
     self.manual = manual or self.manual
     -- Stop notifications can arrive just before the native movie frame hides.
     -- Let the settling callback check its final visibility before refreshing.
     if not mediaStopped and self:MediaPlaying() then self.waiting = true; self:Cancel(); return end
-    if self.timer then return end
+    -- Extend a single pending worker instead of allocating a timer per event.
+    self.due = now + (self.manual and 0.2 or SETTLE)
+    if self.timer then
+        if not manual then return end
+        self:Cancel()
+    end
     if not C_Timer or type(C_Timer.NewTimer) ~= "function" then
         self:Report("Audio sync is unavailable. Check the game's Audio settings.")
         return
     end
     self.waiting = false
-    self.timer = C_Timer.NewTimer(SETTLE, function()
+    local function Run()
         self.timer = nil
+        local valid, at = pcall(GetTime)
+        if not valid or not Number(at) then return end
+        if not self.manual and self.due > at then
+            self.timer = C_Timer.NewTimer(self.due - at, Run)
+            return
+        end
         local requested = self.manual
         self.manual = nil
         self:Refresh(requested)
-    end)
+    end
+    self.timer = C_Timer.NewTimer(self.due - now, Run)
 end
 
 function Audio:SyncNow()
@@ -130,6 +151,7 @@ end
 
 function Audio:Apply()
     if not self:Enabled() then
+        self.starting, self.startupResult = nil, nil
         Suite.pending.audioEnable = nil
         self.active, self.waiting, self.manual, self.cinematic, self.movie, self.warning = false, nil, nil, nil, nil, nil
         self:Cancel()
@@ -144,6 +166,7 @@ function Audio:Apply()
             self.events:SetScript("OnEvent", function(_, event)
                 if not self.active or not self:Enabled() then return end
                 if event == "PLAYER_LOGOUT" then
+                    self.starting = nil
                     self.active, self.waiting, self.manual, self.cinematic, self.movie = false, nil, nil, nil, nil
                     self:Cancel(); self.events:UnregisterAllEvents()
                 elseif event == "CINEMATIC_START" or event == "PLAY_MOVIE" then
@@ -154,11 +177,30 @@ function Audio:Apply()
                     if self.waiting then self:Schedule(self.manual, true) end
                 elseif deviceEvents[event] then
                     if Suite.CountActivity then Suite.CountActivity("audioDevice_" .. event) end
+                    -- Discard restart echoes instead of scheduling a new restart
+                    -- at the end of every cooldown. Manual requests bypass this.
+                    if self.syncing then
+                        if Suite.CountActivity then Suite.CountActivity("audioSyncFeedback") end
+                        return
+                    end
+                    if self.lastSync then
+                        local ok, now = pcall(GetTime)
+                        if not ok or not Number(now) then return end
+                        if now - self.lastSync < INTERVAL then
+                            if Suite.CountActivity then Suite.CountActivity("audioCooldownSkip") end
+                            return
+                        end
+                    end
+                    if Suite.CountActivity and (self.timer or self.waiting) and not self.starting then
+                        Suite.CountActivity("audioMerged")
+                    end
+                    self.starting = nil
                     self:Schedule()
                 end
             end)
         end
         self.active, self.lastSync = true, nil
+        self.starting, self.startupResult = true, nil
         local automatic = false
         for event in pairs(deviceEvents) do if Register(self.events, event) then automatic = true end end
         for _, event in ipairs({ "CINEMATIC_START", "CINEMATIC_STOP", "PLAY_MOVIE", "STOP_MOVIE", "PLAYER_LOGOUT" }) do

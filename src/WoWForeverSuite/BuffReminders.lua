@@ -167,7 +167,7 @@ function Extra:Prepare(pass, reuseDescriptors, context)
         reuseDescriptors = false
         native:Prepare(context)
     elseif native then
-        native:SetLeadingRows(0)
+        native:SetLeadingIcons(0)
         if Suite.CountActivity then Suite.CountActivity("buffDescriptorReuse") end
     end
     local buffs = Suite.MissingBuffs
@@ -267,7 +267,7 @@ function Extra:Prepare(pass, reuseDescriptors, context)
                 self.combatSlotLabels[#self.combatSlotLabels + 1] = family.spell.name
             end
         end
-        self.combatSlots = math.min(8, slots)
+        self.combatSlots = slots
         self:BuildCombat()
     end
     self:PlaceCombat()
@@ -377,13 +377,17 @@ function Extra:Tooltip(button, combat)
     GameTooltip:Show()
 end
 function Extra:BuildCombat()
-    if self.combatFrame or InCombatLockdown() then return end
-    -- Independent, unprotected presentation. Never parent this to secure buff widgets.
-    local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate"); self.combatFrame = frame
-    frame:SetFrameStrata("MEDIUM"); frame:EnableMouse(false)
-    local title = Label(frame, 10); title:SetPoint("CENTER", frame, "TOP", 0, -11.5); title:SetText("Missing Buffs")
-    self.combatTitle = title
-    for index = 1, 8 do
+    if InCombatLockdown() then return end
+    local frame = self.combatFrame
+    if not frame then
+        -- Independent, unprotected presentation. Never parent this to secure buff widgets.
+        frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate"); self.combatFrame = frame
+        frame:SetFrameStrata("MEDIUM"); frame:EnableMouse(false)
+        local title = Label(frame, 10); title:SetPoint("CENTER", frame, "TOP", 0, -11.5); title:SetText("Missing Buffs")
+        self.combatTitle = title
+        frame:Hide()
+    end
+    for index = #self.combatButtons + 1, self.combatSlots do
         local button = CreateFrame("Frame", nil, frame, "BackdropTemplate"); Surface(button); button:SetSize(34, 34)
         button:EnableMouse(true)
         if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
@@ -398,7 +402,6 @@ function Extra:BuildCombat()
         button:SetScript("OnHide", button:GetScript("OnLeave"))
         self.combatButtons[index] = button
     end
-    self:PlaceCombat(); frame:Hide()
 end
 function Extra:PlaceCombat()
     if Suite.CombatBuffs then
@@ -473,7 +476,7 @@ function Extra:RefreshCombat(event)
     if group then self:ScheduleCombat(1) end
     if not self.combatFrame or not ActiveCombat() or Call(UnitIsDeadOrGhost, "player") ~= false then
         if self.combatFrame then self.combatFrame:Hide() end
-        if native then native:SetLeadingRows(0); native:RefreshVisibility(event) end
+        if native then native:SetLeadingIcons(0); native:RefreshVisibility(event) end
         return
     end
     self.nextDue = nil
@@ -517,19 +520,15 @@ function Extra:RefreshCombat(event)
         self:AddCoatings(entries)
         self:AddCombatPoisons(entries)
     end
-    local weapons
-    entries, weapons = buffs:CombatRowOrder(entries)
-    local count = math.min(#entries, self.combatSlots or 0, 8)
-    weapons = math.min(weapons, count)
-    local weaponRows = weapons > 0 and 1 or 0
+    entries = buffs:CombatRowOrder(entries)
+    local count = math.min(#entries, self.combatSlots or 0)
+    local total = count + (native and native.currentCount or 0)
     local _, size = buffs:DisplayOptions()
     for index, button in ipairs(self.combatButtons) do
         local entry = index <= count and entries[index] or nil; button.entry = entry
         Suite.MissingBuffs:UpdateButtonBinding(button)
         if entry then
-            local x, y
-            if index <= weapons then x, y = buffs:IconOffset(index, weapons, size, 0)
-            else x, y = buffs:IconOffset(index - weapons, count - weapons, size, weaponRows) end
+            local x, y = buffs:IconOffset(index, total, size)
             button:SetSize(size,size)
             button:ClearAllPoints(); button:SetPoint("TOPLEFT", self.combatFrame, "TOP", x, y)
             button.icon:SetTexture(entry.spell.icon)
@@ -540,7 +539,7 @@ function Extra:RefreshCombat(event)
         button:SetShown(entry ~= nil)
     end
     if native then
-        native:SetLeadingRows(weaponRows + (count > weapons and 1 or 0))
+        native:SetLeadingIcons(count)
         native:RefreshVisibility(event)
     end
     self.combatFrame:SetShown(count > 0); self:Schedule()

@@ -155,9 +155,6 @@ function Support:State(entry, combat)
     local missing = {}
     for _, path in ipairs(entry.requires) do if not Present(path) then missing[#missing + 1] = path end end
     if #missing > 0 then return "Unavailable", "Missing or unreadable function: " .. table.concat(missing, ", ") end
-    if entry.key == "questTrackerRemember" then
-        return "Paused", "Automatic restoration is paused. Manual collapse choices are still saved."
-    end
     if entry.key == "damageMeters" then
         if not Read(Path(_G, "Enum.DamageMeterType"), "table") or not Read(Path(_G, "Enum.DamageMeterSessionType"), "table")
             or not Read(Path(_G, "Enum.DamageMeterSessionType.Current"), "number") or not Read(Path(_G, "Enum.DamageMeterSessionType.Overall"), "number") then

@@ -161,6 +161,19 @@ function Windows:ShowHint(record, handle)
     GameTooltip:Show()
 end
 
+local bagControls = { "PortraitButton", "FilterIcon", "MoneyFrame", "CountContainer", "SearchBoxIcon",
+    "SearchBox", "CloseButton", "TitleContainer", "BagItemAutoSortButton", "SortButton" }
+local function BagControl(frame, child, kind)
+    for _, key in ipairs(bagControls) do
+        local value = frame[key]
+        if Suite.IsReadable(value) and value == child then return key end
+    end
+    local route = child.routeToSibling
+    if Suite.IsReadable(route) and route == "PortraitButton" then return "TitleRouter" end
+    if type(child.GetBagID) == "function" then return "Slot" end
+    return kind
+end
+
 function Windows:HeaderRects(record)
     local frame = record.frame
     local width = frame:GetWidth()
@@ -196,13 +209,18 @@ function Windows:HeaderRects(record)
     local storage = isBagName[record.name] or isBankName[record.name]
     local trackGeometry = map or storage
     if trackGeometry then record.mapLayout = (record.mapLayout or 0) + 1 end
-    local function WatchChild(child, x, y, scale)
+    local function WatchChild(child, x, y, scale, width, height, visible)
         local state = record.headerWatched[child]
+        local combined = record.name == "ContainerFrameCombinedBags"
+        if combined and state then
+            state.width, state.height, state.visible = width, height, visible
+        end
         if state then
             if trackGeometry then state.x, state.y, state.scale, state.layout = x, y, scale, record.mapLayout end
             return
         end
-        state = trackGeometry and { x = x, y = y, scale = scale, layout = record.mapLayout } or true
+        state = trackGeometry and { x = x, y = y, scale = scale, layout = record.mapLayout,
+            width = width, height = height, visible = visible } or true
         record.headerWatched[child] = state
         if Suite.CountActivity then Suite.CountActivity("windowWatchAdded_" .. (record.profileName or "Other")) end
         if trackGeometry then
@@ -213,13 +231,39 @@ function Windows:HeaderRects(record)
                     Suite.CountActivity(map and "mapChild_" .. kind .. "_" .. operation or "storageChild_" .. operation)
                 end
                 local stable
-                if operation == "Point" and state.layout == record.mapLayout and not record.queued
+                -- A combined bag update can hide and immediately restore
+                -- the very same controls. Verify their original geometry
+                -- before reusing the existing input exclusions briefly.
+                local restored = combined and (operation == "Show" or operation == "Size") and state.visible
+                if (operation == "Point" or restored) and state.layout == record.mapLayout and not record.queued
                     and record.wasVisible and not InCombatLockdown()
                     and not (child.IsForbidden and child:IsForbidden()) then
-                    local left, bottom = child:GetRect()
+                    local left, bottom, width, height = child:GetRect()
                     local current = child:GetEffectiveScale()
                     stable = ReadableNumber(left) and left == state.x and ReadableNumber(bottom) and bottom == state.y
                         and ReadableNumber(current) and current == state.scale
+                    if combined then
+                        local visible = child:IsVisible()
+                        stable = stable and Suite.IsReadable(visible) and visible == state.visible and ReadableNumber(width) and width == state.width
+                            and ReadableNumber(height) and height == state.height
+                    end
+                end
+                if combined and operation == "Point" and not record.queued then
+                    -- Moving an already hidden control cannot obstruct the title.
+                    -- Its next Show still schedules a full live inspection.
+                    if state.layout == record.mapLayout and state.visible == false and record.wasVisible
+                        and not record.cancelDrag and not InCombatLockdown() and not (child.IsForbidden and child:IsForbidden()) then
+                        local visible = child:IsVisible()
+                        if Suite.IsReadable(visible) and visible == false then
+                            if Suite.CountActivity then Suite.CountActivity("combinedHiddenPointSkip") end
+                            return
+                        end
+                    end
+                    if Suite.CountActivity then
+                        state.category = state.category or BagControl(frame, child, kind)
+                        Suite.CountActivity("combinedPoint_" .. state.category)
+                        record.pointCategory = state.category
+                    end
                 end
                 self:Schedule(record, "Child", operation, stable)
             end
@@ -271,7 +315,7 @@ function Windows:HeaderRects(record)
                     local ratio = scale / frameScale
                     if Overlaps(originalRects, left * ratio - frameLeft, bottom * ratio - frameTop,
                         (left + childWidth) * ratio - frameLeft, (bottom + childHeight) * ratio - frameTop) then
-                        WatchChild(child, left, bottom, scale)
+                        WatchChild(child, left, bottom, scale, childWidth, childHeight, visible)
                         if visible then
                             local level = child:GetFrameLevel()
                             if ReadableNumber(level) then record.headerLevel = math.max(record.headerLevel, level + 1) end
@@ -290,7 +334,7 @@ function Windows:HeaderRects(record)
                     local x1, x2 = (left + insetLeft) * ratio - frameLeft - 2, (left + childWidth - insetRight) * ratio - frameLeft + 2
                     local y1, y2 = (bottom + insetBottom) * ratio - frameTop - 2, (bottom + childHeight - insetTop) * ratio - frameTop + 2
                     local overlaps = Overlaps(originalRects, x1, y1, x2, y2)
-                    if overlaps then WatchChild(child, left, bottom, scale) end
+                    if overlaps then WatchChild(child, left, bottom, scale, childWidth, childHeight, visible) end
                     -- Blizzard routes the entire bag title to its portrait menu.
                     -- Share that surface by distinguishing a click from a drag.
                     local route = child.routeToSibling
@@ -323,10 +367,10 @@ function Windows:HeaderRects(record)
                     clipped = Suite.IsReadable(clips) and clips == true
                 end
                 if clipped then
-                    WatchChild(child, left, bottom, scale)
+                    WatchChild(child, left, bottom, scale, childWidth, childHeight, visible)
                     if Suite.CountWork then Suite.CountWork("storageClipped_" .. record.profileName) end
                 elseif canvas then
-                    WatchChild(child, left, bottom, scale)
+                    WatchChild(child, left, bottom, scale, childWidth, childHeight, visible)
                     if Suite.CountWork then Suite.CountWork("mapCanvasSkipped") end
                 elseif visible then
                     if depth < 12 and not ExcludeChildren(child, depth + 1) then return false end
@@ -356,6 +400,13 @@ end
 
 function Windows:LayoutHeader(record)
     if Suite.CountActivity then Suite.CountActivity("windowGeometry_" .. record.profileName) end
+    if Suite.CountActivity and record.name == "ContainerFrameCombinedBags" then
+        Suite.CountActivity("combinedInspect_" .. (record.inspectReason or "Direct"))
+        if record.inspectReason == "ChildPoint" and record.pointCategory then
+            Suite.CountActivity("combinedWalk_" .. record.pointCategory)
+        end
+    end
+    record.inspectReason, record.pointCategory = nil, nil
     local rects = self:HeaderRects(record)
     -- Keep discovering native controls, even when the outer size is unchanged.
     local previous = record.headerRects
@@ -696,11 +747,14 @@ Windows.flush = function() Windows:Flush() end
 
 -- Coalesce parent anchor/scale hooks and bursts of map child anchors. Recheck once after a quiet burst
 -- so a native descendant added without a hook cannot stay undiscovered.
-local function SameHeader(record)
+local function HeaderInterval(record)
+    return record.name == "ContainerFrameCombinedBags" and 0.35 or 0.2
+end
+local function SameHeader(record, verifiedChild)
     local frame = record.frame
     if not record.headerTime or not GetTime or not frame.GetNumChildren then return false end
     local now = GetTime()
-    if not ReadableNumber(now) or now < record.headerTime or now - record.headerTime > 0.2 then return false end
+    if not ReadableNumber(now) or now < record.headerTime or (not verifiedChild and now - record.headerTime > HeaderInterval(record)) then return false end
     local left, bottom, width, height = frame:GetRect()
     local n, scale = frame:GetNumChildren(), frame:GetEffectiveScale()
     local level, strata = frame:GetFrameLevel(), frame:GetFrameStrata()
@@ -719,6 +773,26 @@ function Windows:Schedule(record, reason, operation, stable)
         if record.queued then Suite.CountActivity("windowMerged_" .. record.profileName) end
     end
     if record.queued then return end
+    -- Hiding a child only frees input space. A combined-bag refresh often
+    -- shows the controls again next frame. Let that show do one live walk.
+    -- New controls, size changes and drag cancellation still run immediately.
+    if record.hideTimer then
+        if reason == "Child" and operation == "Hide" and not record.cancelDrag then
+            if Suite.CountActivity then Suite.CountActivity("combinedChildMerge") end
+            return
+        end
+        record.hideTimer:Cancel()
+        record.hideTimer = nil
+        if Suite.CountActivity then Suite.CountActivity("combinedChildMerge") end
+    end
+    if record.name == "ContainerFrameCombinedBags" and reason == "Child" and operation == "Hide"
+        and record.wasVisible and not record.cancelDrag and not InCombatLockdown() and C_Timer and C_Timer.NewTimer then
+        record.hideTimer = C_Timer.NewTimer(0.05, function()
+            record.hideTimer = nil
+            self:Schedule(record, "Verify")
+        end)
+        return
+    end
     local mapChild = record.name == "WorldMapFrame" and reason == "Child"
     local storageChild = reason == "Child" and (isBagName[record.name] or isBankName[record.name])
     if storageChild and record.wasVisible == false and not record.cancelDrag then
@@ -732,6 +806,10 @@ function Windows:Schedule(record, reason, operation, stable)
     -- Repeated combined-bag discovery and native placement can be caused
     -- by the same slot refresh. Reuse only the short-lived geometry proof.
     -- Show, hide, size, changed children and the trailing verification bypass it.
+    -- A native bag rebuild repeatedly places the same header controls. A
+    -- live child and parent match can share a short trailing walk even if
+    -- the last full inspection was long ago. Changed controls bypass this.
+    local verifiedChild = record.name == "ContainerFrameCombinedBags" and storageChild and stable
     local combined = record.name == "ContainerFrameCombinedBags" and record.wasVisible
         and (reason == nil or reason == "Point" or reason == "Scale")
     if (combined or reason == "Point" or reason == "Scale" or (mapChild or storageChild) and stable)
@@ -743,12 +821,17 @@ function Windows:Schedule(record, reason, operation, stable)
             return
         end
         if Suite.IsReadable(shown) and shown == true and (combined or not isBagName[record.name] or storageChild and stable)
-            and SameHeader(record) and C_Timer and C_Timer.NewTimer then
+            and SameHeader(record, verifiedChild) and C_Timer and C_Timer.NewTimer then
             if Suite.CountActivity then Suite.CountActivity("windowEarlySkip_" .. record.profileName) end
+            if verifiedChild and Suite.CountActivity then Suite.CountActivity("combinedChildVerified") end
             if combined and Suite.CountWork then Suite.CountWork("combinedHeaderReuse") end
-            if storageChild and Suite.CountActivity then Suite.CountActivity("storageStablePoint_" .. record.profileName) end
+            if storageChild and Suite.CountActivity then
+                Suite.CountActivity(operation == "Show" and "combinedRestoredHeader" or "storageStablePoint_" .. record.profileName)
+            end
             if not record.headerTimer then
-                record.headerTimer = C_Timer.NewTimer(0.2, function()
+                local pause = (verifiedChild or combined) and Suite.BagSort:Remaining()
+                if pause and Suite.CountActivity then Suite.CountActivity("sortHeaderWait") end
+                record.headerTimer = C_Timer.NewTimer(pause and math.max(HeaderInterval(record), pause + 0.05) or HeaderInterval(record), function()
                     record.headerTimer = nil
                     if storageChild and Suite.CountActivity then Suite.CountActivity("storageHeaderVerify") end
                     self:Schedule(record, "Verify")
@@ -766,6 +849,9 @@ function Windows:Schedule(record, reason, operation, stable)
         end
     end
     if record.headerTimer then record.headerTimer:Cancel(); record.headerTimer = nil end
+    if record.name == "ContainerFrameCombinedBags" and Suite.CountActivity then
+        record.inspectReason = reason == "Child" and ("Child" .. (operation or "")) or reason or "Discovery"
+    end
     record.queued = true
     self:QueueWork()
 end
@@ -999,6 +1085,7 @@ function Windows:Apply()
     self:CancelTimer()
     self.discoverPending = Suite.db.windowTools or nil
     for _, record in pairs(self.tracked) do
+        if record.hideTimer then record.hideTimer:Cancel(); record.hideTimer = nil end
         if record.headerTimer then record.headerTimer:Cancel(); record.headerTimer = nil end
         self:StopDrag(record, true)
         record.queued = true

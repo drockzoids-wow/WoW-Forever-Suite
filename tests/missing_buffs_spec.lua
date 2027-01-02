@@ -30,6 +30,19 @@ do
         buffs:LayoutEntries({}, 34)
         offsets = buffs:LayoutEntries({fort, spirit, inner}, 34)
         equal(offsets[fort].x, -60, "simultaneous arrivals use scan order after an empty bar")
+        local imbue = {family={key="SHAMAN:imbue",catalog={weapon=true}}}
+        local shield = {family={key="SHAMAN:shield",catalog={}}}
+        local list = {imbue, shield}
+        offsets = buffs:LayoutEntries(list, 34)
+        equal(offsets[imbue].x, -38.5, "shaman imbue is left of center")
+        equal(offsets[shield].x, 4.5, "shaman shield is right of center")
+        equal(offsets[imbue].y, offsets[shield].y, "shaman reminders share a baseline")
+        for i = 3, 10 do list[i] = Reminder("extra" .. i, i) end
+        offsets = buffs:LayoutEntries(list, 34)
+        for i, entry in ipairs(list) do
+            equal(offsets[entry].y, -25, "long lists never wrap")
+            equal(offsets[entry].x, (i - 5.5) * 43 - 17, "long lists stay evenly spaced")
+        end
     end
     buffs.normalOrder, Suite.db.missingBuffCombat = original, combat
 end
@@ -1179,7 +1192,13 @@ do
     equal(extra.combatSlots, carriedCoatingSlots, "restocking selected coating restores its usable combat slot")
     equal(extra.combatFrame.parent, UIParent, "passive combat panel has an independent ordinary parent")
     equal(extra.combatFrame.protected, false, "combat panel is explicitly independent of protected buttons")
-    equal(#extra.combatButtons, 8, "combat icons are prepared once outside combat")
+    equal(#extra.combatButtons >= extra.combatSlots, true, "combat icons are prepared outside combat")
+    local slots, first = extra.combatSlots, extra.combatButtons[1]
+    extra.combatSlots = 10
+    extra:BuildCombat()
+    equal(#extra.combatButtons, 10, "fallback capacity grows past eight before combat")
+    equal(extra.combatButtons[1], first, "growing the row reuses prepared buttons")
+    extra.combatSlots = slots
     for _, button in ipairs(extra.combatButtons) do
         equal(button.backdrop.edgeFile, nil, "combat weapon borders do not use sliced corner textures")
         equal(#button.buffIconEdges, 4, "combat weapon icons have four flat border strips")
@@ -1208,8 +1227,8 @@ do
         local _, normalCoating = Find("coating", "MH")
         SetCombat(true); extra:RefreshCombat()
         equal(extra.combatButtons[1].entry.kind, "coating", "the weapon row is first even with fallback spells")
-        equal(extra.combatButtons[1].point[4], normalCoating.point[4],
-            "a prepared native spell slot does not shift the weapon reminder horizontally")
+        equal(extra.combatButtons[2].point[4] - extra.combatButtons[1].point[4], size + 9, "fallback spell follows weapon")
+        equal(extra.combatButtons[2].point[5], -25, "fallback spell stays on the weapon line")
         equal(extra.combatButtons[1].point[5], normalCoating.point[5],
             "the weapon reminder stays immediately under the title despite prepared native spell slots")
         combatAura = { name = "Battle Shout", spellId = 6673, duration = 120, expirationTime = clock + 16 }

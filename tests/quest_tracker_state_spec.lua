@@ -16,6 +16,7 @@ end
 
 local function Tracker(collapsed)
     local tracker = Frame()
+    tracker:Show()
     tracker.collapsed = collapsed
     tracker.IsForbidden = function(self) return self.forbidden or false end
     tracker.IsCollapsed = function(self)
@@ -67,9 +68,21 @@ state.events:OnEvent("ADDON_LOADED")
 equal(tracker.collapsed, false, "reload and loading events leave the native state alone")
 equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "previous choice survives reload")
 equal(button.hooks, 1, "only one click observer is attached")
+equal(tracker:IsShown(), false, "saved minimize hides the body without changing native collapse")
+equal(state.plus:IsShown(), true, "the restored plus remains accessible")
+equal(state.plus.point[2], button, "plus follows the native control without moving the tracker")
+tracker:Show(); tracker:OnShow()
+equal(tracker:IsShown(), false, "native refresh keeps the saved compact view")
+equal(state.plus:IsShown(), true, "native refresh preserves the expand control")
 oldButton:OnClick()
 equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "replaced tracker clicks cannot write the choice")
 
+state.plus:OnClick()
+equal(tracker:IsShown(), true, "plus restores the actual tracker")
+equal(state.plus:IsShown(), false, "expanding releases the sibling")
+equal(WoWForeverSuiteCharDB.questTrackerCollapsed, false, "plus saves the expanded choice")
+state.events:OnEvent("PLAYER_ENTERING_WORLD")
+equal(tracker:IsShown(), true, "expanded choice survives world entry")
 SetCombat(true)
 button:OnClick()
 button:OnClick()
@@ -114,6 +127,27 @@ LeaveCombat()
 button:OnClick()
 equal(tracker.collapsed, false, "disabled observer leaves native click working")
 equal(WoWForeverSuiteCharDB.questTrackerCollapsed, true, "disabled observer leaves saved choice alone")
+Suite.db.questTrackerRemember = true
+state:Apply()
+equal(tracker:IsShown(), false, "re-enable respects saved minimize on a new character table")
+SetCombat(true)
+state.plus:OnClick()
+equal(tracker:IsShown(), false, "a restored tracker cannot be forced open during combat")
+LeaveCombat()
+equal(tracker:IsShown(), true, "deferred restore runs after combat")
+WoWForeverSuiteCharDB.questTrackerCollapsed = true
+state:Refresh()
+state.editing = true
+state:Refresh()
+equal(tracker:IsShown(), true, "Edit Mode releases the hidden tracker")
+state.editing = nil
+state:Refresh()
+equal(state.plus:IsShown(), true, "leaving Edit Mode restores the compact view")
+Suite.db.questTrackerRemember = false
+state:Apply()
+equal(tracker:IsShown(), true, "disabling restores the frame hidden by Suite")
+equal(state.plus:IsShown(), false, "disabling removes the restored button")
+state.plus, state.watched = nil, nil
 
 Suite.db, Suite.pending, WoWForeverSuiteCharDB = saved.db, saved.pending, saved.char
 ObjectiveTrackerFrame, EditModeManagerFrame = saved.tracker, saved.editor

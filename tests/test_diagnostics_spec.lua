@@ -294,7 +294,7 @@ GetTimePreciseSec = nil
 debugprofilestop = function() ticks = ticks + 1; return ticks end
 memory("profile 5")
 local profile = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
-equal(profile.profilerRevision, 27, "saved profile identifies the new instrumentation")
+equal(profile.profilerRevision, 34, "saved profile identifies the new instrumentation")
 equal(profile.samples[1].groupSize, 5, "public party size saved")
 equal(profile.samples[1].instanceType, "dungeon", "instance context contains only the category")
 fake.CountItemLoad("Inventory", false)
@@ -361,7 +361,7 @@ watcher.callback(watcher, "PLAYER_REGEN_DISABLED")
 watcher.callback(watcher, "PLAYER_REGEN_ENABLED")
 memory("watch status")
 equal(OutputContains("Combat entries 1 · exits 1"), true, "live transitions include fights between samples")
-equal(OutputContains("Profiler r27"), true, "the loaded revision is visible during profiling")
+equal(OutputContains("Profiler r34"), true, "the loaded revision is visible during profiling")
 equal(OutputContains("4 duplicate writes skipped"), true, "status includes skipped work")
 equal(OutputContains("WorldMap · +55.0 KiB · 2 sampled calls"), true, "profile status ranks measured modules")
 fake.CountActivity("buffPrepare")
@@ -558,7 +558,21 @@ do
     collectgarbage = function() reads = reads + 1; return heap end
     GetTimePreciseSec = function() ms = ms + 1; return ms / 1000 end
     local prior = updates
-    fake.Audio = { Restart = function() return true end }
+    local oldVoice, oldDriver = C_VoiceChat, Sound_GameSystem_GetOutputDriverNameByIndex
+    local label = "first"
+    C_VoiceChat = { GetAvailableOutputDevices = function()
+        return { { isSystemDefault = true, deviceID = "persistent", displayName = label },
+            { isActive = true, deviceID = { secret = true } } }
+    end }
+    Sound_GameSystem_GetOutputDriverNameByIndex = function() error("unavailable") end
+    fake.Audio = { active = true, Restart = function() return true end }
+    fake.Items.Refresh = function() ms = ms + 2 end
+    fake.Items.PaintBatch = function() ms = ms + 3 end
+    fake.TalentPlanner = {
+        Attach = function(self) self:BuildShell() end,
+        BuildShell = function() ms = ms + 4 end,
+        Render = function() ms = ms + 2 end,
+    }
     fake.BagSort = { NativeSort = function() ms = ms + 5 end }
     local savedRegistry, openBag, owner = EventRegistry
     EventRegistry = {
@@ -585,6 +599,8 @@ do
     equal(cpu.movement.duplicates, 1, "same-state events distinguished")
     equal(cpu.movement.combat, 3, "movement combat count")
     combat = false
+    watcher.callback(watcher, "CURSOR_CHANGED")
+    watcher.callback(watcher, "ITEM_LOCKED")
     watcher.callback(watcher, "BAG_UPDATE", 99)
     fake.CountWork("itemLookups", 3)
     fake.CountItemLoad("Items", true, 1001)
@@ -612,12 +628,21 @@ do
     watcher.callback(watcher, "BAG_UPDATE_DELAYED")
     equal(cpu.transitions.maxBagBurst, 81, "one burst until delayed notification")
     equal(cpu.transitions.bursts, 1, "only large bursts retained")
+    equal(cpu.timeline[4].cursor and cpu.timeline[4].locked, true, "burst captures movement evidence")
+    equal(cpu.timeline[4].byBag[1], 1, "burst captures individual public bag counts")
+    equal(cpu.timeline[4].byBag.other, 77, "other bags use a bounded category")
+    equal(cpu.coverage.bagBurst.events, 1, "large bursts include unaffected events")
     watcher.update(watcher, 0.4)
+    equal(cpu.timeline[4].atBurst.BAG_UPDATE, 80, "burst frame saved independently of hitch threshold")
+    equal(cpu.timeline[2].entryFrame.BAG_UPDATE, 80, "entry work stays separate from subsequent frames")
+    fake.CountActivity("inventoryEntryYield")
     equal(cpu.hitches.records[4].phase, "entry", "entry frame classified")
     watcher.update(watcher, 0.016)
     fake.CountActivity("audioAutoRestart")
+    equal(cpu.activity.peace.audioDefaultSame, 1, "CPU capture compares stable IDs")
     equal(fake.Audio:Restart(), true, "audio wrapper forwards results")
     watcher.update(watcher, 0.32)
+    equal(cpu.timeline[2].first100.inventoryEntryYield, 1, "first frames follow elapsed time after entry")
     equal(cpu.hitches.records[5].phase, "settling", "post-entry frame classified")
     equal(cpu.hitches.records[5].current.audioMs > 0, true, "audio timing attributed")
     now = now + 3
@@ -643,7 +668,13 @@ do
     equal(hit.nearMs.merchantClose, 0, "overlapping merchant context preserved")
     equal(cpu.bagTrace.merchantClose, 1, "close duplicates folded")
     equal(cpu.bagTrace.bursts.sort, 1, "large sort burst attributed once")
+    equal(hit.nearMs.bagBurst, 0, "burst age reaches the hitch record")
+    equal(cpu.coverage.bagBurst.affected, 1, "only gameplay hitches count against bursts")
     equal(hit.current.sortNativeMs > 4, true, "native sort timed independently")
+    local sortRow
+    for _, row in pairs(cpu.timeline) do if row.kind == "sortRequest" then sortRow = row end end
+    equal(sortRow.updates, 50, "r32 records the number of bag updates near a native request")
+    equal(sortRow.firstUpdateMs, 0, "first delayed inventory signal timed separately")
     equal(cpu.bagTrace.timed, 1, "sort duration aggregated once")
     equal(cpu.bagTrace.maxMs, hit.current.sortNativeMs, "native timing reaches status summary")
     fake.CountActivity("sortVisit"); fake.CountActivity("sortRequest")
@@ -654,14 +685,72 @@ do
     fake.CountActivity("sortRequest")
     equal(cpu.bagTrace.quietReopens, 1, "bag policy changes invalidate candidates")
     now = now + 2
+    fake.Items:Refresh(nil, true, nil, false, { [16] = true })
+    fake.Items:PaintBatch()
+    fake.CountWork("itemBatchPainted", 24)
+    fake.CountWork("itemBatchDeferred", 7)
+    fake.CountActivity("qualityNow_BagSlot")
+    watcher.callback(watcher, "MERCHANT_SHOW")
+    fake.CountActivity("vendorRepairRequest")
+    fake.CountActivity("combinedInspect_ChildPoint")
+    fake.CountActivity("itemGearPendingQuality")
+    fake.CountActivity("itemFull_BANKFRAME_OPENED")
+    fake.TalentPlanner:Attach()
+    fake.TalentPlanner:Render()
+    fake.CountActivity("itemQualityRepeat")
     watcher.callback(watcher, "LOOT_CLOSED")
     watcher.callback(watcher, "PLAYER_EQUIPMENT_CHANGED")
     watcher.update(watcher, 0.07)
+    local work = cpu.hitches.records[8].current
+    equal(cpu.scenarios.gearWithBagsMs.calls, 1, "merged equipment refresh measured separately")
+    equal(cpu.scenarios.talentAttachColdMs.calls, 1, "initial talent setup separated from warm refreshes")
+    equal(cpu.hitches.records[8].merchant, true, "hitch records the active merchant independently of open age")
+    equal(cpu.coverage.repair.affected, 1, "repair requests have independent coverage")
+    equal(work.combinedInspect_ChildPoint, 1, "header walk identifies triggering operation")
+    equal(work.itemGearPendingQuality, 1, "merged quality work is visible")
+    equal(work.itemBatchMs >= 3, true, "inclusive batch timing reaches the hitch")
+    equal(work.itemBatchPainted, 24, "batch size is recorded")
+    equal(work.itemBatchDeferred, 7, "deferred count is recorded")
+    equal(work.qualityNow_BagSlot, 1, "immediate callback category is recorded")
+    equal(work.itemFull_BANKFRAME_OPENED, 1, "full refresh cause is recorded")
+    equal(work.talentShellMs >= 4, true, "construction is timed separately")
+    equal(work.talentInitMs < work.talentShellMs, true, "nested construction is excluded from initialization")
+    equal(work.talentRenderMs >= 2, true, "render cost is distinct")
+    equal(work.itemQualityRepeat, 1, "quality repeats reach individual hitch frames")
     equal(cpu.hitches.records[8].nearMs.sort, nil, "old sort context expires")
     equal(cpu.hitches.records[8].nearMs.loot, 0, "loot separately marked")
     equal(cpu.hitches.records[8].nearMs.gear, 0, "equipment separately marked")
+    watcher.callback(watcher, "PLAYER_REGEN_DISABLED")
+    watcher.update(watcher, 0.02)
+    watcher.callback(watcher, "PLAYER_REGEN_ENABLED")
+    equal(cpu.hitches.combatSeconds >= 0.02, true, "combat exposure is measured without polling")
+    watcher.callback(watcher, "ITEM_UNLOCKED", {secret=true})
+    for i=1,32 do watcher.callback(watcher, "BAG_UPDATE", {secret=true}) end
+    watcher.callback(watcher, "BAG_UPDATE_DELAYED")
+    equal(cpu.bagTrace.byBag.unknown, 33, "hidden and absent identifiers share one category")
+    equal(cpu.bagTrace.byBag[1], 2, "carried bag counts accumulate across bursts")
+    local latest
+    for _, event in pairs(cpu.timeline) do if event.count == 32 then latest = event end end
+    equal(latest.beforeMs.ITEM_UNLOCKED, 0, "precursors reflect the start of the burst")
+    equal(latest.byBag.unknown, 32, "individual bursts retain no secret bag values")
+    fake.CountActivity("sortUnchangedSkip")
+    equal(cpu.coverage.unchangedReopen.events, 1, "unchanged openings have separate coverage")
+    equal(latest.gear and latest.unlocked, true, "overlapping equipment and movement signals are retained")
+    watcher.update(watcher, 0.01)
+    fake.Items:PaintBatch()
+    fake.TalentPlanner.root = {}
+    fake.TalentPlanner:Attach()
+    watcher.update(watcher, 0.02)
+    equal(latest.nextFrame.itemBatchMs >= 3, true, "next frame cost is captured for sub-threshold bursts")
+    equal(latest.follow.itemBatchMs, latest.nextFrame.itemBatchMs, "follow-up totals include the next frame once")
+    equal(cpu.scenarios.talentAttachWarmMs.calls, 1, "warm calls stay separate")
+    for i = 1, 20 do watcher.update(watcher, 0.02) end
+    local duration = latest.followMs
+    watcher.update(watcher, 0.02)
+    equal(duration >= 350 and duration == latest.followMs, true, "burst tracking stops after its bounded follow-up")
     fake.Audio, fake.BagSort = nil, nil
     memory("watch stop")
+    fake.TalentPlanner, fake.Items.PaintBatch, fake.Items.Refresh = nil, nil, nil
     equal(openBag, nil, "stopping removes the temporary native opening listener")
     EventRegistry = savedRegistry
     equal(reads, 0, "no heap probes throughout CPU session")
@@ -683,6 +772,74 @@ do
     equal(sparse.samples[7].spanRows, 6, "sparse changes span multiple intervals")
     equal(sparse.samples[7].changeKiB, nil, "no five-second attribution for sparse delta")
     memory("watch stop")
+    local oldDB, oldTraining = fake.db, fake.Training
+    fake.db = { sortBagsOnOpen = false }
+    local function OpenTraining() ms = ms + 12; return "opened" end
+    fake.Training = { Open = OpenTraining }
+    fake.Audio = { active = true }
+    memory("both")
+    local both = WoWForeverSuiteTestDiagnosticsDB.memoryWatch
+    equal(both.mode, "combined", "one session records both profilers")
+    equal(both.profilerRevision, 34, "combined run retains r34 schema")
+    equal(both.memoryInterval, 30, "combined run uses sparse native reads")
+    equal(WoWForeverSuiteTestDiagnosticsDB.comparisonWatch, cpu, "combined run preserves last pure CPU comparison")
+    equal(watcher.events.QUEST_TURNED_IN, true, "quest completion observed")
+    for _, event in ipairs({ "BAG_OPEN", "BAG_OPEN", "PLAYER_LEVEL_UP", "TRAINER_SHOW",
+        "QUEST_TURNED_IN", "BANKFRAME_OPENED", "MERCHANT_SHOW", "LOOT_OPENED" }) do
+        watcher.callback(watcher, event)
+    end
+    VerifyReturns(fake.WorldMap:Render(pin))
+    equal(fake.Training:Open(), "opened", "training return survives combined profiling")
+    label = "second"
+    fake.CountActivity("audioAutoRestart")
+    equal(both.activity.peace.audioDefaultSame, 1, "unchanged default identifier is diagnostic only")
+    equal(both.activity.peace.audioLabelChanged, 1, "default label can change independently")
+    equal(both.activity.peace.audioActiveUnknown, 1, "secret active identity is unavailable")
+    equal(both.activity.peace.audioDriverUnknown, 1, "driver query rejection is contained")
+    C_VoiceChat, Sound_GameSystem_GetOutputDriverNameByIndex = oldVoice, oldDriver
+    fake.Audio = nil
+    fake.CountActivity("audioRestartOK")
+    watcher.update(watcher, 0.14)
+    watcher.update(watcher, 0.06)
+    local hit = both.hitches.records[1]
+    equal(hit.nearMs.levelUp, 0, "level timestamp available on the hitch")
+    equal(hit.current.trainingOpenMs >= 12, true, "training open duration captured")
+    equal(hit.timedWindowMs >= hit.current.trainingMs, true, "two frame window includes training")
+    for _, key in ipairs({ "openSortOff", "levelUp", "trainer", "questTurnIn", "bankOpen", "merchantOpen", "loot", "audioRestart" }) do
+        local row = both.coverage[key]
+        equal(row.events, 1, key .. " events counted")
+        equal(row.affected, 1, key .. " counts an affected event once")
+        equal(row.hitches, 2, key .. " counts both slow frames")
+        equal(row.over100, 1, key .. " separates longer hitches")
+        equal(row.withNative, 2, key .. " marks native sample overlap")
+    end
+    now = now + 2
+    fake.db.sortBagsOnOpen = true
+    watcher.callback(watcher, "BAG_OPEN")
+    watcher.callback(watcher, "BANKFRAME_CLOSED")
+    fake.CountActivity("audioCooldownSkip")
+    watcher.update(watcher, 0.08)
+    equal(both.coverage.audioSkip.affected, 1, "cooldown skip has separate coverage")
+    equal(both.hitches.records[3].nearMs.audioRestart, nil, "audio restart expires after one second")
+    equal(both.hitches.records[3].nearMs.bankClose, 0, "bank close context")
+    equal(both.hitches.records[3].nearMs.levelUp, nil, "stale leveling context expires")
+    equal(both.coverage.openSortOn.affected, 1, "sorting setting observed at open")
+    equal(both.bagTrace.sort, 0, "enabled setting alone cannot imply actual sorting")
+    now = now + 2
+    watcher.callback(watcher, "BAG_OPEN")
+    equal(both.coverage.openSortOn.events, 2, "visits without hitches count too")
+    now = now + 1
+    ticker.callback()
+    equal(both.nativeMemory.calls, 1, "five second tick skips native reads")
+    equal(both.methods[1][1].timedCalls, 1, "method timings collected")
+    equal(both.methods[1][1].samples, 1, "method heap samples collected")
+    equal(type(both.samples[2].cpuMs), "number", "interval includes elapsed work")
+    memory("watch status")
+    equal(OutputContains("levelUp 1/1"), true, "status includes low-level test coverage")
+    watcher.callback(watcher, "PLAYER_LOGOUT")
+    equal(both.status, "logout", "logout finalizes combined capture")
+    equal(fake.Training.Open, OpenTraining, "logout restores training handler")
+    fake.db, fake.Training = oldDB, oldTraining
     collectgarbage, GetTimePreciseSec = previousGC, previousPrecise
 end
 GetTime, C_Timer, WorldMapFrame, GetBuildInfo = oldClock, oldTimer, oldMap, oldBuild

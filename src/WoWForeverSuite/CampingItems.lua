@@ -74,34 +74,44 @@ function Items:Scan(pass)
     if type(api.GetContainerNumSlots) ~= "function" or type(api.GetContainerItemInfo) ~= "function" then
         snapshot.incomplete = true; return snapshot
     end
-    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS
-    if not Number(last) then last = NUM_BAG_SLOTS end
-    if not Number(last) then last = 4 end
-    for bag = 0, math.min(5, last) do
-        local slots = Read(pass and pass.slots or api.GetContainerNumSlots, bag)
-        if not Number(slots) then snapshot.incomplete = true; slots = 0 end
-        for slot = 1, math.min(200, slots) do
-            local ok, info = pcall(reader or api.GetContainerItemInfo, bag, slot)
-            if not ok or not Suite.IsReadable(info) then snapshot.incomplete = true
-            elseif info ~= nil then
-                if type(info) ~= "table" or not Number(info.itemID) or info.itemID < 1
-                    or info.itemID % 1 ~= 0 or not Number(info.stackCount) then snapshot.incomplete = true
-                elseif info.stackCount > 0 then
-                    local id = info.itemID
-                    snapshot.carried[id] = true
-                    local entry = snapshot.byID[id]
-                    if entry then entry.count = entry.count + info.stackCount
-                    else
-                        local description = self:Describe(id, bag, slot)
-                        if description == nil then snapshot.incomplete = true
-                        elseif description then
-                            entry = { id = id, name = description.name, icon = description.icon,
-                                count = info.stackCount, bag = bag, slot = slot }
-                            if Number(info.iconFileID) then entry.icon = info.iconFileID end
-                            snapshot.byID[id] = entry
-                            snapshot.list[#snapshot.list + 1] = entry
-                        end
-                    end
+    local function Add(id, count, bag, slot, info)
+        snapshot.carried[id] = true
+        local entry = snapshot.byID[id]
+        if entry then entry.count = entry.count + count; return end
+        if self.catalog[id] == false then return end
+        local description = self:Describe(id, bag, slot)
+        if description == nil then snapshot.incomplete = true; return end
+        if not description then return end
+        entry = { id = id, name = description.name, icon = description.icon,
+            count = count, bag = bag, slot = slot }
+        if not info and reader then info = Read(reader, bag, slot) end
+        if type(info) == "table" and Number(info.iconFileID) then entry.icon = info.iconFileID end
+        snapshot.byID[id] = entry
+        snapshot.list[#snapshot.list + 1] = entry
+    end
+    if pass and pass.supplyFirst and pass.supplies then
+        if Suite.CountActivity then Suite.CountActivity("campGroupedReuse") end
+        for _, row in ipairs(pass.supplies.carried) do
+            local key = pass.supplyFirst[row.id]
+            if key and row.id >= 1 and row.id % 1 == 0 then
+                Add(row.id, row.count, math.floor(key / 1024), key % 1024)
+            else snapshot.incomplete = true end
+        end
+    else
+        if Suite.CountActivity then Suite.CountActivity("campSlotWalk") end
+        local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS
+        if not Number(last) then last = NUM_BAG_SLOTS end
+        if not Number(last) then last = 4 end
+        for bag = 0, math.min(5, last) do
+            local slots = Read(pass and pass.slots or api.GetContainerNumSlots, bag)
+            if not Number(slots) then snapshot.incomplete = true; slots = 0 end
+            for slot = 1, math.min(200, slots) do
+                local ok, info = pcall(reader or api.GetContainerItemInfo, bag, slot)
+                if not ok or not Suite.IsReadable(info) then snapshot.incomplete = true
+                elseif info ~= nil then
+                    if type(info) ~= "table" or not Number(info.itemID) or info.itemID < 1
+                        or info.itemID % 1 ~= 0 or not Number(info.stackCount) then snapshot.incomplete = true
+                    elseif info.stackCount > 0 then Add(info.itemID, info.stackCount, bag, slot, info) end
                 end
             end
         end

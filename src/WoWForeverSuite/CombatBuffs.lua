@@ -539,59 +539,59 @@ function Combat:Place()
         if entry.kind ~= "incoming" and entry.family then visible[entry.family.key] = true end
     end
     local current, reserve, hasPersonal = self:LayoutOrder(visible)
-    local width, height, size, stride, rowStride = buffs:BarLayout(#current + #reserve)
+    local width, height, size, stride = buffs:BarLayout(#current + #reserve)
     local first = current[1] or reserve[1]
     if first and self.records[first].size ~= size then self:Prepare(); return end
-    self.rowStride = rowStride
+    self.currentCount, self.stride = #current, stride
     local scale = buffs:DisplayOptions()
     self.frame:SetScale(scale)
-    local function Position(key, index, count, leading, shift)
+    local function Position(key, index, count)
         local cell = self.records[key].cell
-        local x, y = buffs:IconOffset(index, count, size, leading)
+        local x, y = buffs:IconOffset(index, count, size)
         cell:ClearAllPoints()
-        cell:SetPoint("TOPLEFT", self.frame, "TOP", x + (shift or 0), y)
+        cell:SetPoint("TOPLEFT", self.frame, "TOP", x, y)
+        width = math.max(width, 2 * math.max(-x, x + size) + 14)
     end
-    for index, key in ipairs(current) do Position(key, index, #current, 0) end
-    -- Keep the last visible row fixed. With no visible spells, give the
-    -- first personal reminder (e.g. Inner Fire) the center instead.
-    local leading, occupied = math.floor(#current / 8), #current % 8
-    local used = 0
-    if #current == 0 and hasPersonal then
-        Position(reserve[1], 1, 1, 0)
+    for index, key in ipairs(current) do Position(key, index, #current) end
+    -- Leave the left edge free whenever ordinary reminders can appear.
+    -- Otherwise reserve slots can alternate around the centered spells.
+    local mixed = (Suite.BuffReminders.combatSlots or 0) > 0
+    local occupied, used = #current, 0
+    if occupied == 0 and #reserve > 0 and (hasPersonal or mixed) then
+        Position(reserve[1], 1, 1)
         occupied, used = 1, 1
     end
-    if occupied > 0 then
-        local extra = math.min(8 - occupied, #reserve - used)
-        for i = 1, extra do
-            local right = i % 2 == 1
-            local distance = math.ceil(i / 2) * stride
-            Position(reserve[used + i], right and occupied or 1, occupied, leading, right and distance or -distance)
+    for i = 1, #reserve - used do
+        if occupied == 0 then
+            Position(reserve[i], i, #reserve)
+        elseif mixed then
+            Position(reserve[used + i], occupied + i, occupied)
+        else
+            local step = math.ceil(i / 2)
+            Position(reserve[used + i], i % 2 == 1 and occupied + step or 1 - step, occupied)
         end
-        -- An unpaired slot extends half a stride beyond a centered row.
-        if extra % 2 == 1 then width = math.max(width, (occupied + extra + 1) * stride + 5) end
-        used, leading = used + extra, leading + 1
-    end
-    for i = used + 1, #reserve do
-        Position(reserve[i], i - used, #reserve - used, leading)
     end
     self.frame:SetSize(width, height)
     buffs:Place(self.origin)
-    self.origin:SetHeight(1 + (self.leadingRows or 0) * rowStride)
+    self.origin:SetWidth(1)
+    self.leadingIcons = 0
 end
 
-function Combat:SetLeadingRows(rows)
-    if not self.origin or not self.rowStride or (self.leadingRows or 0) == rows then return end
-    -- Only the ordinary spacer changes size in combat. Native aura anchors
-    -- stay fixed, and the offset depends solely on Suite's ordinary icons.
-    self.origin:SetHeight(1 + rows * self.rowStride)
-    self.leadingRows = rows
+function Combat:SetLeadingIcons(count)
+    if not self.origin or not self.stride or self.leadingIcons == count then return end
+    -- Widen the ordinary centered spacer to shift the native host right by
+    -- half the leading span. Never inspect or reanchor native cells in combat.
+    local slots = count
+    if count > 0 and self.currentCount == 0 then slots = slots + 1 end
+    self.origin:SetWidth(1 + slots * self.stride)
+    self.leadingIcons = count
 end
 
 function Combat:Prepare(context)
     if InCombatLockdown() then return end
     if Suite.BuffSettings and Suite.BuffSettings.sliding then self.layoutPending = true; return end
     if Suite.CountActivity then Suite.CountActivity("buffPrepare") end
-    self.layoutPending, self.metadataDirty, self.suspended, self.leadingRows = nil, nil, nil, nil
+    self.layoutPending, self.metadataDirty, self.suspended, self.currentCount = nil, nil, nil, 0
     self.watchedNames, self.preparedRoster = nil, nil
     local previousFailures = self.failed
     self.failed, self.records, self.coverage, self.order, self.count = {}, {}, {}, {}, 0
@@ -608,7 +608,7 @@ function Combat:Prepare(context)
                 self.origin:SetSize(1, 1); self.origin:EnableMouse(false)
                 self.frame = CreateFrame("Frame", nil, UIParent, CLIP)
                 self.frame:SetFrameStrata("MEDIUM"); self.frame:Hide(); self.frame:EnableMouse(false)
-                self.frame:SetPoint("TOP", self.origin, "BOTTOM", 0, 1)
+                self.frame:SetPoint("TOP", self.origin, "TOPRIGHT", -0.5, 0)
             end
             local _, size = Suite.MissingBuffs:DisplayOptions()
             for _, descriptor in ipairs(descriptors) do

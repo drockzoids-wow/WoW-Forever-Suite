@@ -162,6 +162,52 @@ equal(#mail:List(), 1, "only same-ruleset alts appear while current character is
 equal(Find("Foreign"), nil, "other-region records stay outside mail list")
 equal(mail.frame, mail.book.frame, "mailbox opens the same Contacts shell")
 equal(mail.rows[1].name.textColor[2], 0.8, "class color in recorded contact row")
+do
+    local tooltip, roster, info = GameTooltip, GetProfessions, GetProfessionInfo
+    local row, alt = mail.rows[1], Suite.db.inventory.characters["Alt-2"]
+    local lines = {}
+    GameTooltip = {
+        SetOwner = function(self, owner) self.owner = owner end,
+        IsOwned = function(self, owner) return self.owner == owner end,
+        SetText = function(_, text) lines = { text } end,
+        AddLine = function(_, text) lines[#lines + 1] = text end,
+        AddDoubleLine = function(_, name, rank) lines[#lines + 1] = name .. " " .. rank end,
+        Show = function() end, Hide = function(self) self.owner = nil end,
+    }
+    row:OnEnter()
+    equal(lines[3], "Not recorded", "unseen alt is distinct from no skills")
+    alt.profile = { professions = {
+        { name = "Mining", skillLine = 186, rank = 125, maxRank = 150 },
+        { name = "Cooking", skillLine = 185, rank = 25, maxRank = 75 },
+    } }
+    mail.book.renderRows()
+    equal(lines[3], "Mining 125 / 150", "hover refresh uses saved character skills")
+    equal(#lines, 3, "compact profile excludes secondary profession")
+    alt.profile = nil
+    GetProfessions = function() return 4, 8, 9 end
+    GetProfessionInfo = function(id) return id == 4 and "Herbalism" or "Skinning", nil, id, 75 end
+    Fire("SKILL_LINES_CHANGED")
+    local original = row.entry
+    row.entry = Find("Zoids")
+    GetProfessionInfo = function() return "Mining", nil, {secret=true}, 75 end
+    mail:RecordPlayer()
+    row:OnEnter()
+    equal(lines[3], "Herbalism 4 / 75", "unreadable refresh preserves recorded rank")
+    equal(lines[4], "Skinning 8 / 75", "second primary rank")
+    equal(#lines, 4, "only two native primary slots")
+    GetProfessions = function() return nil, nil, 9 end
+    Fire("SKILL_LINES_CHANGED")
+    row:OnEnter()
+    equal(lines[3], "No primary professions", "unlearning clears recorded professions")
+    row.entry = { key = "guild:test", name = "Guild Friend" }
+    row:OnEnter()
+    equal(lines[3], "Unavailable for this player", "no guessed guild ranks")
+    mail.book.renderRows()
+    equal(lines[1], original.name, "rebound hovered row updates tooltip")
+    row:OnLeave()
+    equal(GameTooltip.owner, nil, "leaving contact dismisses tooltip")
+    GameTooltip, GetProfessions, GetProfessionInfo = tooltip, roster, info
+end
 equal(mail.search.fontFlags, "", "edit-box font supplies required flags")
 equal(mail.search.maxLetters, 240, "search includes bounded contact notes")
 equal(mail.book.use:GetParent(), mail.book.drawer, "recipient action is explicit in the shared details pane")
@@ -1011,7 +1057,8 @@ mail:Store("Guild Friend", "PvE", 110)
 local roster = {
     { name = "Zoids Ward", guid = player.guid, isSelf = true },
     { name = "Account Alt", guid = "Account-GUID", isSelf = false },
-    { name = "Guild Friend", guid = "Guild-GUID", isSelf = false, level = 40, classID = 8 },
+    { name = "Guild Friend", guid = "Guild-GUID", isSelf = false, level = 40, classID = 8,
+        profession2Name = "Tailoring", profession2Rank = 201 },
     { name = "Offline Member", guid = "Offline-GUID", isSelf = false, level = 20, classID = 8 },
     { name = { secret = true }, guid = "Secret-GUID", isSelf = false },
     { secret = true },
@@ -1039,6 +1086,14 @@ equal(#mail:ContactList(), 2, "guild includes offline members and deduplicates s
 equal(mail.rows[1].name.textColor[1], 0.2, "saved guild recipient uses observed class color in mailbox")
 equal(mail.rows[2].name.textColor[3], 0.9, "unsaved guild member uses native class color in mailbox")
 equal(Stored("Guild Friend").class, "MAGE", "existing saved guild contact learns observed class")
+do
+    local oldTip, line = GameTooltip
+    GameTooltip = { SetOwner = function() end, SetText = function() end, Show = function() end,
+        AddLine = function(_, text) line = text end }
+    mail.rows[1]:OnEnter()
+    equal(line, "Tailoring  201", "saved guild contact shows second slot without inventing a cap")
+    GameTooltip = oldTip
+end
 equal(mail.rows[1].remove, nil, "directory rows have no destructive roster action")
 equal(#mail:List(), 3, "live guild roster never seeds saved contacts")
 mail:EditContact()
@@ -1047,11 +1102,14 @@ do
     GetServerTime = function() return 100000 end
     Suite.db = Suite.InitializeDB(nil); Suite.db.mailHelper = true
     local club, members = 7, {1, 2}
+    local crafter = { name = "First Person", guid = "Crafter-1", isSelf = false,
+        profession1Name = "Mining", profession1Rank = 149, profession2Name = "Blacksmithing", profession2Rank = 123 }
     C_Club = {
         GetGuildClubId = function() return club end,
         GetClubInfo = function() return { name = club == 7 and "First Guild" or "Second Guild With A Long Name" } end,
         GetClubMembers = function() return members end,
         GetMemberInfo = function(_, id)
+            if club == 7 and id == 2 then return crafter end
             return { name = id == 1 and "Shared Member" or club == 7 and "First Person" or "Second Person", isSelf = false }
         end,
     }
@@ -1060,7 +1118,33 @@ do
     local parent = directory.navigation.rows[3]
     equal(parent.entry.id, "guild", "guild sidebar parent")
     equal(parent.toggle:IsShown(), false, "single guild needs no disclosure")
+    local function Skills() return mail:ContactList("guild", "First")[1].guildSkills end
+    equal(Skills()[1].rank, 149, "guild captures first profession")
+    equal(Skills()[2].rank, 123, "guild captures second profession")
+    crafter.profession1Rank, crafter.profession2Rank = 150, { secret = true }
+    members = {1, 2, 3}
+    members[3] = { secret = true }
+    mail:ReadGuild()
+    equal(Skills()[1].rank, 150, "partial roster refreshes readable rank")
+    equal(Skills()[2].rank, 123, "secret rank retains last observation")
+    members = {1, 2}
+    crafter.profession1Name, crafter.profession2Name = "Herbalism", nil
+    crafter.profession1Rank = nil
+    mail:ReadGuild()
+    equal(Skills()[1].rank, nil, "changed profession cannot inherit unrelated rank")
+    crafter.profession1Rank = 42
+    mail:ReadGuild()
+    crafter.profession1Name, crafter.profession1Rank = nil, nil
     Suite.db = Suite.InitializeDB(Suite.db)
+    mail:ReadGuild()
+    equal(Skills()[1].rank, 42, "offline roster with no professions preserves ranks after reload")
+    equal(Skills()[2].name, "Blacksmithing", "unavailable slot survives multiple roster updates")
+    crafter.guid = "Crafter-2"
+    local previous = Suite.Copy(Suite.db.mailContacts.guilds)
+    mail:ReadGuild()
+    equal(Skills(), nil, "same name with new GUID does not inherit skills")
+    Suite.db.mailContacts.guilds = previous
+    crafter.guid = "Crafter-1"
     local originalGUID = player.guid
     player.guid, club = "Player-110-2", 8
     mail:ReadGuild(); mail:RefreshBook()
@@ -1076,6 +1160,7 @@ do
     equal(directory.rows[3].entry, nil, "unrelated members are filtered")
     directory.search:SetText("First")
     equal(directory.rows[1].entry.name, "First Person", "search within cached guild")
+    equal(directory.rows[1].entry.guildSkills[2].rank, 123, "cached guild child retains ranks across characters")
     directory.rows[1].OnClick()
     equal(SendMailNameEditBox:GetText(), "First Person", "cached member addresses native mail")
     equal(SendMailSubjectEditBox:GetText(), "Guild mail", "child keeps guild subject")

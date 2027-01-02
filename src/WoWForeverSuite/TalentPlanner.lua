@@ -393,7 +393,7 @@ local function SameRanks(old, model)
     return true
 end
 
-function Planner:Refresh()
+function Planner:Refresh(splitPaint)
     if InCombatLockdown() then return end
     if not self:Enabled() then if self.root then self.root:Hide() end; return end
     if not self.root then self:Attach() end
@@ -429,12 +429,21 @@ function Planner:Refresh()
     end
     self.model = model
     if changed then self:RestoreGuide() end
+    if splitPaint and not self.expanded then
+        self:Queue("FirstPaint")
+        return
+    end
+    self:PaintPlanner()
+end
+
+function Planner:PaintPlanner()
     self.launcher:Show(); self.panel:SetShown(self.expanded == true)
     self:Render()
 end
 function Planner:Queue(reason)
     if not self:Enabled() or InCombatLockdown() then return end
     if self.timer then
+        self.paintOnly = nil
         if Suite.CountActivity then Suite.CountActivity("talentQueueMerged") end
         return
     end
@@ -444,25 +453,34 @@ function Planner:Queue(reason)
         if Suite.CountActivity then Suite.CountActivity("talentHiddenSkip") end
         return
     end
-    self.timer = C_Timer.NewTimer(reason == "SPELL_DATA_LOAD_RESULT" and 0.15 or 0.05, function()
+    self.paintOnly = reason == "FirstPaint"
+    local stage = reason == "BuildNext" or reason == "FirstPaint"
+    self.timer = C_Timer.NewTimer(stage and 0.01 or reason == "SPELL_DATA_LOAD_RESULT" and 0.15 or 0.05, function()
         self.timer = nil
-        if self.host and Read(self.host.IsVisible, self.host) == false then
+        if InCombatLockdown() or not self:Enabled() then return end
+        local current = self.host or self.showHost
+        if current and Read(current.IsVisible, current) == false then
             if Suite.CountActivity then Suite.CountActivity("talentHiddenAfterQueue") end
             return
         end
         -- Split the first protected UI build from the live tree read and
         -- rendering. The normal queue cancels on hide, combat or disable.
         if not self.root and not InCombatLockdown() and self:Enabled() then
-            self:Attach()
+            local root, library, editor = self.buildRoot, self.libraryBuilt, self.editorBuilt
+            self:Attach(true)
             if self.root then
                 if Suite.CountActivity then Suite.CountActivity("talentBuildSplit") end
                 self:Queue("AfterBuild")
-                return
+            elseif self.buildRoot and (self.buildRoot ~= root or self.libraryBuilt ~= library or self.editorBuilt ~= editor) then
+                self:Queue("BuildNext")
             end
             return
         end
         if Suite.CountActivity then Suite.CountActivity("talentRefresh_" .. (reason or "Show")) end
-        self:Refresh()
+        if self.paintOnly and self.model then
+            self.paintOnly = nil
+            self:PaintPlanner()
+        else self:Refresh(reason == "AfterBuild") end
     end)
 end
 function Planner:Apply()

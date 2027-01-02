@@ -449,6 +449,163 @@ end
 local progressManagerMethods = { "UpdateBarsShown", "CheckForLayoutChange", "UpdateBarVisuals" }
 local progressContainerMethods = { "UpdateDividers", "SetShownBar", "ApplyPendingBarToShow", "ResizeContainerBars" }
 
+local function RemainingAmount(amount)
+    local number = PublicCall(BreakUpLargeNumbers, amount) or tostring(amount)
+    return "|cffffb347" .. number .. "|r"
+end
+
+local function ReputationDetail(bar, text)
+    local api = C_Reputation
+    local data = Read(api, "table") and PublicCall(api.GetWatchedFactionData)
+    if not Read(data, "table") or not Positive(data.factionID) or not Read(bar.factionID, "number")
+        or data.factionID ~= bar.factionID or not Read(bar.friendshipID, "number") or bar.friendshipID ~= 0 then return end
+    local rank, low, high, standing = data.reaction, data.currentReactionThreshold, data.nextReactionThreshold, data.currentStanding
+    if not Positive(rank) or rank >= 8 or rank % 1 ~= 0 or not Read(low, "number") or not Read(high, "number")
+        or not Read(standing, "number") or not (low <= standing and standing < high and high - low <= 2147483647) then return end
+    -- SetBarText runs before Blizzard stores the new value/max. Match the native
+    -- range so special tracks and a changing watched faction keep their own text.
+    local value, maximum = standing - low, high - low
+    local range = (" %d / %d"):format(value, maximum)
+    if text:sub(-#range) ~= range then return end
+    local nextRank = _G["FACTION_STANDING_LABEL" .. (rank + 1)]
+    if not Read(nextRank, "string") or nextRank == "" then return end
+    local left = RemainingAmount(high - standing)
+    local percent = math.floor(value * 100 / maximum)
+    return (" (%s to %s) - %d%% Complete"):format(left, nextRank, percent), (" (%d%%)"):format(percent)
+end
+
+local function ExperienceDetail()
+    local value, maximum = PublicCall(UnitXP, "player"), PublicCall(UnitXPMax, "player")
+    if not Positive(maximum) then return end
+    local rested = Suite.CharacterDashboard:LiveRestedLabel(maximum)
+    local suffix = rested and " - " .. rested:gsub(" rested", " Rested")
+    if not Read(value, "number") or not (value >= 0 and value <= maximum) then return suffix end
+    local left = RemainingAmount(maximum - value)
+    return (" (%s remaining)"):format(left) .. (suffix or ""), suffix
+end
+
+local function SeasonRank()
+    -- Camelot's PvPRankFrame tracks Rank Points separately from spendable Honor.
+    if not Read(C_MajorFactions, "table") then return end
+    local info = PublicCall(C_MajorFactions.GetMajorFactionProgressionInfo, 2800)
+    local rank = Read(info, "table") and info.renownLevel
+    if not Read(rank, "number") or not (rank >= 0 and rank <= 14 and rank % 1 == 0) then return end
+    local title = PVP_RANK_0_NAME
+    if rank > 0 then
+        local first = Read(Enum, "table") and Read(Enum.PvPRanks, "table") and Enum.PvPRanks.Rank_1
+        local faction, sex = PublicCall(UnitFactionGroup, "player"), PublicCall(UnitSex, "player")
+        if not Positive(first) or (faction ~= "Alliance" and faction ~= "Horde") or not Positive(sex) then return end
+        local key = ("PVP_RANK_%d_%d"):format(first + rank - 1, faction == "Alliance" and 1 or 0)
+        title = PublicCall(GetText, key, sex)
+        if title == key then return end
+    end
+    if Read(title, "string") and title ~= "" then return (" - Rank %d (%s)"):format(rank, title) end
+end
+
+local function HonorDetail(value, maximum)
+    if not Positive(maximum) or not Read(value, "number") or not (value >= 0 and value < math.huge) then return end
+    local remaining = math.max(0, maximum - value)
+    local left = RemainingAmount(remaining)
+    local percent = math.floor(math.min(value, maximum) * 100 / maximum)
+    return (" (%s to cap) - %d%% Complete"):format(left, percent), (" (%s left) - %d%%"):format(left, percent), SeasonRank()
+end
+
+local function FitProgressLabel(bar, label, current, base, detail, compact, rank)
+    if detail then
+        local width = PublicCall(bar.GetWidth, bar)
+        local function Fit(suffix, requireMeasurement)
+            local result = base .. suffix
+            if result ~= current then label:SetText(result); current = result end
+            local used = requireMeasurement and PublicCall(label.GetUnboundedStringWidth, label)
+                or PublicCall(label.GetStringWidth, label)
+            if requireMeasurement and not (Positive(width) and Positive(used)) then return end
+            if Positive(width) and Positive(used) and used > width - 4 then return end
+            return result
+        end
+        local fitted = (rank and Fit(detail .. rank, true)) or Fit(detail) or (compact and Fit(compact))
+        if fitted then return fitted end
+    end
+    if current ~= base then label:SetText(base) end
+end
+
+local function UpdateProgressLabel(panel)
+    local bar = panel.labelBar
+    if not Usable(bar) or not Usable(bar.OverlayFrame) then return end
+    local label = bar.OverlayFrame.Text
+    if not Usable(label) or type(label.SetText) ~= "function" then return end
+    if InCombatLockdown() and not (Unprotected(bar) and Unprotected(bar.OverlayFrame) and Unprotected(label)) then
+        Skin:Queue()
+        return
+    end
+    local current = PublicCall(label.GetText, label)
+    if not Read(current, "string") or current == "" then return end
+    local base = current == panel.decorated and panel.original or current
+    panel.original, panel.decorated = nil, nil
+    local detail, compact, rank
+    if panel.active and Enabled("statusBarSkin") and PublicCall(bar.IsShown, bar) == true then
+        if panel.labelKind == "Experience" then
+            detail, compact = ExperienceDetail()
+        elseif panel.labelKind == "Honor" then
+            detail, compact, rank = HonorDetail(PublicCall(UnitHonor, "player"), PublicCall(UnitHonorMax, "player"))
+        else
+            detail, compact = ReputationDetail(bar, base)
+        end
+    end
+    panel.decorated = FitProgressLabel(bar, label, current, base, detail, compact, rank)
+    if panel.decorated then panel.original = base end
+end
+
+local progressOwner
+local function HideProgressTip(bar)
+    if progressOwner ~= bar then return end
+    progressOwner = nil
+    if Usable(GameTooltip) and PublicCall(GameTooltip.IsOwned, GameTooltip, bar) then GameTooltip:Hide() end
+end
+
+local function ProgressTip(bar, kind, value, maximum)
+    local tip = GameTooltip
+    if not Usable(tip) or not Positive(maximum) or not Read(value, "number")
+        or not (value >= 0 and value <= maximum) then return end
+    -- Blizzard anchors the XP tooltip to UIParent. Keep its rest bonus and banked XP lines.
+    local existing = PublicCall(tip.IsShown, tip)
+    if existing == false then
+        tip:SetOwner(bar, "ANCHOR_TOP")
+        progressOwner = bar
+        tip:SetText(kind)
+    elseif not existing or (kind ~= "Experience" and not PublicCall(tip.IsOwned, tip, bar)) then
+        return
+    end
+    local left = maximum - value
+    local remaining = PublicCall(BreakUpLargeNumbers, left) or tostring(left)
+    local target = kind == "Experience" and "to level" or kind == "Honor" and "to cap" or "to next standing"
+    local progress = left == 0 and "100% (max)" or ("%s %s"):format(remaining, target)
+    if left > 0 and (kind ~= "Experience" or not existing) then
+        progress = ("%d%% · %s"):format(math.floor(value * 100 / maximum), progress)
+    end
+    tip:AddLine(progress, 1, 1, 1)
+    if kind == "Experience" then
+        local rested = Suite.CharacterDashboard:LiveRestedLabel(maximum)
+        if rested then tip:AddLine(rested, 0.41, 0.84, 0.75) end
+    end
+    tip:Show()
+end
+
+local function WatchProgressTip(bar, kind, panel)
+    if type(bar.HookScript) ~= "function" then return end
+    bar:HookScript("OnEnter", function()
+        if not Enabled("statusBarSkin") or not panel.active or not Usable(bar) then return end
+        if kind == "Experience" then
+            ProgressTip(bar, kind, PublicCall(UnitXP, "player"), PublicCall(UnitXPMax, "player"))
+        elseif kind == "Reputation" then
+            ProgressTip(bar, kind, bar.value, bar.max)
+        else
+            ProgressTip(bar, kind, PublicCall(UnitHonor, "player"), PublicCall(UnitHonorMax, "player"))
+        end
+    end)
+    bar:HookScript("OnLeave", HideProgressTip)
+    bar:HookScript("OnHide", HideProgressTip)
+end
+
 function Skin:StatusBars(pass, honorSlot)
     local manager, info = StatusTrackingBarManager, StatusTrackingBarInfo
     if not Usable(manager) or not Read(manager.barContainers, "table")
@@ -474,6 +631,20 @@ function Skin:StatusBars(pass, honorSlot)
                         if self:Suppress(bar.StatusBar.Background, "VertexColor", "statusBarSkin", pass) then
                             -- Native fill atlases, values, rested prediction, text and gain animations remain native.
                             self:Panel(bar.StatusBar, "statusBarSkin", pass, false, bar)
+                            local panel = self.panels[bar.StatusBar]
+                            if panel and not panel.tipHooked then
+                                panel.tipHooked = true
+                                WatchProgressTip(bar, name, panel)
+                                if type(bar.SetBarText) == "function" and type(hooksecurefunc) == "function" then
+                                    panel.labelBar, panel.labelKind = bar, name
+                                    hooksecurefunc(bar, "SetBarText", function()
+                                        if panel.active and Enabled("statusBarSkin") then UpdateProgressLabel(panel) end
+                                    end)
+                                end
+                                if name == "Experience" and Usable(bar.ExhaustionTick) then
+                                    WatchProgressTip(bar.ExhaustionTick, name, panel)
+                                end
+                            end
                             styled[#styled + 1] = bar
                             if Suite.IsReadable(shown) and bar == shown then skinnedShown = true end
                         end
@@ -483,7 +654,11 @@ function Skin:StatusBars(pass, honorSlot)
             local customSize = (skinnedShown or container == honorSlot) and self:Dimensions(container, pass)
             -- Restore native size before placing dividers, including when this slot switches to another bar type.
             if not customSize and self.properties[container] then Restore(self.properties[container]) end
-            for _, bar in ipairs(styled) do self:Progress(bar, pass, customSize) end
+            for _, bar in ipairs(styled) do
+                self:Progress(bar, pass, customSize)
+                local panel = self.panels[bar.StatusBar]
+                if panel and panel.labelBar then UpdateProgressLabel(panel) end
+            end
             if skinnedShown then
                 self:Suppress(container.BarFrameTexture, "VertexColor", "statusBarSkin", pass)
                 self:Dividers(container, "statusBarSkin", pass, true)
@@ -553,9 +728,15 @@ function Skin:UpdateHonorValue()
     end
     bar:SetMinMaxValues(0, currency.maxQuantity)
     bar:SetValue(math.min(currency.quantity, currency.maxQuantity))
+    bar.balance, bar.cap = currency.quantity, currency.maxQuantity
     local name = Read(currency.name, "string") and currency.name ~= "" and currency.name or "Honor"
     local values = Enabled("progressBarValues") or bar.honorHovered
-    bar.text:SetText(values and ("%s  %d / %d"):format(name, currency.quantity, currency.maxQuantity) or name)
+    if values then
+        local base = ("%s %d / %d"):format(name, bar.balance, bar.cap)
+        FitProgressLabel(bar, bar.text, nil, base, HonorDetail(bar.balance, bar.cap))
+    else
+        bar.text:SetText(name)
+    end
     if bar.honorAnchor then bar:Show() end
 end
 
@@ -576,8 +757,13 @@ function Skin:Honor(pass, anchor, above, slot)
         bar.text:SetPoint("CENTER")
         bar:EnableMouse(true)
         if bar.SetMouseClickEnabled then bar:SetMouseClickEnabled(false) end
-        bar:SetScript("OnEnter", function() bar.honorHovered = true; self:UpdateHonorValue() end)
-        bar:SetScript("OnLeave", function() bar.honorHovered = nil; self:UpdateHonorValue() end)
+        bar:SetScript("OnEnter", function()
+            bar.honorHovered = true
+            self:UpdateHonorValue()
+            if bar:IsShown() then ProgressTip(bar, "Honor", bar.balance, bar.cap) end
+        end)
+        bar:SetScript("OnLeave", function() HideProgressTip(bar); bar.honorHovered = nil; self:UpdateHonorValue() end)
+        bar:SetScript("OnHide", function() HideProgressTip(bar); bar.honorHovered = nil end)
     end
     local width, height = self:Options()
     local sizeAnchor = anchor == MainActionBar and slot or anchor
@@ -661,6 +847,7 @@ function Skin:Finish(pass)
     for _, record in pairs(self.panels) do
         if record.seen ~= pass then
             record.active, record.hovered, record.pressed = nil, nil, nil
+            if record.decorated then UpdateProgressLabel(record) end
             for _, texture in ipairs(record.textures) do if Usable(texture) then texture:Hide() end end
             for _, texture in ipairs(record.segments or {}) do if Usable(texture) then texture:Hide() end end
         end
@@ -724,12 +911,29 @@ function Skin:Apply()
                         self.loggingOut = true
                         self:Cancel()
                         self:ValuesSetting()
+                    elseif event == "UPDATE_EXHAUSTION" or event == "TRAIT_CONFIG_UPDATED" then
+                        for _, panel in pairs(self.panels) do
+                            if panel.active and panel.labelKind == "Experience" then UpdateProgressLabel(panel) end
+                        end
+                    elseif event == "UPDATE_FACTION" or event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" then
+                        for _, panel in pairs(self.panels) do
+                            if panel.active and panel.labelKind == "Honor" then UpdateProgressLabel(panel) end
+                        end
+                        if self.honorBar and Enabled("maxLevelHonorBar") then self:UpdateHonorValue() end
                     elseif event == "CURRENCY_DISPLAY_UPDATE" or event == "HONOR_XP_UPDATE" then
                         if self.honorBar then self:UpdateHonorValue() else self:Queue() end
                     else self:Queue() end
                 end)
             end
             self.events:RegisterEvent("PLAYER_LOGOUT")
+            if Enabled("statusBarSkin") or Enabled("maxLevelHonorBar") then
+                self.events:RegisterEvent("UPDATE_FACTION")
+                self.events:RegisterEvent("MAJOR_FACTION_RENOWN_LEVEL_CHANGED")
+            end
+            if Enabled("statusBarSkin") then
+                self.events:RegisterEvent("UPDATE_EXHAUSTION")
+                self.events:RegisterEvent("TRAIT_CONFIG_UPDATED")
+            end
             if AnyEnabled() then
                 for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED" }) do self.events:RegisterEvent(event) end
             end

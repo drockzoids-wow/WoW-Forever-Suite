@@ -530,6 +530,18 @@ do
     Suite.Windows:Schedule(nativeHeader)
     equal(nativeHeader.queued, nil, "combined bag can reuse unchanged header on rediscovery")
     equal(nativeHeader.headerTimer, verification, "combined bag keeps a trailing check")
+    GetTime = function() return 60 end
+    Suite.Windows:Schedule(nativeHeader, "Child", "Point", true)
+    equal(nativeHeader.queued, nil, "verified child geometry coalesces even after an idle interval")
+    equal(nativeHeader.headerTimer, verification, "repeated placements cannot postpone a pending verification")
+    Suite.Windows:Schedule(nativeHeader, "Child", "Hide")
+    local hide = nativeHeader.hideTimer
+    equal(type(hide), "table", "a combined child hide briefly defers free header space")
+    Suite.Windows:Schedule(nativeHeader, "Child", "Hide")
+    equal(nativeHeader.hideTimer, hide, "child hides share one delayed walk")
+    Suite.Windows:Schedule(nativeHeader, "Child", "Show")
+    equal(hide.cancelled, true, "returning controls cancel the hide walk")
+    equal(nativeHeader.queued, true, "newly visible controls force an immediate layout")
     nativeHeader.name = oldName
     Suite.Windows:Schedule(nativeHeader, "Child")
     equal(nativeHeader.queued, true, "a changed child bypasses the parent cache")
@@ -986,9 +998,13 @@ do
     C_Container = originalContainer
 
     local recycled = Frame()
+    recycled:Show()
     recycled.SetItemButtonQuality = function() end -- A mixin copied before hooks were installed.
     SetItemButtonQuality(recycled, 2, "better")
     local record = Suite.Items.buttons[recycled]
+    equal(record.qualityPending, true, "world entry defers nonessential quality callbacks")
+    FlushTimers()
+    Suite.Items.worldUntil = nil
     equal(record.level.text, 20, "equippable gear retains its icon level")
     recycled:SetItemButtonQuality(2, "rawFish")
     equal(record.level.text, "", "reusing a gear button for a reagent clears its old level")
@@ -1163,6 +1179,35 @@ do
         FlushTimers()
         equal(record.level.text, 28, "merged bag pass reads current instance data")
         Suite.Items.sortAt = nil
+        local kind = record.windowKind
+        record.windowKind, record.qualityTime = nil, nil
+        bagButton:SetItemButtonQuality(2, "better")
+        bagButton:SetItemButtonQuality(2, "better")
+        equal(record.qualityPending, true, "resolved bag slot folds repeat quality callbacks before discovery")
+        FlushTimers()
+        record.windowKind = kind
+        Suite.Inventory:QueueRead(function() end)
+        for i = 1, 32 do Suite.Items.events:OnEvent("BAG_UPDATE", 0) end
+        Suite.Items.events:OnEvent("BAG_UPDATE_DELAYED")
+        currentLevel = 29
+        FlushTimers()
+        equal(record.level.text, 28, "large pass sharing an inventory frame yields once")
+        FlushTimers()
+        equal(record.level.text, 29, "staggered label reads the live item")
+        Suite.Items.events:OnEvent("MERCHANT_SHOW")
+        first = bagReads
+        ContainerFrameCombinedBags:UpdateItems()
+        for i = 1, 20 do bagButton:SetItemButtonQuality(2, "better") end
+        equal(bagReads, first, "merchant opening coalesces quality hooks")
+        Suite.Items.events:OnEvent("BAG_UPDATE", 0)
+        Suite.Items.events:OnEvent("BAG_UPDATE", 0)
+        FlushTimers()
+        equal(bagReads, first, "an unsettled burst waits one bounded tick")
+        currentLevel = 31
+        FlushTimers()
+        equal(record.level.text, 31, "missing delayed notification still recovers the live slot")
+        Suite.Items.events:OnEvent("MERCHANT_CLOSED")
+        currentLevel = 28
         C_Container.GetContainerItemInfo, GetTime = priorInfo, priorTime
     end
     link = "rawFish"
@@ -1281,6 +1326,19 @@ do
     EnumerateFrames = function(previous) if not previous then return equipped end end
     Suite.Items:ScanVisible()
     equal(Suite.Items.buttons[equipped].level.text, 31, "equipment slots resolve their actual item instance")
+    currentLevel = 32
+    Suite.Items.events:OnEvent("PLAYER_EQUIPMENT_CHANGED", 17)
+    FlushTimers()
+    equal(Suite.Items.buttons[equipped].level.text, 31, "off-hand change skips unchanged main hand")
+    Suite.Items.events:OnEvent("PLAYER_EQUIPMENT_CHANGED", 16)
+    Suite.Items.events:OnEvent("BAG_UPDATE", 0)
+    Suite.Items.events:OnEvent("BAG_UPDATE_DELAYED")
+    FlushTimers()
+    equal(Suite.Items.buttons[equipped].level.text, 32, "bag work still refreshes the changed equipped instance")
+    currentLevel = 33
+    Suite.Items.events:OnEvent("PLAYER_EQUIPMENT_CHANGED", { secret = true })
+    FlushTimers()
+    equal(Suite.Items.buttons[equipped].level.text, 33, "unknown equipment events retain full refresh fallback")
     link = nil
     Suite.Items:Refresh()
     equal(Suite.Items.buttons[equipped].level.text, "", "unequipping clears the instance level")
@@ -1301,6 +1359,41 @@ do
     generic:SetItemButtonQuality(2, "better")
     equal(Suite.Items.buttons[generic].level.text, 20, "nil generic getter falls back to the supplied current item")
 
+    do
+        local module, oldTime = Suite.Items, GetTime
+        local original, list, reads = module.buttons, {}, 0
+        module.buttons = {}
+        GetTime = function() return 1001 end
+        for index = 1, 60 do
+            local button = Frame()
+            button:Show()
+            button.GetItemLink = function() reads = reads + 1; return "better" end
+            button.SetItemButtonQuality = function() end
+            module:Track(button, nil, false, true)
+            list[index] = button
+        end
+        module:Refresh()
+        equal(reads, 24, "the first large label pass respects its button budget")
+        FlushTimers()
+        equal(reads, 48, "the continuation has the same budget")
+        FlushTimers()
+        equal(reads, 60, "every visible label is eventually resolved")
+        equal(module.batchTimer, nil, "batch timers stop when the queue empties")
+        reads = 0
+        for index = 1, 500 do list[1]:SetItemButtonQuality(2, "better") end
+        equal(reads, 64, "generic quality floods have a per-frame limit")
+        list[1].GetItemLink = function() return "rawFish" end
+        FlushTimers()
+        equal(module.buttons[list[1]].level.text, "", "settlement uses the current item on a recycled button")
+        module:Refresh()
+        equal(module.batchTimer ~= nil, true, "a large refresh schedules follow-up work")
+        Suite.db.itemLevels = false; module:Apply()
+        equal(module.batchTimer, nil, "disabling item levels cancels outstanding batches")
+        FlushTimers()
+        module.buttons, GetTime, Suite.db.itemLevels = original, oldTime, true
+        module.wasEnabled = true
+        module:Apply()
+    end
     -- The first queued event must not swallow a later ADDON_LOADED discovery.
     local discovered = Frame()
     discovered.GetItemLink, discovered.SetItemButtonQuality = function() return "better" end, function() end

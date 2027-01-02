@@ -1,5 +1,29 @@
 # Forever Suite feature plan
 
+## 1.0.48 release candidate
+
+What's New links to town boat timers, per-character tracker restoration, progress bar details, profession tooltips in Contacts and class-specific Auto-thanks messages. Keep audio recovery, reminder fixes and performance work in the changelog. Temporary profiling is excluded from the release.
+
+## 1.0.48 development
+
+For r34, keep Follow Windows audio device optional and event driven. Skip startup recovery on System Default. Refresh once 750 ms after the last output notice even when voice IDs match. Ignore notifications during the restart and for two seconds from the request. Preserve forced Sync now, the r32 bag changes and both profilers. Compare output signals only during profiling.
+
+Remember tracker collapse retains the existing per-character choice. On login or reload, a saved minimized choice can hide the expanded native frame and display a Suite + beside its native anchor. Releasing this view shows the tracker after combat if necessary. Keep native state, placement and section controls under Blizzard ownership.
+
+Keep combat-heavy leveling as the main performance test. Combine repeated item labels, merchant refreshes and combined-bag header work. Preserve live item checks and defer unfinished Talent Builds setup across combat. The r32 timing and memory tools remain development-only. Use a 250 ms opening delay and skip recently settled unchanged bag visits for up to one minute. Coalesce routine inventory work during the first 350 ms after a native request. Check which combined bag controls trigger inspections. Prioritize the loading frame and repeated combined bag header inspections. Let routine entry reads yield once, keep bank captures prompt, and resolve Auto Open from fresh slots after shared entry work. Verify stable header children against current geometry and retain a trailing live check. Camping reuses current stack totals from complete supply reads before Auto Open runs. Large bursts can yield one label pass when inventory reads overlap. Compare equipment refreshes, inventory work around bursts, and the first and subsequent planner openings. Start with a 64-callback threshold per frame, 24 buttons per batch and a 350 ms settling period for routine world-entry inventory work. Check these limits against in-game label latency and frame times. Reuse unchanged talent comparisons and marks, and stage the initial editor and automatic training window across frames.
+
+Append XP remaining to level and live rested XP to the existing skinned XP label. Measure rest in current levels and mark (max) when full. Use bright golden orange for the remaining number on XP, reputation and Honor bars, including the separate Suite Honor bar. Put completion after the next standing or Honor cap. Append the current PvP rank and title only when the full Honor line fits. Keep the existing Always show values behavior and hover details. On narrow bars prioritize rested XP, shorten reputation to a percentage and abbreviate Honor. Preserve the original label when an addition cannot fit. No extra settings.
+
+Missing Buffs can label the active spell in a multi-choice cast macro whose conditions depend only on learned spells. A different reminder choice does not borrow that shortcut.
+
+Missing Buffs uses a single horizontal row for all classes. With combat reminders enabled, weapon hands come first, followed by spells. Existing visibility preferences still apply.
+
+Hover a player in Contacts or Send Mail to see the last recorded primary professions. Alts show ranks and trained caps. Guild members show ranks when available, including while offline, using the last readable roster data. A missing guild slot may also mean an unlearned profession, so treat these as historical observations. Distinguish unknown ranks, unrecorded alts and unavailable player data.
+
+Auto-thanks remains silent in combat, including after combat ends. Reply only to newly added eligible buffs. Use known Mark of the Wild and Gift of the Wild rank IDs as a fallback when the localized name lookup misses. Keep refreshes silent and preserve both cooldowns.
+
+Keep the published 1.0.47 news until the next release. Restore temporary diagnostics and r27. Add an optional combined session for low-level play, with level, trainer, quest, combat, loot, merchant and bank coverage and bag opens split by sorting preference. Preserve the two separate profiler commands, existing compressed counters and hitch history. Do not change player preferences for a test.
+
 ## Food and drink restocking
 
 Keep carried manual selections first. Automatic FS Drink switches to usable mage water even while the previous drink remains stocked. Automatic FS Food prefers XP food until Well Fed is active, then uses available mage food. Without mage food, keep the existing ranking. Buff expiry restores XP priority. Preserve existing fallback choices and macro slots.
@@ -14,7 +38,7 @@ Add a default-off Comprehend Scroll bag shortcut under Professions. It shares th
 
 Low bag space alert ranks eligible gray and white stacks by total vendor value. Shift-left-click destroys only the cheapest stack without a Suite confirmation. Plain clicks do nothing. Right-click still blacklists the item type. Scroll the tooltip for additional stacks.
 
-Chat adds optional auto-thanks, independent of styling, history and buff reminders. For new class buffs from passersby, automatically whisper a short thank-you, then randomly /thank, /love or /cheer that caster. Keep caster names, spell names, ranks and links out of the whisper body. Preserve the autoThanks profile flag. Each of 15 themes has ten jokes. Emphasize what the buff just changed or what the player can finally do. Shared lines should convey the immediate boost without assuming a particular class. Draw five themed messages for every shared line from a pool of 32. Skip combat, uncertain identities and both home and instance group members. Limit attempts to once per caster per ten minutes and once overall per five seconds during the session.
+Chat adds optional auto-thanks, independent of styling, history and buff reminders. For new class buffs from passersby, automatically whisper a short thank-you, then randomly /thank, /love or /cheer that caster. Keep caster names, spell names, ranks and links out of the whisper body. Preserve the autoThanks profile flag. Each of 15 themes has ten shared jokes and two personalized lines per player class. Lead each six-response rotation with a joke about the receiving character and the buff. Avoid claims about nearby enemies, current location or quest progress. Emphasize what the buff just changed or what the player can finally do. Shared lines should convey the immediate boost without assuming a particular class. Draw five themed messages for every shared line from a pool of 32. Skip combat, uncertain identities and both home and instance group members. Limit attempts to once per caster per ten minutes and once overall per five seconds during the session.
 
 For r27, keep automatic sorting enabled for comparison. Time requests, flag quiet reopenings and distinguish loot, equipment, ordinary opening and merchant activity near large bursts. Keep both profiling modes. Combine repeated bag quality reads, share confirmed item-load checks and reuse stable combined-bag header geometry. Preserve live equipment levels, keep rules, cursor safety and native menus.
 
@@ -222,6 +246,10 @@ Show the next tram throughout the Deeprun Tram zone, using the nearer station an
 Show the shared countdown only on the boarding arms at Orgrimmar, Undercity and Grom'gol. If the bar stays hidden, hover over the nearby zeppelin master. Shift-click at arrival to correct the route until reload.
 
 ### Boat arrival timer
+
+With Transport timers enabled, the optional **Show all boats in town** setting displays every local route in a stack throughout a port town. Auberdine shows Menethil Harbor, Stormwind and Rut’theran Village in pier order. Menethil Harbor and Valanaar each show two destinations. Stormwind City, Darnassus and Rut’theran Village each show the Auberdine boat. Exclude the rest of Teldrassil. Drag any row to move the stack and Shift-click a row on arrival to correct only that route.
+
+Default behavior with the town option off follows.
 
 Show the destination and countdown as the player approaches the berth. At Auberdine, wait until the player leaves the shared intersection. Facing out from town, the left branch serves Menethil Harbor, the right serves Rut’theran Village and straight ahead serves Stormwind. Shift-click at arrival to correct that route until reload. No channel traffic or other addon required.
 
@@ -2819,7 +2847,7 @@ Tests load Lua modules from the real TOC. Check Core/TOC version agreement, dupl
 
 The October 10 request adds **Windows → Sort bags on opening**, reached directly through `/wfs bags`. Its saved preference starts off and works independently of Window tools and Bank snapshots. Reuse the sixth row of Windows; keep fourteen sidebar tabs and existing native header/title/sort-button behavior.
 
-Listen to Blizzard's ContainerFrame.OpenBag/CloseBag callbacks for numbered and combined bags. Use a single cancellable next-frame worker to coalesce all carried bags opened together into one `C_Container.SortBags()` request. No new item-sorting algorithm, item scans, bag-flag/direction changes or bank sorting. The native action owns sorting rules and exclusions. A visit lasts until all carried bags close; opening another bag or receiving BAG_UPDATE during that visit must not repeat the request. Enable with bags already shown arms the next visit rather than rearranging the current one. Missing/unreadable/forbidden frame data or missing sort/cursor capabilities skip work safely; a held or unreadable cursor item skips that opening without clearing the cursor.
+Listen to Blizzard's ContainerFrame.OpenBag/CloseBag callbacks for numbered and combined bags. Use a single cancellable 250 ms timer to coalesce all carried bags opened together into one `C_Container.SortBags()` request. No new item-sorting algorithm, item scans, bag-flag/direction changes or bank sorting. The native action owns sorting rules and exclusions. A visit lasts until all carried bags close; opening another bag or receiving BAG_UPDATE during that visit must not repeat the request. Enable with bags already shown arms the next visit rather than rearranging the current one. Missing/unreadable/forbidden frame data or missing sort/cursor capabilities skip work safely; a held or unreadable cursor item skips that opening without clearing the cursor.
 
 Active combat openings wait until combat ends and only run while carried bags remain open. Close, disable and world change cancel pending work; stale timer callbacks cannot target a later visit. First event-frame construction and callback registration wait outside combat. No idle updater, permanent native hooks, protected widget mutation or native function replacement.
 

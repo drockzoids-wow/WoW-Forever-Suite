@@ -600,6 +600,8 @@ function Items:Scan(pass)
         -- All consumers in one synchronous batch see the same pending flags.
         -- Only complete results may outlive the batch as cached rows.
         pass.supplies = snapshot
+        -- Borrow the current locations only within this synchronous read pass.
+        if complete and reader then pass.supplyFirst = first end
         if complete then
             -- Never retire requests on a partial view of the bags.
             for id in pairs(self.requested) do

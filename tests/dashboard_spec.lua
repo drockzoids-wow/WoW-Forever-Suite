@@ -344,6 +344,20 @@ do
         GetEntryInfo = function(_, id) return { definitionID = id + 1000 } end,
         GetDefinitionInfo = function(id) return { spellID = id == 1801 and 1225478 or 429959 } end,
     }
+    restedXP = 87000
+    equal(dashboard:LiveRestedLabel(xpMax), "87% rested", "rest uses a level as the denominator")
+    restedXP = 149999
+    equal(dashboard:LiveRestedLabel(xpMax), "149% rested", "almost full is not max")
+    restedXP = 150000
+    equal(dashboard:LiveRestedLabel(xpMax), "150% rested (max)", "base cap")
+    rank = 5
+    equal(dashboard:LiveRestedLabel(xpMax), "150% rested", "Legacy raises the cap")
+    restedXP = 180000
+    equal(dashboard:LiveRestedLabel(xpMax), "180% rested (max)", "full Legacy cap")
+    staged = true
+    equal(dashboard:LiveRestedLabel(xpMax), "180% rested", "unknown rank omits max")
+    rank, staged, restedXP = 0, false, { secret = true }
+    equal(dashboard:LiveRestedLabel(xpMax), nil, "hidden rest has no tooltip line")
     local function CaptureLogout()
         now = clock
         dashboard.active = nil

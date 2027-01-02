@@ -352,7 +352,7 @@ function Camping:Queue(dirty)
     self.timer = Suite.Inventory:QueueRead(function(pass)
         self.timer = nil
         if self.enabled and not InCombatLockdown() then self:Refresh(pass) end
-    end)
+    end, false, nil, true)
 end
 
 function Camping:Apply()

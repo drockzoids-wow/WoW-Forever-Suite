@@ -405,6 +405,49 @@ do
         local oldInfo, oldName, oldIndices = C_Spell.GetSpellInfo, C_Spell.GetSpellName, Suite.Macros.BuffMacroIndices
         local oldKeyReader = GetBindingKey
         SetCombat(false)
+        do
+            local parse, selected, key = SecureCmdOptionParse, "Rockbiter Weapon", "CE"
+            local names = { [8018]="Rockbiter Weapon", [8024]="Flametongue Weapon", [8232]="Windfury Weapon",
+                [324]="Lightning Shield", [24398]="Water Shield" }
+            C_Spell.GetSpellName = function(id) return names[id] end
+            GetBindingKey = function() return key == "CE" and "CTRL-E" or "CTRL-Q" end
+            ActionButton1.action = 46
+            C_ActionBar.GetActionText = function() return key end
+            GetMacroIndexByName = function(name) return name == key and 9 end
+            SecureCmdOptionParse = function(args)
+                if args == macro:match("/cast (.+)") then return selected end
+            end
+            macro = Suite.Macros.byRecipe.shamanWeaponImbue.body
+            buffs:RefreshBindingLabels()
+            equal(buffs:ActionBinding(8018), "CE", "CE labels the active Rockbiter rank")
+            equal(buffs:ActionBinding(8024), nil, "unlearned Flametongue does not inherit CE")
+            equal(buffs.bindingLabels.knownSlots[46], true, "learning spells can recheck CE without scanning every bar")
+            selected = "Flametongue Weapon"
+            buffs:RefreshBindingLabels(buffs:PatchBindings({ [46]=true }))
+            equal(buffs:ActionBinding(8018), nil, "learning Flametongue clears the previous branch")
+            equal(buffs:ActionBinding(8024), "CE", "CE follows the new weapon choice")
+            equal(select(2, buffs:ActionBinding(8024)), nil, "conditional casts never supply a tooltip cooldown")
+            SetCombat(true)
+            selected = "Windfury Weapon"
+            buffs:RefreshBindingLabels()
+            equal(buffs:ActionBinding(8232), "CE", "combat CE follows the combined learned conditions")
+            key, macro, selected = "CQ", Suite.Macros.byRecipe.shamanWaterShield.body, "Lightning Shield"
+            buffs:RefreshBindingLabels()
+            equal(buffs:ActionBinding(324), "CQ", "combat CQ labels Lightning Shield")
+            equal(buffs:ActionBinding(24398), nil, "inactive Water Shield stays unlabeled")
+            SetCombat(false)
+            selected = "Water Shield"
+            buffs:RefreshBindingLabels()
+            equal(buffs:ActionBinding(24398), "CQ", "CQ follows Water Shield when learned")
+            macro = "/cast [known:Water Shield,mod:shift] Water Shield; Lightning Shield"
+            buffs:RefreshBindingLabels()
+            equal(buffs:ActionBinding(24398), nil, "mixed modifier conditions are never guessed")
+            macro = Suite.Macros.byRecipe.shamanWaterShield.body
+            SecureCmdOptionParse = nil
+            buffs:RefreshBindingLabels()
+            equal(buffs:ActionBinding(324), nil, "missing parser cannot assign the fallback")
+            SecureCmdOptionParse, ActionButton1.action = parse, 1
+        end
         macro = "#showtooltip Divine Spirit\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] Divine Spirit"
         GetBindingKey = function() return "CTRL-E" end
         GetActionInfo = function() return "macro", 14752, "spell" end
@@ -486,27 +529,30 @@ local _, singleRowHeight=buffs:BarLayout(1)
 equal(legacy.points.TOP[4], -0.2 * UIParent:GetHeight()+singleRowHeight/2, "weapon row follows the shared top edge")
 equal(legacy.points.TOP[4],combat.origin.points.TOP[4],"both combat hosts match the reference row's top")
 Suite.BuffReminders.combatSlots = 1
+local savedEntries = buffs.entries
+buffs.entries = { { family = { key = combat.order[1] } } }
 Suite.BuffReminders:PlaceCombat()
 local pairWidth,pairHeight,pairSize,pairStride=buffs:BarLayout(1)
 equal(combat.frame.width,pairWidth,"weapon capacity does not widen the native aura host")
 equal(legacy.width,pairWidth,"ordinary weapon host sizes from its own row")
 equal(legacy.height,pairHeight,"a single weapon row retains the shared reference height")
 equal(record.cell.points.TOPLEFT[3],-pairSize/2,"lone aura stays centered despite a reserved weapon reminder")
-local _, defaultAuraY = Rect(record.cell)
+local defaultAuraX, defaultAuraY = Rect(record.cell)
 local weapon = { slot = 16 }
 local spell = { family = record.descriptor.family }
 local normalOffsets = buffs:LayoutEntries({ spell, weapon }, pairSize)
 SetCombat(true)
-combat:SetLeadingRows(1)
-local _, shiftedAuraY = Rect(record.cell)
-equal(defaultAuraY - shiftedAuraY, pairSize + 14, "visible weapons move the aura row without reanchoring native frames")
-equal(normalOffsets[spell].x, record.cell.points.TOPLEFT[3], "the same prepared spell uses the same column outside combat")
-equal(normalOffsets[spell].y, record.cell.points.TOPLEFT[4] - (defaultAuraY - shiftedAuraY),
-    "the prepared spell uses the same row after the weapon in either mode")
-combat:SetLeadingRows(0)
-local _, restoredAuraY = Rect(record.cell)
-equal(restoredAuraY, defaultAuraY, "covering the last weapon closes the gap above the aura row")
+combat:SetLeadingIcons(1)
+local shiftedAuraX, shiftedAuraY = Rect(record.cell)
+equal(shiftedAuraY, defaultAuraY, "a visible weapon keeps the native spell on the same line")
+equal(shiftedAuraX - defaultAuraX, pairStride / 2, "the pair centers under the title")
+equal(normalOffsets[spell].x, record.cell.points.TOPLEFT[3] + shiftedAuraX - defaultAuraX, "spell position matches both modes")
+equal(normalOffsets[weapon].x + pairStride, normalOffsets[spell].x, "weapon sits immediately left of spell")
+equal(normalOffsets[weapon].y, record.cell.points.TOPLEFT[4], "weapon and native spell share the same baseline")
+combat:SetLeadingIcons(0)
+equal(Rect(record.cell), defaultAuraX, "covering the weapon recenters the aura")
 SetCombat(false)
+buffs.entries = savedEntries
 Suite.BuffReminders.combatSlots = 0
 Suite.db.missingBuffPosition = {}; Suite.BuffReminders:PlaceCombat()
 Suite.BuffReminders.combatFrame = oldCombatFrame
@@ -821,15 +867,15 @@ do
     local last = combat.records["layout:9"]
     local _, lastY = Rect(last.cell)
     local _, firstY = Rect(combat.records["layout:1"].cell)
-    equal(firstY - lastY, 64 + 14, "the ninth covered family wraps once")
-    equal(last.cell.points.TOPLEFT[3], -32, "a later covered family is centered before its aura expires")
+    equal(firstY, lastY, "the ninth covered family stays on the first row")
+    equal(last.cell.points.TOPLEFT[3], -32 - 4 * 73, "the ninth family has its own reserved column")
     SetCombat(true); combat:RefreshVisibility()
     Aura(member.unit, true, 120, false, 9005)
     equal(Icons(), 1, "only the uncovered reserve icon is drawn")
-    equal(TitleDrawn(), true, "a lower reserve row alone can reveal the shared title")
+    equal(TitleDrawn(), true, "a distant reserve slot alone can reveal the shared title")
     Aura(member.unit, true, 15, false, 99999)
     equal(Drawn(last.rangeGates[1].expiryArt.icon), true, "an aura expiring during combat uses the reserve icon")
-    equal(last.cell.points.TOPLEFT[3], -32, "the expiry warning keeps the reserve icon centered")
+    equal(last.cell.points.TOPLEFT[3], -32 - 4 * 73, "the expiry warning keeps its reserved column")
     SetCombat(false)
     local entries = buffs.entries
     local visible = { family = { key = "layout:9", catalog = {} }, kind = "self" }
@@ -946,7 +992,7 @@ for _, container in ipairs(containers) do equal(container.enabled, false, "disab
 combat.pool, combat.records, combat.coverage, combat.durations, combat.auraIDs, combat.failed = {}, {}, {}, {}, {}, {}
 combat.auraDurations, combat.metadataDirty = {}, nil
 combat.frame, combat.origin, combat.count, combat.suspended, combat.failure = nil, nil, nil, nil, nil
-combat.leadingRows, combat.rowStride = nil, nil
+combat.leadingIcons, combat.stride, combat.currentCount = nil, nil, nil
 combat.soonUnavailable, combat.expiryFailure = nil, nil
 Suite.db, Suite.pending = oldDB, oldPending
 Suite.BuffReminders.combatSlots = oldCombatSlots

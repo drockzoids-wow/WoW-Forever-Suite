@@ -111,6 +111,7 @@ function Vendor:Repair()
     visit.repairRequested = true
     if not Suite.Leveling:Enabled() then visit.journalOff = true end
     local journal = Suite.Journey:BeginVendor("repair", nil, cost, guild)
+    if Suite.CountActivity then Suite.CountActivity("vendorRepairRequest") end
     RepairAllItems(guild)
     Suite.Journey:EndVendor(journal)
 end

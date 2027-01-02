@@ -95,10 +95,23 @@ equal(planner.root, nil, "a hidden talent tab defers the protected planner")
 planner.events:OnEvent("ADDON_LOADED", "Unrelated")
 equal(planner.timer, nil, "the hidden host waits for its first show")
 host:Show(); host:OnShow(); Drain()
-equal(planner.root ~= nil, true, "first visible pass builds the talent controls")
+equal(planner.buildRoot ~= nil and planner.root == nil, true, "the hidden shell is built separately")
+local shell = planner.buildRoot
+SetCombat(true); planner.events:OnEvent("PLAYER_REGEN_DISABLED"); Drain()
+equal(planner.libraryBuilt, nil, "combat interrupts the pending library build")
+SetCombat(false); planner.events:OnEvent("PLAYER_REGEN_ENABLED")
+equal(planner.buildRoot, shell, "combat recovery retains the hidden shell")
+Drain()
+equal(planner.libraryBuilt and not planner.root, true, "library controls wait for the overlay")
+Drain()
+equal(planner.editorBuilt and not planner.root, true, "editor controls have their own hidden construction pass")
+Drain()
+equal(planner.root ~= nil, true, "the final stage publishes a complete planner")
 equal(planner.model, nil, "first snapshot waits until after construction")
 Drain()
 equal(planner.model.class, "MAGE", "modern Forever trait tree loads by class")
+equal(planner.paintOnly, true, "first comparison paint waits for a separate tick")
+Drain()
 do
     local node, entry, nr, er = C_Traits.GetNodeInfo, C_Traits.GetEntryInfo, 0, 0
     C_Traits.GetNodeInfo = function(...) nr = nr + 1; return node(...) end
@@ -920,6 +933,15 @@ for token, data in pairs(planner.starters) do
     planner:ChooseStarterLevel(26)
     local scheduled=full.sequence[17]
     equal(planner:GuideComparison()[scheduled.node].text,"+1",token.." next level identifies exactly one additional rank")
+    do
+        local cached = planner:GuideComparison()
+        model.order = Suite.Copy(model.order)
+        equal(planner:GuideComparison(), cached, token.." identical snapshot reuses guide comparison")
+        local old = model.native[scheduled.node]
+        model.native[scheduled.node] = Suite.Copy(planner:Current().ranks[scheduled.node])
+        equal(planner:GuideComparison()[scheduled.node].kind, "complete", token.." live rank invalidates guide comparison")
+        model.native[scheduled.node] = old
+    end
     model.staged=true;planner:Render()
     equal(planner.guideInstruction.caption:GetText():find("Pending native changes",1,true)~=nil,true,token.." pending allocations are not presented as confirmed learning")
     model.staged=false;model.native={};planner:ChooseStarterLevel(25)

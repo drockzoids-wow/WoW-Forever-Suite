@@ -57,7 +57,7 @@ local function BuildLauncher(parent)
     return button
 end
 
-function Planner:Attach()
+function Planner:Attach(staged)
     local host = PlayerSpellsFrame and PlayerSpellsFrame.TalentsFrame
     if self.root or not host or InCombatLockdown() or not self:Enabled() then return end
     if not host.ClassBackground or not host.ApplyButton or not RegisterStateDriver or not UnregisterStateDriver then return end
@@ -75,14 +75,38 @@ function Planner:Attach()
         if Suite.CountActivity then Suite.CountActivity("talentAttachDeferred") end
         return
     end
+    -- Publish the root only after all controls exist. Hidden work survives
+    -- a tab close or combat interruption and resumes on the next safe show.
+    if self.buildHost ~= host then
+        self:BuildShell(host)
+        if staged then return end
+    end
+    if not self.libraryBuilt then
+        self:BuildLibrary(self.panel)
+        self.libraryBuilt = true
+        if staged then return end
+    end
+    if not self.editorBuilt then
+        self:BuildEditor(self.panel)
+        self.editorBuilt = true
+        if staged then return end
+    end
+    self:BuildOverlay(self.buildRoot, host)
+    self.root, self.host = self.buildRoot, host
+    self.buildRoot, self.buildHost, self.libraryBuilt, self.editorBuilt = nil, nil, nil, nil
+    RegisterStateDriver(self.root, "visibility", "[combat] hide; show")
+    self.root:Show()
+    self.driver = true
+end
+
+function Planner:BuildShell(host)
     if Suite.CountActivity then Suite.CountActivity("talentUIBuild") end
     -- A secure visibility driver hides the entire owned planner before combat input.
     -- No native widget scripts, parent, anchors, enabled state or config are changed.
     local root = CreateFrame("Frame", nil, host, "SecureHandlerStateTemplate")
-    self.root, self.host = root, host
+    self.buildRoot, self.buildHost, self.libraryBuilt, self.editorBuilt = root, host, nil, nil
+    root:Hide()
     root:SetAllPoints(host); root:SetFrameLevel(3000)
-    RegisterStateDriver(root, "visibility", "[combat] hide; show")
-    self.driver = true
     root:HookScript("OnHide", function()
         self:CloseImport()
         if self.tooltipOwner and GameTooltip then GameTooltip:Hide(); self.tooltipOwner = nil end
@@ -117,6 +141,9 @@ function Planner:Attach()
         self.launcher:SetFrameLevel(5512)
     end
     self.launcher:Hide()
+end
+
+function Planner:BuildLibrary(panel)
     self.presetButton = Button(panel, 16, -82, 145, "Leveling Builds", function() self:OpenPresetPicker("Leveling") end)
     self.endgameButton = Button(panel, 171, -82, 145, "Endgame Builds", function() self:OpenPresetPicker("Endgame") end)
     self.presetButton:SetHeight(34); self.endgameButton:SetHeight(34)
@@ -139,6 +166,9 @@ function Planner:Attach()
     self.pageText = Label(panel, 12, 68, -334, "", 196); self.pageText:SetJustifyH("CENTER")
     self.next = Button(panel, 264, -330, 52, ">", function() self.page = self.page + 1; self:Render() end)
     self.wheelArea = Suite.Theme:PageWheel(panel, self.rows, self.previous, self.next, self.next)
+end
+
+function Planner:BuildEditor(panel)
     self.comparisonBox = CreateFrame("Frame", nil, panel)
     self.comparisonBox:SetSize(300, 122)
     self.comparisonTitle = Label(self.comparisonBox, 15, 0, 0, "Current comparison", 300)
@@ -191,6 +221,9 @@ function Planner:Attach()
     self.status = Label(panel, 12, 16, -579, "", 300)
     self.status:SetHeight(44)
     self.ruleHint = Label(panel, 11, 16, -625, "", 300); self.ruleHint:SetHeight(34); self.ruleHint:SetJustifyV("TOP")
+end
+
+function Planner:BuildOverlay(root, host)
     local overlay = CreateFrame("Frame", nil, root)
     self.overlay = overlay; overlay:SetAllPoints(host.ClassBackground)
     overlay:EnableMouse(true); overlay:EnableMouseWheel(true)
@@ -306,7 +339,8 @@ function Planner:Render()
     self.resetButton:SetShown(active)
     self.resetButton:SetEnabled(active and next(build.ranks) ~= nil)
     if self.guideHighlight then self.guideHighlight:Hide() end
-    self:HideGuideMarks()
+    self.guidePass = (self.guidePass or 0) + 1
+    if self.guideInstruction then self.guideInstruction:Hide() end
     if self.notesFrame and (not self.expanded or self.notesBuild ~= build) then self:CloseNotes() end
     if self.orderFrame and (not self.expanded or self.orderBuild ~= build) then self:CloseOrder() end
     if self.importFrame and (not self.expanded or not self.importCode or self.importOwner ~= build
@@ -319,7 +353,7 @@ function Planner:Render()
     for _, button in pairs(self.buttons) do button:Hide() end
     for _, header in pairs(self.headers) do header:Hide() end
     for _, edge in pairs(self.edgeFrames) do edge:Hide() end
-    if not self.model then return end
+    if not self.model then self:HideGuideMarks(); return end
     self.launcher:Show()
     local rulesEnabled = self:RulesEnabled()
     self.rulesState:SetText(rulesEnabled and "ON" or "OFF")
@@ -459,8 +493,9 @@ function Planner:Render()
     end
     self.status:SetText(status)
     if self.guiding and not self.preview then
-        local step, message = self:GuideStep()
-        self:RenderGuideMarks(nil, step)
+        local render = {}
+        local step, message = self:GuideStep(render)
+        self:RenderGuideMarks(nil, step, render.order)
         self.status:SetText(message or "Choose a saved build to follow.")
         self.ruleHint:SetText("+N: ranks to add • " .. self.matchIcon .. " Matches • X: differs\nGold outline: next point. Use native Apply.")
         self:ShowGuideInstruction(step, message)
@@ -468,6 +503,9 @@ function Planner:Render()
     end
     if self.starter and self.starterPanel and self.starterPanel:IsShown() then self:RenderStarterPanel() end
     self:RenderStarterHelper()
+    for _, mark in pairs(self.guideMarks or {}) do
+        if mark.pass ~= self.guidePass and mark:IsShown() then mark:Hide() end
+    end
 end
 
 function Planner:HideGuideMarks()
@@ -728,7 +766,7 @@ function Planner:ShowGuideInstruction(step, message, reference)
     self.guideInstruction:SetHeight(38); self.guideInstruction.caption:SetHeight(30)
     self.guideInstruction.caption:SetText(instruction); self.guideInstruction:Show()
 end
-function Planner:RenderGuideMarks(reference, nextStep)
+function Planner:RenderGuideMarks(reference, nextStep, checkedOrder)
     if InCombatLockdown() or not self:Ready() then return end
     local comparison = self:GuideComparison(reference)
     local host = self.model.host
@@ -737,7 +775,8 @@ function Planner:RenderGuideMarks(reference, nextStep)
     -- live guidance pauses for a mismatch or no points. This does not enable learning.
     if not nextStep then
         local build = reference or self:Current()
-        local order = build and (build.starter and self:CleanOrder(build.sequence)
+        if checkedOrder and Suite.CountActivity then Suite.CountActivity("talentOrderReuse") end
+        local order = checkedOrder or build and (build.starter and self:CleanOrder(build.sequence)
             or self:ValidateOrder(build.ranks, build.sequence) or self:BuildSequence(build.ranks, build.sequence))
         for _, step in ipairs(order or {}) do
             local value = comparison[step.node]
@@ -771,9 +810,16 @@ function Planner:RenderGuideMarks(reference, nextStep)
                 if value.kind == "complete" or (value.kind == "planned" and nextStep and nextStep.node == id) then
                     r, g, b = 0.4, 0.9, 0.55
                 end
-                mark.caption:SetText(value.text); mark.caption:SetTextColor(r, g, b)
-                mark:ClearAllPoints(); mark:SetPoint("TOPLEFT", native, "TOPRIGHT", 1, 0)
-                mark:Show()
+                mark.pass = self.guidePass
+                if mark.anchor ~= native then
+                    mark:ClearAllPoints(); mark:SetPoint("TOPLEFT", native, "TOPRIGHT", 1, 0)
+                    mark.anchor = native
+                end
+                if mark.text ~= value.text or mark.red ~= r then
+                    mark.caption:SetText(value.text); mark.caption:SetTextColor(r, g, b)
+                    mark.text, mark.red = value.text, r
+                elseif Suite.CountActivity then Suite.CountActivity("talentMarkReuse") end
+                if not mark:IsShown() then mark:Show() end
             end
         end
     end

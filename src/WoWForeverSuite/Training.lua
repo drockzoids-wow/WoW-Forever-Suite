@@ -767,11 +767,28 @@ function Training:Place()
     if not Number(width) or not Number(height) or width <= 0 or height <= 0 then return end
     self.frame:ClearAllPoints(); self.frame:SetPoint("CENTER", UIParent, "CENTER", (p.x or 0.18) * width, (p.y or 0) * height)
 end
-function Training:Build()
+function Training:Build(staged)
     if self.frame then return true end
     if InCombatLockdown() then return end
+    if not self.building then
+        self:BuildHeader()
+        if staged then return end
+    end
+    local frame = self.building
+    if not frame.rows then
+        self:BuildRows(frame)
+        if staged then return end
+    end
+    self:BuildFooter(frame)
+    self.frame, self.building = frame, nil
+    self:Place()
+    return true
+end
+
+function Training:BuildHeader()
     local frame = CreateFrame("Frame", "WoWForeverSuiteTraining", UIParent, "BackdropTemplate")
-    self.frame = frame
+    self.building = frame
+    frame:Hide()
     frame:SetSize(500, 528); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true); Suite.Theme:Panel(frame)
     -- Keep the window family together on native focus, with an opaque content plate.
     frame:SetToplevel(true)
@@ -841,6 +858,9 @@ function Training:Build()
     frame.search:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
     frame.search:SetScript("OnHide", function(box) box:ClearFocus(); frame.searchFocused = nil; self:UpdateSearchHint() end)
     frame.search:SetText("")
+end
+
+function Training:BuildRows(frame)
     frame.rows = {}
     for index = 1, 6 do
         local row = CreateFrame("Frame", nil, frame); row:SetSize(472, 37); row:SetPoint("TOPLEFT", 14, -166 - (index - 1) * 38)
@@ -855,6 +875,9 @@ function Training:Build()
         row:SetScript("OnHide", HideOffering)
         frame.rows[index] = row
     end
+end
+
+function Training:BuildFooter(frame)
     frame.empty = Label(frame, 12, 14, -181, 470)
     local divider = frame:CreateTexture(nil, "BACKGROUND")
     divider:SetPoint("TOPLEFT", 14, -394); divider:SetSize(472, 1); divider:SetColorTexture(0.28, 0.43, 0.51, 1)
@@ -876,16 +899,20 @@ function Training:Build()
     frame.wheelArea = Suite.Theme:PageWheel(frame, frame.rows, frame.previous, frame.next, frame.next)
     frame:SetScript("OnMouseWheel", frame.wheelArea:GetScript("OnMouseWheel"))
     Suite.Theme:RouteWheel(frame, frame:GetScript("OnMouseWheel"))
-    frame:Hide(); self:Place()
-    return true
 end
+
+function Training:CancelLevelBuild()
+    if self.levelTimer then self.levelTimer:Cancel(); self.levelTimer = nil end
+    self.levelWork, Suite.pending.trainingLevelUp = nil, nil
+end
+
 function Training:Open(levelNotice, spellbookVisit, owner)
     if not spellbookVisit then
         self.spellbookVisit, self.spellbookOwner, Suite.pending.trainingSpellbook = nil, nil, nil
     end
     if not Integer(levelNotice, 1000) or levelNotice == 0 then
         levelNotice = nil
-        self.levelWork, Suite.pending.trainingLevelUp = nil, nil
+        self:CancelLevelBuild()
     end
     Suite.AfterCombat("trainingOpen", function()
         if not self.db then self:InitializeCharacter(nil) end
@@ -904,13 +931,28 @@ function Training:LevelUp(level)
     if not Suite.db.trainingLevelUp then return end
     self.viewWork, self.autoPending, Suite.pending.trainingView = nil, nil, nil
     Suite.pending.trainingOpen = nil -- The latest level notice replaces an older queued manual view.
+    self:CancelLevelBuild()
     local notice = {}; self.levelWork = notice
-    Suite.AfterCombat("trainingLevelUp", function()
+    local function Continue()
         if self.levelWork ~= notice or not self:Enabled() or not Suite.db.trainingLevelUp then return end
+        -- A direct open can finish the hidden frame at any point. Each
+        -- automatic stage checks the current notice and combat state again.
+        if not self.frame and C_Timer and type(C_Timer.NewTimer) == "function" then
+            if not self:Build(true) then
+                if Suite.CountActivity then Suite.CountActivity("trainingBuildYield") end
+                self.levelTimer = C_Timer.NewTimer(0.01, function()
+                    if self.levelWork ~= notice then return end
+                    self.levelTimer = nil
+                    Suite.AfterCombat("trainingLevelUp", Continue)
+                end)
+                return
+            end
+        end
         self.levelWork = nil
         self:Open(level)
         if self.live then self:Queue(false) end
-    end)
+    end
+    Suite.AfterCombat("trainingLevelUp", Continue)
 end
 function Training:OnEvent(event, value)
     if not self:Enabled() then return end
@@ -940,6 +982,7 @@ function Training:OnEvent(event, value)
                     if token then catalog:Descriptors(token) end
                 end)
             end
+            self:CancelLevelBuild()
             self.level, self.levelWork, self.viewWork = nil, nil, nil
             Suite.pending.trainingLevelUp, Suite.pending.trainingView = nil, nil
         end
@@ -960,6 +1003,7 @@ function Training:OnEvent(event, value)
     end
 end
 function Training:Apply()
+    if not self:Enabled() or not Suite.db.trainingLevelUp then self:CancelLevelBuild() end
     if not self.db then self:InitializeCharacter(nil) end
     self:SyncSpellbook()
     if self.events then self.events:UnregisterAllEvents() end

@@ -1,7 +1,7 @@
 local addonName, Suite = ...
 local GUI = { rows = {}, tabs = {} }
 Suite.GUI = GUI
-GUI.newsVersion = "1.0.47"
+GUI.newsVersion = "1.0.48"
 local LOGO_TEXTURE = "Interface\\AddOns\\" .. addonName .. "\\Media\\ForeverSuiteLogo.tga"
 local Catalog = Suite.SettingsCatalog
 local CONTENT_WIDTH, BODY_HEIGHT = 816, 640
@@ -38,17 +38,12 @@ local pages = {
         { action = "enabledFeatures", label = "Review enabled features", help = "See enabled switches and options, their settings scope and links to their controls.\nSaved On options include preferences waiting for a main feature." },
         { action = "addonOverlap", label = "Review possible addon overlap", help = "Check known addons that may offer the same tools as your enabled Suite features.\nPresence is only a hint; matching options may be off. No settings change automatically." },
     }, note = "Reports are snapshots. Refresh to capture current reasons. Ready means capabilities are present;\nit does not verify gameplay, visuals or taint safety. Nothing is uploaded automatically." },
-    whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. GUI.newsVersion .. " · Choose an update to open its related page.", rows = {
-        { action = "newsThanks", setting = "autoThanks", label = "Thank players who buff you", help = "Enable Auto-thanks in Chat to whisper a thank-you and send a random emote.\nOnly for players outside your group, outside combat, once per player per 10 minutes." },
-        { action = "newsScroll", setting = "modifierComprehendScroll", label = "Use Comprehend Scroll from your bags", help = "Mages who know the spell can enable this shortcut in Professions. Hold the selected\nmodifier and left-click a highlighted scroll. Disenchant can stay off." },
-        { action = "newsDisenchant", setting = "modifierDisenchant", label = "Protect gear when bag contents change", help = "Disenchant checks the exact piece of gear again when you click. If another copy\ntakes its place or the game cannot identify it, the shortcut cancels." },
-        { action = "newsSpace", setting = "bagSpaceAlert", label = "Review cheap stacks when bags are nearly full", help = "The alert ranks eligible stacks by total vendor value. Shift-left-click destroys the\ncheapest stack without a Suite confirmation. Right-click to exclude that item type." },
-        { action = "newsTram", setting = "transportTimers", label = "See which tram arrives next", help = "Enable Transport timers to see the next tram at the nearer station throughout the\nDeeprun Tram zone. A tram already boarding takes priority." },
-        { action = "newsFood", page = "macros", label = "Switch to mage food while Well Fed", help = "Auto uses XP food until Well Fed, then mage food until the buff expires.\nDrink prefers mage water. Your manual choices still come first." },
-        { action = "newsAudio", setting = "audioSync", label = "Keep sound playing when entering instances", help = "Follow Windows audio device now avoids restarting sound on every instance change.\nUse Sync now in Audio if you need to refresh the output." },
-        { action = "newsOpen", setting = "autoOpenContainers", label = "Open loot containers after looting", help = "Auto-open keeps track of loot when the loot window closes more than once.\nIt pauses while you visit a merchant." },
-        { action = "newsItems", setting = "itemLevels", label = "Reduce repeated item level updates", help = "Item levels on icons now combine updates while bags are rearranged and spread\nlabel updates across frames after combat." },
-        { action = "newsProject", page = "support", label = "Find the project on CurseForge", help = "Choose Visit Project Page in Support to copy the link for downloads and release notes." },
+    whatsnew = { title = "What's New", singleColumn = true, description = "Version " .. GUI.newsVersion .. " · Choose a feature to open its settings.", rows = {
+        { action = "newsBoats", setting = "cityBoatTimers", label = "See all boat departures in town", help = "Enable Transport timers and Show all boats in town in World Map.\nEach route gets its own bar, including all three boats in Auberdine." },
+        { action = "newsTracker", setting = "questTrackerRemember", label = "Keep All Objectives minimized after login", help = "Enable Remember tracker collapse, then minimize All Objectives.\nEach character keeps their choice after reload or login. Click + to expand." },
+        { action = "newsProgress", setting = "statusBarSkin", label = "See how much progress remains", help = "Enable XP, honor and reputation bars to see remaining amounts and rested XP.\nHover for details. Wider Honor bars can also show your PvP rank and title." },
+        { action = "newsSkills", setting = "mailHelper", label = "Check professions before sending mail", help = "Hover over an alt or guild member in Contacts to see recorded primary professions.\nEnable Show Contacts with Send Mail to check while composing a letter." },
+        { action = "newsThanks", setting = "autoThanks", label = "Thank other players with class-specific replies", help = "Enable Auto-thanks in Chat for whispers tailored to your class and the buff.\nReplies go to players outside your group when you are out of combat." },
     }, note = "Open What's New from the sidebar or type /wfs whatsnew. Opening a settings page keeps your choices." },
     supplies = { title = "Supply Checklist", singleColumn = true, description = "Plan the items you want to carry for your next trip.", rows = {
         { action = "suppliesOpen", label = "Open Supply Checklist", help = "Drop an item into the editor, or paste an ID/link, then Save target.\nHover rows for item details; click to edit. Targets save per character." },
@@ -136,13 +131,14 @@ local pages = {
         { key = "revealWorldMap", label = "Reveal unexplored areas", help = "Show unvisited terrain over a dark, translucent area cover.\nExplored areas and surrounding map artwork keep their normal appearance." },
         { key = "mapExploreOutlines", label = "Exploration outlines", help = "Mark approximate bounds of undiscovered areas. Also available through Outlines on the world map." },
         { key = "transportTimers", label = "Transport timers", help = "Show boat, zeppelin, Deeprun Tram and flight path countdowns.\nDrag the bar to move it. Ctrl-right-click to reset its position.\nShift-click on arrival to correct a boat, zeppelin or tram timer until reload." },
+        { key = "cityBoatTimers", label = "Show all boats in town", help = "With Transport timers on, show one bar per boat anywhere in a port town.\nIncludes Stormwind, Darnassus and Rut'theran Village." },
     }, note = "Discoveries and exploration credit still require visiting each area." },
     windows = { title = "Put things where you want them.", description = "Window movement, bag sorting and bank snapshots have independent switches.", rows = {
         { key = "windowTools", label = "Move and remember windows", help = "Save positions and sizes separately for each character.\nDrag a header to move. Ctrl+scroll to resize. Ctrl+right-click to reset." },
         { action = "reset", label = "Reset all windows", help = "Clear this character's saved window positions and sizes.\nBags return to Blizzard's default arrangement." },
         { action = "bankView", label = "Open bank view", help = "Browse saved character and account bank pages.\nMoving items and buying bank slots require a bank visit." },
         { action = "bankBindings", label = "Bank keybind", help = "Assign Open bank view under Forever Suite in Keybindings.\nYou can also open the saved view with /wfs bank." },
-        { key = "sortBagsOnOpen", label = "Sort bags on opening", help = "Use the game's cleanup and bag exclusions once per opening.\nWaits through combat; skips sorting while you hold an item." },
+        { key = "sortBagsOnOpen", label = "Sort bags on opening", help = "Use native cleanup after opening. Skip recent unchanged bags.\nWaits through combat and skips held items." },
         { action = "keepRulesOpen", label = "Keep rules and reagent reserves", help = "Protect selected items from Suite sales and trash suggestions.\nReserves retain carried stock during Suite reagent deposits." },
     }, note = "Move and resize outside combat. Layouts save automatically. Bag title clicks open their menus; dragging moves the bag." },
     items = { title = "Know what you picked up.", description = "Item levels for equipment, plus equipment-set tools.", rows = {
@@ -251,7 +247,7 @@ local pages = {
         { key = "questTrackerSkin", label = "Suite quest tracker skin", help = "A slate tracker with one outline, underlined headers and teal buttons.\nKeep native quest colors, controls and text-size settings." },
         { key = "questItemButton", label = "Nearby quest-item button", help = "Keep a carried quest item visible near its quest area, including after completion and in combat.\nLeft-click to use in or out of combat. Ctrl-right-click resets its position; bind it under Forever Suite." },
         { key = "zoneReputation", label = "Track reputation for this zone", help = "Watch the primary quest faction in known outdoor zones.\nLocal towns and faction hubs take priority; reputation changes also update the watch.\nManual choices stay until another reputation change or zone change; instances keep your watch." },
-        { key = "questTrackerRemember", label = "Remember tracker collapse", help = "Save each character's last expanded or minimized choice from the All Objectives button.\nAutomatic restoration is paused to avoid combat errors." },
+        { key = "questTrackerRemember", label = "Remember tracker collapse", help = "Remember All Objectives for each character after reload or login.\nUse + to expand. Restored objectives open after combat if needed." },
     }, note = "Hold Shift when talking to pause quests. Repeatable quests run once per visit.\nLoot rolls and bind confirmations keep their normal behavior." },
 }
 

@@ -255,7 +255,9 @@ local function FlushLabels()
 end
 
 function Items:Update(button, record, reason)
+    if self.batchQueue and self.batchQueue[button] then self.batchQueue[button] = nil end
     if not self:UsableFrame(button) then return end
+    if record.qualityPending and Suite.CountActivity then Suite.CountActivity("itemQualitySettled") end
     record.waiting, record.emptyBag, record.emptySlot, record.qualityPending = nil, nil, nil, nil
     if not Suite.db or not Suite.db.itemLevels then
         record.cachedLink, record.info = nil, nil
@@ -276,6 +278,7 @@ function Items:Update(button, record, reason)
     end
     if self.pendingLabels then self.pendingLabels[button] = nil end
     local item, location, bag, slot = self:Resolve(button, record)
+    record.equippedSlot = location and Number(location.equipmentSlotIndex) and location.equipmentSlotIndex or nil
     -- A native bag refresh can reach this button via quality, container and
     -- delayed callbacks. The button cache requires the same link and physical slot.
     if not Suite.IsReadable(item) or not item then
@@ -418,13 +421,43 @@ end
 
 -- During a rearrangement, native quality callbacks can repeat for the same
 -- slot before the final link is known. Keep a single live read pending.
-local function DeferQuality(record)
-    if not Suite.db.itemLevels or not C_Timer or type(C_Timer.NewTimer) ~= "function"
-        or (record.windowKind ~= "CombinedBags" and record.windowKind ~= "IndividualBags") then return false end
+local function QualityKind(button, record)
+    if record.windowKind then return record.windowKind end
+    if button.GetBankTabID then return "BankSlot" end
+    if button.GetBagID then return "BagSlot" end
+    if button.GetItemLocation then return "Location" end
+    if button.GetItemLink then return "Link" end
+    return "Other"
+end
+
+local function DeferQuality(record, merchantOnly, button)
+    if not Suite.db.itemLevels or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return false end
     local now = GetTime and GetTime()
+    local bag = record.windowKind == "CombinedBags" or record.windowKind == "IndividualBags"
+    -- Some native slot buttons have no discovered window. Require a resolved
+    -- container location before treating them as bags (gear mixins may have GetBagID).
+    local generic = button and not record.windowKind and button.GetBagID and not button.GetBankTabID
+        and (record.emptyBag or record.bag)
+    local crowded, entering
+    if not merchantOnly and Number(now) then
+        if Items.qualityFrame ~= now then Items.qualityFrame, Items.qualityCount = now, 0 end
+        Items.qualityCount = Items.qualityCount + 1
+        crowded = Items.qualityCount > 64
+        entering = Items.worldUntil and now < Items.worldUntil
+    end
+    if not bag and not generic and not crowded and not entering then return false end
     local sameEmpty = record.emptyBag and Number(now) and Number(record.emptyTime) and now == record.emptyTime
-    local sorting = Items.sortAt and Number(now) and now >= Items.sortAt and now - Items.sortAt < 0.2
-    if not (record.qualityPending or sameEmpty or sorting or (Items.burst or 0) >= 4) then return false end
+    local sorting = Items.sortAt and Number(now) and now >= Items.sortAt and now - Items.sortAt < 0.35
+    local merchant = Items.merchantAt and Number(now) and now >= Items.merchantAt and now - Items.merchantAt < 0.18
+    if merchantOnly and not merchant then return false end
+    local repeated = Number(now) and record.qualityTime == now
+    record.qualityTime = Number(now) and now or nil
+    if not (crowded or entering or sameEmpty or sorting or merchant or repeated or (Items.burst or 0) >= 2) then return false end
+    if Suite.CountActivity and (entering or crowded) then
+        Suite.CountActivity(entering and "itemWorldDeferred" or "itemBurstDeferred")
+    end
+    if generic and Suite.CountActivity then Suite.CountActivity("itemGenericFold") end
+    if merchant and Suite.CountActivity then Suite.CountActivity("itemMerchantFold") end
     if not record.qualityPending then
         record.qualityPending = true
         if record.displayed and record.level then record.level:SetText(""); record.displayed = nil end
@@ -439,7 +472,32 @@ end
 -- slot within the existing cache window. Keep gear, empty, changed and pending slots live.
 local function HookUpdate(button, record, source)
     if Suite.CountActivity then Suite.CountActivity(source) end
-    if source == "itemHookQuality" and Items:UsableFrame(button) and DeferQuality(record) then return end
+    -- The hook has already saved the latest supplied item. Pending bag
+    -- buttons will resolve their live slot once, including newly filled slots.
+    if record.qualityPending and (source == "itemHookQuality" or source == "itemHookBag") then
+        if Suite.CountActivity then
+            Suite.CountActivity(source == "itemHookQuality" and "itemQualityRepeat" or "itemBagRepeat")
+            if source == "itemHookQuality" then Suite.CountActivity("itemQualityFold") end
+        end
+        return
+    end
+    if source == "itemHookBag" and Items.merchantAt and DeferQuality(record, true) then
+        if Suite.CountActivity then Suite.CountActivity("itemMerchantBagQueued") end
+        return
+    end
+    if source == "itemHookQuality" then
+        if Items:UsableFrame(button) and DeferQuality(record, false, button) then
+            if Suite.CountActivity then
+                Suite.CountActivity("itemQualityQueued")
+                Suite.CountActivity("qualityLater_" .. QualityKind(button, record))
+            end
+            return
+        end
+        if Suite.CountActivity then
+            Suite.CountActivity("itemQualityImmediate")
+            if Items:UsableFrame(button) then Suite.CountActivity("qualityNow_" .. QualityKind(button, record)) end
+        end
+    end
     if record.cachedLink and record.info and not Items:IsEquipment(record.info) and GetTime then
         local now = GetTime()
         if Number(now) and now >= record.checked and now - record.checked < 0.2
@@ -479,7 +537,7 @@ function Items:Track(button, item, supplied, discoverOnly, source, windowKind)
         button:HookScript("OnHide", function()
             record.cachedLink, record.info, record.checked, record.displayed = nil, nil, nil, nil
             record.bag, record.slot, record.emptyBag, record.emptySlot = nil, nil, nil, nil
-            record.qualityPending, record.emptyTime = nil, nil
+            record.qualityPending, record.emptyTime, record.qualityTime = nil, nil, nil
             if record.level then record.level:SetText("") end
         end)
     end
@@ -591,27 +649,141 @@ function Items:ScanVisible(discoverOnly)
     if EnumerateFrames then self:ScanFrameBatch(nil, discoverOnly) end
 end
 
-function Items:Refresh(loaded, bagRefresh, bags, qualityOnly)
-    if Suite.CountWork then Suite.CountWork(qualityOnly and "itemQualityRefreshes" or bagRefresh and "itemBagRefreshes" or loaded and "itemTargetedRefreshes" or "itemFullRefreshes") end
-    for button, record in pairs(self.buttons) do
-        if (record.qualityPending or not qualityOnly and (not loaded or record.waiting == true or loaded[record.waiting]))
-            and self:VisibleFrame(button) then
-            if record.qualityPending or not bagRefresh or BagChanged(button, record, bags) then
-                if Suite.CountActivity then Suite.CountActivity(qualityOnly and "itemPassQuality" or bagRefresh and "itemPassBag" or loaded and "itemPassLoad" or "itemPassFull") end
-                self:Update(button, record, bagRefresh and "itemFromBags" or loaded and "itemFromLoad" or "itemFromRefresh")
-            elseif Suite.CountWork then Suite.CountWork("itemUnchangedSlots") end
+-- An equipment event identifies a physical inventory slot. Only skip a
+-- location when the live button still represents the same unaffected slot.
+local function NeedsEquipment(button, record, slots)
+    if record.waiting then
+        if Suite.CountActivity then Suite.CountActivity("itemGearWaiting") end
+        return true
+    end
+    if Number(Read(button.GetBagID, button)) or Number(Read(button.GetBankTabID, button)) then
+        if Suite.CountActivity then Suite.CountActivity("itemGearContainer") end
+        return false, true
+    end
+    if not button.GetItemLocation then
+        if Suite.CountActivity then Suite.CountActivity("itemGearNoLocation") end
+        return true
+    end
+    local location = Read(button.GetItemLocation, button)
+    if type(location) ~= "table" then
+        if Suite.CountActivity then Suite.CountActivity("itemGearNoLocation") end
+        return true
+    end
+    local slot = location.equipmentSlotIndex
+    if not Number(slot) or slot ~= record.equippedSlot or slots[slot] then
+        if Suite.CountActivity then Suite.CountActivity(Number(slot) and slots[slot] and "itemEquipmentMatch" or "itemEquipmentFallback") end
+        return true
+    end
+    if Suite.CountActivity then Suite.CountActivity("itemEquipmentSkipped") end
+    return false
+end
+
+-- Store buttons, never links or locations. A newer hook supersedes queued
+-- work. Recheck visibility and resolve the live slot at the time of painting.
+local batchLimit = 24
+function Items:PaintBatch()
+    local queue = self.batchQueue
+    if not queue or not Suite.db.itemLevels then return end
+    local count, visited = 0, 0
+    for button, reason in pairs(queue) do
+        queue[button] = nil
+        visited = visited + 1
+        local record = self.buttons[button]
+        if record and self:VisibleFrame(button) then
+            self:Update(button, record, reason)
+            count = count + 1
         end
+        if visited >= batchLimit then break end
+    end
+    local more = next(queue) ~= nil
+    if Suite.CountWork then Suite.CountWork("itemBatchPainted", count) end
+    if Suite.CountActivity then
+        Suite.CountActivity(more and "itemBatchYield" or "itemBatchDone")
+        Suite.CountActivity("itemBatchSize_" .. count)
+    end
+    if more and not self.batchTimer then
+        self.batchTimer = C_Timer.NewTimer(0.01, function()
+            self.batchTimer = nil
+            self:PaintBatch()
+        end)
     end
 end
 
-function Items:QueueRefresh()
+function Items:Refresh(loaded, bagRefresh, bags, qualityOnly, equipment, cause)
+    local full = not (qualityOnly or bagRefresh or loaded or equipment)
+    if Suite.CountActivity and full then Suite.CountActivity("itemFull_" .. (cause or "Direct")) end
+    if Suite.CountWork then
+        Suite.CountWork(qualityOnly and "itemQualityRefreshes" or bagRefresh and "itemBagRefreshes"
+            or equipment and "itemEquipmentRefreshes" or loaded and "itemTargetedRefreshes" or "itemFullRefreshes")
+    end
+    local batch = Suite.db.itemLevels and C_Timer and type(C_Timer.NewTimer) == "function"
+    if batch then self.batchQueue = self.batchQueue or {} end
+    local queued = 0
+    for button, record in pairs(self.buttons) do
+        local waiting = loaded and (record.waiting == true or loaded[record.waiting])
+        if (record.qualityPending or full or waiting or equipment or bagRefresh) and self:VisibleFrame(button) then
+            local selected = record.qualityPending or full or waiting
+            local container
+            if selected and equipment and Suite.CountActivity then
+                Suite.CountActivity(record.qualityPending and "itemGearPendingQuality" or "itemGearWaiting")
+            end
+            if not selected and equipment then selected, container = NeedsEquipment(button, record, equipment) end
+            if not selected and bagRefresh and (not equipment or container) then
+                selected = BagChanged(button, record, bags)
+            end
+            if selected then
+                if Suite.CountActivity then Suite.CountActivity(qualityOnly and "itemPassQuality" or bagRefresh and "itemPassBag"
+                    or equipment and "itemPassEquipment" or loaded and "itemPassLoad" or "itemPassFull") end
+                local reason = bagRefresh and "itemFromBags" or loaded and "itemFromLoad" or "itemFromRefresh"
+                if batch then
+                    if not self.batchQueue[button] then queued = queued + 1 end
+                    self.batchQueue[button] = reason
+                else self:Update(button, record, reason) end
+            elseif Suite.CountWork then Suite.CountWork("itemUnchangedSlots") end
+        end
+    end
+    if batch and queued > 0 and Suite.CountWork then
+        local delayed = self.batchTimer and queued or math.max(0, queued - batchLimit)
+        if delayed > 0 then Suite.CountWork("itemBatchDeferred", delayed) end
+    end
+    if batch and not self.batchTimer and next(self.batchQueue) then self:PaintBatch() end
+end
+
+function Items:QueueRefresh(sortDelay)
     if self.refreshTimer then
         if Suite.CountActivity then Suite.CountActivity("itemRefreshMerged") end
         return
     end
-    self.refreshTimer = C_Timer.NewTimer(0.1, function()
+    local now = self.worldUntil and Read(GetTime)
+    local delay = sortDelay or Number(now) and self.worldUntil > now and math.min(0.35, self.worldUntil - now) or 0.1
+    self.refreshTimer = C_Timer.NewTimer(delay, function()
         self.refreshTimer = nil
-        self.burst = nil
+        local pause = not sortDelay and not self.fullRefresh and not self.equipmentRefresh and Suite.BagSort:Remaining()
+        if pause then
+            if Suite.CountActivity then Suite.CountActivity("sortLabelWait") end
+            self:QueueRefresh(pause)
+            return
+        end
+        -- Allow one extra tick for an unsettled burst. Never wait forever
+        -- if a delayed event is missed or the inventory keeps changing.
+        if self.unsettled and not self.waited and (self.burst or 0) >= 2 then
+            self.waited = true
+            if Suite.CountActivity then Suite.CountActivity("itemWaitForSettle") end
+            self:QueueRefresh()
+            return
+        end
+        -- A slow frame can make both the shared inventory pass and label timer
+        -- due together. Yield once for large settled bursts, then read live slots.
+        if (self.burst or 0) >= 32 and not self.waited and not self.fullRefresh and not self.equipmentRefresh then
+            local inventory, stamp = Suite.Inventory, Read(GetTime)
+            if inventory and (inventory:HasPendingRead() or Number(stamp) and stamp == inventory.lastReadFrame) then
+                self.waited = true
+                if Suite.CountActivity then Suite.CountActivity("itemLargeBurstYield") end
+                self:QueueRefresh()
+                return
+            end
+        end
+        self.burst, self.unsettled, self.waited = nil, nil, nil
         local qualityOnly = self.qualityRefresh and not (self.bagRefresh or self.fullRefresh or self.equipmentRefresh or self.loaded)
         self.qualityRefresh = nil
         if qualityOnly then
@@ -620,25 +792,29 @@ function Items:QueueRefresh()
         end
         self.unidentified = nil
         local loaded = self.loaded
+        local equipment = self.equipmentSlots
+        local cause = self.fullReason
+        self.equipmentSlots, self.fullReason = nil, nil
         local equipmentOnly = self.equipmentRefresh and not (self.fullRefresh or self.bagRefresh or loaded)
         if self.equipmentRefresh then
             if Suite.CountActivity then Suite.CountActivity(equipmentOnly and "itemEquipmentOnly" or "itemEquipmentMerged") end
-            self.fullRefresh, self.equipmentRefresh = true, nil
+            self.equipmentRefresh = nil
         end
         local bagRefresh, bags = self.bagRefresh and not self.fullRefresh, self.pendingBags
         if self.allBags or self.unknownBag then bags = nil end
         if self.bagRefresh then self.pendingBags, self.unknownBag = nil, nil end
-        if self.fullRefresh or self.bagRefresh then loaded = nil end
+        if self.fullRefresh then loaded, equipment = nil, nil
+        elseif self.bagRefresh then loaded = nil end
         self.bagRefresh, self.allBags = nil, nil
         self.loaded, self.fullRefresh = nil, nil
         if self.scanQueued then
             self.scanQueued = nil
-            Suite.AfterCombat("itemScan", function() self:Initialize(); self:ScanVisible(true); self:Refresh() end)
+            Suite.AfterCombat("itemScan", function() self:Initialize(); self:ScanVisible(true); self:Refresh(nil, nil, nil, nil, nil, "ADDON_LOADED") end)
         else
             -- An equipment change alone needs new comparisons for tracked buttons.
             -- Container discovery still runs on any accompanying bag change.
             if not loaded and not equipmentOnly then self:ScanContainers(true) end
-            self:Refresh(loaded, bagRefresh, bags)
+            self:Refresh(loaded, bagRefresh, bags, false, equipment, cause)
         end
     end)
 end
@@ -657,6 +833,11 @@ function Items:Initialize()
     self.initialized = true
     self.events = CreateFrame("Frame")
     self.events:SetScript("OnEvent", function(_, event, itemID)
+        if event == "MERCHANT_SHOW" then
+            self.merchantAt = Read(GetTime)
+            return
+        end
+        if event == "MERCHANT_CLOSED" or event == "PLAYER_ENTERING_WORLD" then self.merchantAt = nil end
         if event == "BAG_CLOSED" or event == "MERCHANT_CLOSED" or event == "BANKFRAME_CLOSED" then
             if not self.frameLinks and event == "MERCHANT_CLOSED" and Suite.CountActivity then Suite.CountActivity("itemCloseEmpty") end
             if self.frameLinks and Suite.CountWork then
@@ -667,11 +848,14 @@ function Items:Initialize()
             self.frameLinks, self.linkTime = nil, nil
             return
         elseif event == "PLAYER_ENTERING_WORLD" then
+            local now = Read(GetTime)
+            self.worldUntil = Number(now) and now + 0.35 or nil
             self.frameLinks, self.linkTime = nil, nil
             for _, record in pairs(self.buttons) do record.cachedLink, record.info = nil, nil end
             if Suite.CountActivity then Suite.CountActivity("itemWorldEntry") end
             return
         elseif event == "BAG_UPDATE" then
+            self.unsettled = true
             self.burst = (self.burst or 0) + 1
             if self.unknownBag then return end
             if Number(itemID) and itemID >= 0 and itemID % 1 == 0 then
@@ -680,11 +864,12 @@ function Items:Initialize()
             else self.unknownBag = true end
             return
         elseif event == "BAG_UPDATE_DELAYED" then
-            self.bagRefresh = true
+            self.unsettled, self.bagRefresh = nil, true
             if (self.burst or 0) >= 4 and Suite.CountActivity then Suite.CountActivity("itemBurstSettled") end
             if self.unknownBag or not self.pendingBags then self.allBags = true end
         elseif event == "GET_ITEM_INFO_RECEIVED" then
-            local needed = Number(itemID) and (not (C_Item and C_Item.GetItemInfoInstant and C_Item.RequestLoadItemDataByID)
+            local targeted = C_Item and C_Item.GetItemInfoInstant and C_Item.RequestLoadItemDataByID
+            local needed = Number(itemID) and (not targeted
                 or self.requested[itemID] or self.unidentified)
             if Suite.CountItemLoad then Suite.CountItemLoad("ItemsInfo", needed, itemID) end
             if not needed then return end
@@ -697,13 +882,24 @@ function Items:Initialize()
                 if Suite.CountActivity then Suite.CountActivity("itemLoadCovered") end
                 return
             end
+            if self.loaded and (self.loaded[itemID] or targeted and self.unidentified and not self.requested[itemID]) then
+                if Suite.CountActivity then Suite.CountActivity("itemLoadBatchSkip") end
+                return
+            end
             self.loaded = self.loaded or {}
-            if self.requested[itemID] or not (C_Item and C_Item.GetItemInfoInstant and C_Item.RequestLoadItemDataByID) then
+            if self.requested[itemID] or not targeted then
                 self.loaded[itemID] = true
             elseif Suite.CountActivity then Suite.CountActivity("itemAnonymousLoadMerged") end
             self.requested[itemID] = nil
-        elseif event == "PLAYER_EQUIPMENT_CHANGED" then self.equipmentRefresh = true
-        else self.fullRefresh = true end
+        elseif event == "PLAYER_EQUIPMENT_CHANGED" and Number(itemID) and itemID >= 1 and itemID <= 23 and itemID % 1 == 0 then
+            self.equipmentRefresh = true
+            self.equipmentSlots = self.equipmentSlots or {}
+            self.equipmentSlots[itemID] = true
+        else
+            self.fullRefresh = true
+            self.fullReason = self.fullReason and self.fullReason ~= event and "Merged" or event
+            if Suite.CountActivity then Suite.CountActivity("itemFullTrigger_" .. event) end
+        end
         if Suite.CountWork then Suite.CountWork("itemTrigger_" .. event) end
         if event == "ADDON_LOADED" then self.scanQueued = true end
         self:QueueRefresh()
@@ -717,7 +913,7 @@ function Items:Apply()
         self.events:UnregisterAllEvents()
         if enabled then
             for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
-                "ADDON_LOADED", "BANKFRAME_OPENED", "BANK_TABS_CHANGED", "BAG_CLOSED", "BANKFRAME_CLOSED", "MERCHANT_CLOSED" }) do self.events:RegisterEvent(event) end
+                "ADDON_LOADED", "BANKFRAME_OPENED", "BANK_TABS_CHANGED", "BAG_CLOSED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED" }) do self.events:RegisterEvent(event) end
         end
     end
     if not enabled then
@@ -727,12 +923,16 @@ function Items:Apply()
         self.scanQueued, self.loaded, self.fullRefresh, self.equipmentRefresh = nil, nil, nil, nil
         self.pendingBags, self.unknownBag, self.bagRefresh, self.allBags = nil, nil, nil, nil
         self.burst, self.sortAt, self.qualityRefresh = nil, nil, nil
-        for _, record in pairs(self.buttons) do record.qualityPending = nil end
+        if self.batchTimer then self.batchTimer:Cancel(); self.batchTimer = nil end
+        self.batchQueue, self.equipmentSlots, self.fullReason = nil, nil, nil
+        self.qualityFrame, self.qualityCount, self.worldUntil = nil, nil, nil
+        self.unsettled, self.waited, self.merchantAt = nil, nil, nil
+        for _, record in pairs(self.buttons) do record.qualityPending, record.qualityTime = nil, nil end
         self:CancelFrameScan()
         Suite.pending.itemScan = nil
         Suite.pending.itemLabels, self.pendingLabels = nil, nil
     end
     if enabled and not self.wasEnabled then Suite.AfterCombat("itemScan", function() self:ScanVisible() end) end
     self.wasEnabled = enabled
-    self:Refresh()
+    self:Refresh(nil, nil, nil, nil, nil, enabled and "Apply" or "Disable")
 end

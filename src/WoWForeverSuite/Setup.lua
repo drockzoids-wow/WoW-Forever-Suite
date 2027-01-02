@@ -15,7 +15,7 @@ Setup.pages = {
         { key = "autoQuestPickup", label = "Accept quests", help = "Accept available quests. Ignored\nquests and PvP prompts stay manual.", suggested = true },
         { key = "autoQuestTurnIn", label = "Turn in quests", help = "Finish ready quests. Multiple\nrewards and gold costs stay manual.", suggested = true },
         { key = "autoGossip", label = "Advance gossip", help = "Advance a single dialogue option.\nChoices and prompts stay manual.", suggested = false },
-        { key = "sortBagsOnOpen", label = "Sort bags on opening", help = "Run native cleanup once per visit.\nRespects the game's bag exclusions.", suggested = false },
+        { key = "sortBagsOnOpen", label = "Sort bags on opening", help = "Skip cleanup for recently sorted, unchanged bags.\nRespects the game's bag exclusions.", suggested = false },
         { key = "vendorKnownItems", label = "Known vendor items", help = "Green highlights for learned recipes\nand collected vendor items.", suggested = false },
         { key = "autoVendor", label = "Open vendor shops", help = "Skip an extra shop dialogue click.\nHold Shift to keep the menu open.", suggested = false },
         { key = "autoOpenContainers", label = "Open bag containers", help = "Open loot containers one at a time.\nNeeds a free slot; pauses in combat.", suggested = false },

@@ -163,6 +163,12 @@ local function Progress()
     local label = Widget()
     bar.OverlayFrame.Text = label
     label.shown, label.text = false, "native progress label"
+    label.SetText = function(self, text)
+        assert(Suite.IsReadable(text) and type(text) == "string", "progress text must be readable")
+        assert(not combat or not bar.protected, "protected label writes must wait")
+        self.text = text
+    end
+    bar.SetBarText = function(self, text) self.OverlayFrame.Text:SetText(text) end
     label.IsShown = function(self) return self.shown end
     label.SetShown = function(self, shown)
         assert(native or not combat or (self:IsProtected() == false and bar:IsProtected() == false
@@ -534,6 +540,99 @@ for _, container in ipairs({ first, second }) do
     equal(PanelShown(container.bars[4].StatusBar), false, "other bar types retain native presentation")
 end
 local xp, honor = first.bars[1], first.bars[2]
+do
+    local oldTip, oldXP, oldMax, oldRest = GameTooltip, UnitXP, UnitXPMax, GetXPExhaustion
+    local tip = Frame()
+    GameTooltip = tip
+    tip.SetOwner = function(self, owner) self.owner = owner end
+    tip.IsOwned = function(self, owner) return self.owner == owner end
+    tip.AddLine = function(self, line) table.insert(self.lines, line) end
+    UnitXP = function() return 200 end
+    UnitXPMax = function() return 1000 end
+    GetXPExhaustion = function() return 870 end
+    local xpText, repText = xp.OverlayFrame.Text, reputation.OverlayFrame.Text
+    local oldXPText, oldRepText = xpText.text, repText.text
+    xp:SetBarText("XP 200 / 1000")
+    equal(xpText.text, "XP 200 / 1000 (|cffffb347800|r remaining) - 87% Rested", "remaining and rest appear without hovering")
+    skin.events:OnEvent("UPDATE_EXHAUSTION")
+    equal(xpText.text, "XP 200 / 1000 (|cffffb347800|r remaining) - 87% Rested", "repeat refresh preserves native text once")
+    GetXPExhaustion = function() return 560 end
+    skin.events:OnEvent("UPDATE_EXHAUSTION")
+    equal(xpText.text, "XP 200 / 1000 (|cffffb347800|r remaining) - 56% Rested", "rest updates independently of XP")
+    do
+        local xp, max, rest, format = UnitXP, UnitXPMax, GetXPExhaustion, BreakUpLargeNumbers
+        UnitXP = function() return 233 end
+        UnitXPMax = function() return 19400 end
+        GetXPExhaustion = function() return 17654 end
+        BreakUpLargeNumbers = function(n) return n == 19167 and "19,167" or tostring(n) end
+        first.bars[1]:SetBarText("XP: 233/19400")
+        equal(xpText.text, "XP: 233/19400 (|cffffb34719,167|r remaining) - 91% Rested", "remaining uses earned XP only")
+        xpText.GetStringWidth = function(self) return #self.text * 7 end
+        skin.events:OnEvent("UPDATE_EXHAUSTION")
+        equal(xpText.text, "XP: 233/19400 - 91% Rested", "narrow bars preserve rested XP")
+        xpText.GetStringWidth = nil
+        UnitXP, UnitXPMax, GetXPExhaustion, BreakUpLargeNumbers = xp, max, rest, format
+    end
+    xp:SetBarText("XP 200 / 1000")
+    do
+        local current, maximum, original = UnitHonor, UnitHonorMax, honor.OverlayFrame.Text.text
+        UnitHonor = function() return 250 end
+        UnitHonorMax = function() return 1000 end
+        honor:SetBarText("Honor 250 / 1000")
+        equal(honor.OverlayFrame.Text.text, "Honor 250 / 1000 (|cffffb347750|r to cap) - 25% Complete", "native Honor shows its own progress")
+        UnitHonor, UnitHonorMax = current, maximum
+        honor:SetBarText(original)
+    end
+    GetXPExhaustion = function() return 870 end
+    local api, standing, format = C_Reputation, FACTION_STANDING_LABEL6, BreakUpLargeNumbers
+    local data = { factionID = 69, reaction = 5, currentReactionThreshold = 3000, nextReactionThreshold = 9000, currentStanding = 4666 }
+    C_Reputation = { GetWatchedFactionData = function() return data end }
+    FACTION_STANDING_LABEL6 = "Honored"
+    BreakUpLargeNumbers = function(n) return n == 4334 and "4,334" or tostring(n) end
+    reputation.factionID, reputation.friendshipID = 69, 0
+    local base = "Darnassus 1666 / 6000"
+    reputation:SetBarText(base)
+    equal(repText.text, base .. " (|cffffb3474,334|r to Honored) - 27% Complete", "new standing uses the current native range")
+    repText.GetStringWidth = function(self) return #self.text * 8 end
+    reputation:SetBarText(base)
+    equal(repText.text, base .. " (27%)", "narrow reputation bar keeps the percentage")
+    repText.GetStringWidth = function() return 800 end
+    reputation:SetBarText(base)
+    equal(repText.text, base, "native label takes priority on very narrow bars")
+    repText.GetStringWidth = nil
+    data.currentStanding = secret
+    reputation:SetBarText(base)
+    equal(repText.text, base, "unreadable standing leaves the native text")
+    C_Reputation, FACTION_STANDING_LABEL6, BreakUpLargeNumbers = api, standing, format
+    reputation.factionID, reputation.friendshipID = nil, nil
+    reputation:SetBarText(oldRepText)
+    GetXPExhaustion = function() return secret end
+    skin.events:OnEvent("UPDATE_EXHAUSTION")
+    equal(xpText.text, "XP 200 / 1000 (|cffffb347800|r remaining)", "restricted rest leaves remaining XP")
+    xp:SetBarText(oldXPText)
+    GetXPExhaustion = function() return 870 end
+    tip.lines = { "Native XP" }; tip:Show()
+    xp:OnEnter()
+    equal(tip.lines[1], "Native XP", "keep native XP details")
+    equal(tip.lines[3], "87% rested", "hover appends live rest once without recording")
+    xp:SetBarText("XP 200 / 1000")
+    Suite.db.statusBarSkin = false
+    skin:Apply()
+    equal(xpText.text, "XP 200 / 1000", "turning off the skin restores the latest native label")
+    xp:OnEnter()
+    equal(#tip.lines, 3, "disabled skin stops appending")
+    Suite.db.statusBarSkin = true
+    skin:Apply()
+    tip:Hide()
+    local value, maximum = reputation.value, reputation.max
+    reputation.value, reputation.max = 300, 400
+    reputation:OnEnter()
+    equal(tip.lines[#tip.lines], "75% · 100 to next standing", "reputation uses normalized standing")
+    reputation:OnLeave()
+    equal(tip:IsShown(), false, "owned hover tooltip closes")
+    reputation.value, reputation.max = value, maximum
+    GameTooltip, UnitXP, UnitXPMax, GetXPExhaustion = oldTip, oldXP, oldMax, oldRest
+end
 local beforeFivePercent=textures
 Combat(true);Suite.db.progressBarSegmentPercent=5;skin:Apply()
 equal(textures,beforeFivePercent,"switching spacing in combat cannot construct more textures")
@@ -1102,6 +1201,19 @@ do
     equal(bar:IsShown(), true, "level 60 shows the Suite Honor bar")
     equal(bar.value, 0, "zero Honor is still a valid balance")
     equal(bar.high, 25000, "Honor uses the live currency cap")
+    do
+        local previousTip, previousFormat = GameTooltip, BreakUpLargeNumbers
+        GameTooltip = Frame()
+        GameTooltip.SetOwner = function(self, owner) self.owner = owner end
+        GameTooltip.IsOwned = function(self, owner) return self.owner == owner end
+        GameTooltip.AddLine = function(self, line) self.detail = line end
+        BreakUpLargeNumbers = function(number) return tostring(number) end
+        bar:OnEnter()
+        equal(GameTooltip.detail, "0% · 25000 to cap", "custom Honor tooltip uses currency room")
+        bar:OnLeave()
+        equal(GameTooltip:IsShown(), false, "leaving Honor dismisses its tooltip")
+        GameTooltip, BreakUpLargeNumbers = previousTip, previousFormat
+    end
     equal(bar.honorAnchor, second, "Honor uses the free slot beside watched reputation")
     equal(first.shown, true, "Honor leaves the occupied progress slot visible")
     first.shown, first.current, first.pendingBarToShowIndex = false, nil, 3
@@ -1142,7 +1254,56 @@ do
     Combat(true)
     skin.events:OnEvent("CURRENCY_DISPLAY_UPDATE")
     equal(bar.value, 3000, "the owned fill updates in combat")
-    equal(bar.text.text, "Honor  3000 / 27000", "the label uses the live amount and cap")
+    local previousFormat = BreakUpLargeNumbers
+    BreakUpLargeNumbers = function(n) return n == 24000 and "24,000" or tostring(n) end
+    skin.events:OnEvent("CURRENCY_DISPLAY_UPDATE")
+    local progress = "Honor 3000 / 27000 (|cffffb34724,000|r to cap) - 11% Complete"
+    equal(bar.text.text, progress, "the label uses the live amount and cap")
+    do
+        local api, civilian, enums, group, sex, getText = C_MajorFactions, PVP_RANK_0_NAME, Enum, UnitFactionGroup, UnitSex, GetText
+        local rank, faction = 0, "Alliance"
+        C_MajorFactions = { GetMajorFactionProgressionInfo = function(id)
+            if id == 2800 then return { renownLevel = rank } end
+        end }
+        PVP_RANK_0_NAME = "Civilian"
+        Enum = { PvPRanks = { Rank_1 = 5 } }
+        UnitFactionGroup = function() return faction end
+        UnitSex = function() return 3 end
+        GetText = function(key, gender)
+            if gender == 3 and key == "PVP_RANK_5_1" then return "Private" end
+            if gender == 3 and key == "PVP_RANK_6_0" then return "Grunt" end
+        end
+        local function RefreshRank() skin.events:OnEvent("MAJOR_FACTION_RENOWN_LEVEL_CHANGED") end
+        local measure = bar.text.GetUnboundedStringWidth
+        bar.text.GetUnboundedStringWidth = nil
+        RefreshRank()
+        equal(bar.text.text, progress, "rank requires a measured fit")
+        bar.text.GetUnboundedStringWidth = function() return bar:GetWidth() - 4 end
+        RefreshRank()
+        equal(bar.text.text, progress .. " - Rank 0 (Civilian)", "rank zero is distinct from unavailable data")
+        rank = 1
+        RefreshRank()
+        equal(bar.text.text, progress .. " - Rank 1 (Private)", "rank changes independently of currency")
+        faction, rank = "Horde", 2
+        skin.events:OnEvent("UPDATE_FACTION")
+        equal(bar.text.text, progress .. " - Rank 2 (Grunt)", "Horde rank uses the matching title")
+        bar.text.GetUnboundedStringWidth = function(self)
+            return self.text:find("Rank") and bar:GetWidth() - 3 or bar:GetWidth() - 50
+        end
+        RefreshRank()
+        equal(bar.text.text, progress, "rank yields to the full progress line when one pixel too wide")
+        bar.text.GetUnboundedStringWidth = function() return 100 end
+        rank = secret
+        RefreshRank()
+        equal(bar.text.text, progress, "restricted rank leaves Honor progress intact")
+        bar.text.GetUnboundedStringWidth = measure
+        C_MajorFactions, PVP_RANK_0_NAME, Enum, UnitFactionGroup, UnitSex, GetText = api, civilian, enums, group, sex, getText
+    end
+    balance = cap
+    skin.events:OnEvent("CURRENCY_DISPLAY_UPDATE")
+    equal(bar.text.text, "Honor 27000 / 27000 (|cffffb3470|r to cap) - 100% Complete", "full Honor balance")
+    BreakUpLargeNumbers = previousFormat
+    balance = 3000
     LeaveCombat()
     cap = secret
     skin.events:OnEvent("CURRENCY_DISPLAY_UPDATE")

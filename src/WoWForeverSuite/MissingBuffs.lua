@@ -749,7 +749,7 @@ function Buffs:Place(frame)
     frame:ClearAllPoints()
     if Read(saved, "table") and Number(saved.x) and Number(saved.y) and math.abs(saved.x) <= 0.5 and math.abs(saved.y) <= 0.5 then
         -- Saved coordinates locate the center of one row. Use its top edge for
-        -- every host so extra rows can grow down without shifting the title.
+        -- every host so the title stays put as the row widens.
         local _, oneRowHeight = self:BarLayout(1)
         frame:SetPoint("TOP", UIParent, "CENTER", saved.x * UIParent:GetWidth() / ratio,
             saved.y * UIParent:GetHeight() / ratio + oneRowHeight / 2)
@@ -989,12 +989,29 @@ local function CoatingMacro(body)
     return tonumber(item), tonumber(hand), sameTooltip, conditions > 0
 end
 
-local function SpellMacro(body)
+-- Only learned-spell conditions are stable between spellbook updates.
+-- Let the client choose the branch, never guess from the tooltip or key.
+local function KnownOptions(arguments)
+    if not arguments:find(";", 1, true) or not arguments:find("%[%s*known:") then return false end
+    for group in arguments:gmatch("%b[]") do
+        for option in group:sub(2, -2):gmatch("[^,]+") do
+            if not option:match("^%s*known:%s*[^%s]") then return false end
+        end
+    end
+    return true
+end
+
+local function SpellMacro(body, scan)
     -- Read the cast commands. An explicit tooltip can display a different spell.
     local spell
     for line in body:gmatch("[^\n]+") do
         local command, arguments = line:match("^%s*(/%S+)%s+(.+)$")
         if command and command:lower() == "/cast" then
+            if KnownOptions(arguments) then
+                scan.known = true
+                arguments = Call(SecureCmdOptionParse, arguments)
+                if not Text(arguments) then return end
+            end
             for clause in arguments:gmatch("[^;]+") do
                 local choice = clause
                 while choice:find("^%s*%b[]") do choice = choice:gsub("^%s*%b[]", "", 1) end
@@ -1049,7 +1066,7 @@ local function ResolveAction(slot, scan)
         local sameTooltip
         id, kind, sameTooltip, peacefulOnly = CoatingMacro(body)
         actionSlot = sameTooltip and slot or nil
-        if not id then id, kind = SpellMacro(body), "macroSpell" end
+        if not id then id, kind = SpellMacro(body, scan), "macroSpell" end
     end
     if not kind or not (kind == "spell" or kind == "item" or kind == "macroSpell" or kind == 16 or kind == 17) or not (ID(id) or kind == "macroSpell" and Text(id)) then return end
     return kind, id, actionSlot, peacefulOnly
@@ -1060,11 +1077,11 @@ local function ReadBinding(button, slot, scan)
     -- Duplicate buttons can show one action with different shortcuts. Only
     -- share the action resolution within this synchronous batch.
     if scan.lastSlot ~= slot then
-        scan.lastSlot = slot
+        scan.lastSlot, scan.known = slot, nil
         scan.kind, scan.id, scan.action, scan.peaceful = ResolveAction(slot, scan)
     elseif Suite.CountActivity then Suite.CountActivity("bindingActionReuse") end
     local kind, id, actionSlot, peacefulOnly = scan.kind, scan.id, scan.action, scan.peaceful
-    if not kind then return end
+    if not kind then return nil, nil, nil, nil, nil, scan.known end
     local command=button.bindingAction
     local key=Text(command) and Call(GetBindingKey,command)
     if not Text(key) then
@@ -1078,7 +1095,7 @@ local function ReadBinding(button, slot, scan)
     if Text(key) and (type(GetBindingAction) ~= "function" or Call(GetBindingAction,key,true) == command) then
         label = Suite.Keybinds:Shorten(key)
     end
-    return kind, id, actionSlot, label, peacefulOnly
+    return kind, id, actionSlot, label, peacefulOnly, scan.known
 end
 
 local function IndexBindings(records)
@@ -1087,6 +1104,10 @@ local function IndexBindings(records)
     -- duplicate sources (override bars) without walking unrelated buttons.
     labels.sources = {}
     for index, record in ipairs(records) do
+        if record.known then
+            labels.knownSlots = labels.knownSlots or {}
+            labels.knownSlots[record.source] = true
+        end
         local previousSource = labels.sources[record.source]
         if not previousSource then labels.sources[record.source] = index
         elseif type(previousSource) == "number" then labels.sources[record.source] = {previousSource, index}
@@ -1113,15 +1134,15 @@ function Buffs:BuildBindingLabels()
         if button.IsForbidden and Call(button.IsForbidden,button) ~= false then return end
         local slot = button.action
         if not ID(slot) then return end
-        local kind, id, action, label, peacefulOnly = ReadBinding(button, slot, scan)
+        local kind, id, action, label, peacefulOnly, known = ReadBinding(button, slot, scan)
         local i = #records + 1
         local record = reuse and reuse[i]
         if record and record.button == button and record.source == slot and record.kind == kind
-            and record.id == id and record.slot == action and record.label == label and record.peacefulOnly == peacefulOnly then
+            and record.id == id and record.slot == action and record.label == label and record.peacefulOnly == peacefulOnly and record.known == known then
             if Suite.CountActivity then Suite.CountActivity("bindingRecordReuse") end
         else
             record = { button = button, source = slot, kind = kind, id = id,
-                slot = action, label = label, peacefulOnly = peacefulOnly }
+                slot = action, label = label, peacefulOnly = peacefulOnly, known = known }
         end
         records[i] = record
     end)
@@ -1202,11 +1223,11 @@ function Buffs:PatchBindings(slots)
                 local current = button.action
                 if not ID(current) or current ~= slot then return end
                 if Suite.CountActivity then Suite.CountActivity("bindingSlotRead") end
-                local kind, id, action, label, peacefulOnly = ReadBinding(button, slot, scan)
+                local kind, id, action, label, peacefulOnly, known = ReadBinding(button, slot, scan)
                 if kind ~= record.kind or id ~= record.id or action ~= record.slot or label ~= record.label
-                    or peacefulOnly ~= record.peacefulOnly then
+                    or peacefulOnly ~= record.peacefulOnly or known ~= record.known then
                     records[index] = { button = button, source = slot, kind = kind, id = id,
-                        slot = action, label = label, peacefulOnly = peacefulOnly }
+                        slot = action, label = label, peacefulOnly = peacefulOnly, known = known }
                     changed = true
                 end
             end
@@ -1405,21 +1426,17 @@ end
 function Buffs:BarLayout(count)
     -- Keep shared icon coordinates beneath the compact floating movement title.
     local _, size = self:DisplayOptions()
-    local stride, rowStride = size + 9, size + 14
-    local columns = math.min(8, math.max(1, count))
+    local stride = size + 9
+    local columns = math.max(1, count)
     local caption = self.header and self.header.caption
     local titleWidth = caption and Call(caption.GetUnboundedStringWidth, caption)
     if not Number(titleWidth) or titleWidth <= 0 or titleWidth > 4096 then titleWidth = 96 end
     local width = math.ceil(math.max(titleWidth + 14 + (columns - 1) * 9, columns * stride + 5))
-    return width, 28 + math.ceil(math.max(1, count) / 8) * rowStride, size, stride, rowStride
+    return width, size + 42, size, stride
 end
 
-function Buffs:IconOffset(index, count, size, leadingRows)
-    local slot = index - 1
-    local row = math.floor(slot / 8)
-    local columns = math.min(8, count - row * 8)
-    local stride = size + 9
-    return slot % 8 * stride - (columns * stride - 9) / 2, -25 - (leadingRows + row) * (size + 14)
+function Buffs:IconOffset(index, count, size)
+    return (index - (count + 1) / 2) * (size + 9) - size / 2, -25
 end
 
 local function WeaponHand(entry)
@@ -1441,12 +1458,10 @@ function Buffs:CombatRowOrder(entries)
 end
 
 function Buffs:LayoutEntries(entries, size)
-    local offsets, rows, columns = {}, 0, 0
-    local function Position(entry, index, count, leading)
-        local x, y = self:IconOffset(index, count, size, leading)
+    local offsets = {}
+    local function Position(entry, index)
+        local x, y = self:IconOffset(index, #entries, size)
         offsets[entry] = { x = x, y = y }
-        rows = math.max(rows, leading + math.ceil(index / 8))
-        columns = math.max(columns, math.min(count, 8))
     end
 
     -- Only the normal bar tracks arrival order. Keep the collected entries
@@ -1454,7 +1469,7 @@ function Buffs:LayoutEntries(entries, size)
     local ordered, weapons = entries, 0
     if Suite.db.missingBuffCombat then
         ordered, weapons = self:CombatRowOrder(entries)
-        for i = 1, weapons do Position(ordered[i], i, weapons, 0) end
+        for i = 1, weapons do Position(ordered[i], i) end
     end
 
     -- A change of recipient or a warning becoming missing keeps its place.
@@ -1473,13 +1488,12 @@ function Buffs:LayoutEntries(entries, size)
         if left == right then return scan[a] < scan[b] end
         return left < right
     end)
-    local leading = rows
     self.normalOrder = {}
     for i, entry in ipairs(pending) do
         self.normalOrder[keys[entry]] = i
-        Position(entry, i, #pending, leading)
+        Position(entry, weapons + i)
     end
-    return offsets, rows, columns
+    return offsets
 end
 
 function Buffs:UpdateCooldowns(cooldownEvent, rebind, bagOnly)
@@ -1719,12 +1733,11 @@ function Buffs:Refresh(pass, suppliesOnly, reuseDescriptors, trigger, dirtyUnits
     if not self:Build() then return end
     if not self.bar.moving then self:Place(self.bar) end
     self.header.caption:SetText("Missing Buffs")
-    local _, size = self:DisplayOptions()
-    local offsets, rows, columns = self:LayoutEntries(entries, size)
-    local width, _, _, _, rowStride = self:BarLayout(columns)
+    local width, height, size = self:BarLayout(#entries)
+    local offsets = self:LayoutEntries(entries, size)
     local now = Call(GetTime)
     local imbueButton
-    self.bar:SetSize(width, 28 + rows * rowStride)
+    self.bar:SetSize(width, height)
     for index, entry in ipairs(entries) do
         local button = self:Button(index)
         button.entry = entry
@@ -1901,6 +1914,10 @@ function Buffs:Apply()
                 end
                 -- Initial action bars may still be populating during addon setup.
                 if event == "PLAYER_ENTERING_WORLD" and not InCombatLockdown() then self.bindingLabels = nil end
+                if event == "SPELLS_CHANGED" and self.bindingLabels and self.bindingLabels.knownSlots then
+                    self.peaceBindings = nil
+                    for slot in pairs(self.bindingLabels.knownSlots) do self:BindingChanged(true, slot) end
+                end
                 if event == "SPELL_DATA_LOAD_RESULT" then
                     if ID(unit) and not (self.pendingSpells and self.pendingSpells[unit])
                         and self.learnedComplete and not self.bookDirty then

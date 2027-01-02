@@ -5,7 +5,17 @@ table.insert(Suite.modules, Boats)
 
 -- Landing positions and estimated server-clock departures adapted from
 -- DockWatch 3.1.5, DockWatchPaths.lua (license below). One outbound stop per berth.
-local docks = {}
+local docks, ports = {}, {}
+-- Forever AreaTable IDs for departure towns and their associated areas.
+local towns = {
+    [442] = "Auberdine", [150] = "Menethil Harbor", [271] = "Southshore",
+    [513] = "Theramore Isle", [35] = "Booty Bay", [392] = "Ratchet",
+    [1519] = "Stormwind City", [702] = "Rut'theran Village", [279] = "Dalaran",
+    [16638] = "Valanaar", [17045] = "Skywatcher Plateau", [16727] = "Powderfuse Port",
+    [977] = "Steamwheedle Port", [1108] = "The Forgotten Coast", [1116] = "Feathermoon Stronghold",
+    [1657] = "Darnassus", [17203] = "Stormwind Harbor", [16628] = "Valanaar Skydocks",
+    [16544] = "City of Dalaran",
+}
 local auberdine = {}
 local function Route(period, ...)
     local route = { period = period, correction = 0 }
@@ -16,39 +26,44 @@ local function Route(period, ...)
             arrival = departure - wait, wait = wait, master = master, height = height }
         if stop.pier then auberdine[stop.pier] = dock end
         dock.key = world .. "/" .. x .. "/" .. y
-        dock.area = stop.area
+        if stop.port then
+            local port = ports[stop.port] or { area = stop.port, world = world }
+            ports[stop.port] = port
+            dock.port = port
+            table.insert(port, dock)
+        end
         table.insert(docks[world], dock)
     end
 end
 
 Route(486.20714,
-    { 1, 6405.3, 826.8, "Menethil Harbor", 1796741787.614, 61, pier = "left" },
-    { 0, -3712.8, -574.3, "Southshore", 1796741440.874, 60.61 },
-    { 0, -1095.7, -550.7, "Auberdine", 1796741643.013, 61.1 })
+    { 1, 6405.3, 826.8, "Menethil Harbor", 1796741787.614, 61, pier = "left", port = 442 },
+    { 0, -3712.8, -574.3, "Southshore", 1796741440.874, 60.61, port = 150 },
+    { 0, -1095.7, -550.7, "Auberdine", 1796741643.013, 61.1, port = 271 })
 Route(329.315199,
-    { 0, -3904.3, -591.8, "Theramore", 1796741807.219, 61.1 },
-    { 1, -4017.4, -4746.8, "Menethil Harbor", 1796741641.587, 60.5 })
+    { 0, -3904.3, -591.8, "Theramore", 1796741807.219, 61.1, port = 150 },
+    { 1, -4017.4, -4746.8, "Menethil Harbor", 1796741641.587, 60.5, port = 513 })
 Route(350.82235,
-    { 0, -14277.4, 570.9, "Ratchet", 1796741660.719, 61.1 },
-    { 1, -998.1, -3836, "Booty Bay", 1796741844.668, 61.2, area = 392 })
+    { 0, -14277.4, 570.9, "Ratchet", 1796741660.719, 61.1, port = 35 },
+    { 1, -998.1, -3836, "Booty Bay", 1796741844.668, 61.2, port = 392 })
 Route(246.63489,
-    { 0, -8645.5, 1333.2, "Auberdine", 1796741831.845, 61 },
-    { 1, 6547.4, 949.1, "Stormwind", 1796741704.577, 61.2, pier = "ahead" })
+    { 0, -8645.5, 1333.2, "Auberdine", 1796741831.845, 61, port = 1519 },
+    { 1, 6547.4, 949.1, "Stormwind", 1796741704.577, 61.2, pier = "ahead", port = 442 })
 Route(316.10283,
-    { 1, 6590, 765.8, "Rut'theran Village", 1796741818.153, 60.9, pier = "right" },
-    { 1, 8547.3, 1019.6, "Auberdine", 1796741653.900, 61 })
+    { 1, 6590, 765.8, "Rut'theran Village", 1796741818.153, 60.9, pier = "right", port = 442 },
+    { 1, 8547.3, 1019.6, "Auberdine", 1796741653.900, 61, port = 702 })
 Route(358.8131,
-    { 0, 543.5, 429.5, "Valanaar", 1796741774.050, 61 },
-    { 2991, 1851.8, 570.6, "Dalaran", 1796741582.850, 60.9 })
+    { 0, 543.5, 429.5, "Valanaar", 1796741774.050, 61, port = 279 },
+    { 2991, 1851.8, 570.6, "Dalaran", 1796741582.850, 60.9, port = 16638 })
 Route(347,
-    { 2991, 1941.5, 1001.7, "Skywatcher Plateau", 1796741896.068, 31 },
-    { 1, -793.8, 347.3, "Valanaar", 1796741762.676, 61.2 })
+    { 2991, 1941.5, 1001.7, "Skywatcher Plateau", 1796741896.068, 31, port = 16638 },
+    { 1, -793.8, 347.3, "Valanaar", 1796741762.676, 61.2, port = 17045 })
 Route(271.032414,
-    { 0, -8190.7, -5720.7, "Steamwheedle Port", 1796741729.662, 60.6 },
-    { 1, -6936, -4943.3, "Powderfuse Port", 1796741864.226, 61.1 })
+    { 0, -8190.7, -5720.7, "Steamwheedle Port", 1796741729.662, 60.6, port = 16727 },
+    { 1, -6936, -4943.3, "Powderfuse Port", 1796741864.226, 61.1, port = 977 })
 Route(317.0442,
-    { 1, -4353.6, 2446.1, "Feathermoon", 1796741884.344, 61.05 },
-    { 1, -4199.3, 3281.1, "Forgotten Coast", 1796741764.236, 61.03 })
+    { 1, -4353.6, 2446.1, "Feathermoon", 1796741884.344, 61.05, port = 1108 },
+    { 1, -4199.3, 3281.1, "Forgotten Coast", 1796741764.236, 61.03, port = 1116 })
 
 -- Use the stationary master's platform coordinates, not the airship's center.
 -- ClassicDB 1.12.1 z2815 creature positions, pending live Forever verification.
@@ -136,11 +151,11 @@ local function AuberdinePier(x, y)
     end
 end
 
-local function Position()
+local function Position(allowSwimming)
     if not UnitPosition or Blocked(UnitOnTaxi, "player") or Blocked(IsFlying) then return end
     local ok, x, y, z, world = pcall(UnitPosition, "player")
     if not ok or not Number(world) or not Number(x) or not Number(y) then return end
-    if world ~= 369 and Blocked(IsSwimming) then return end
+    if not allowSwimming and world ~= 369 and Blocked(IsSwimming) then return end
     return x, y, z, world
 end
 
@@ -188,17 +203,48 @@ function Boats:SetRange(args)
     end
 end
 
+-- Darnassus shares Rut'theran's boat. Never match the parent zone Teldrassil.
+local sharedPorts = { [1657] = 702, [17203] = 1519, [16628] = 16638, [16544] = 279 }
+local portNames
+local function CityPort(world)
+    if not portNames then
+        portNames = {}
+        for area, name in pairs(towns) do
+            local port = ports[sharedPorts[area] or area]
+            portNames[name] = port
+            local translated = Read(C_Map and C_Map.GetAreaInfo, area)
+            if type(translated) == "string" and translated ~= "" then portNames[translated] = port end
+        end
+    end
+    local port = portNames[Read(GetSubZoneText)] or portNames[Read(GetRealZoneText)] or portNames[Read(GetZoneText)]
+    if port and (port.world == world or (world == 2940 and port.area == 1519)
+        or (world == 2959 and port.area == 279)) then return port end
+end
+
 local function Nearby(confirmed)
-    local x, y, z, world = Position()
+    local all = Suite.IsReadable(Suite.db.cityBoatTimers) and Suite.db.cityBoatTimers == true
+    local x, y, z, world = Position(all)
     if world == 369 then return TramStation(y) end
+    if all and world then
+        local city = CityPort(world)
+        if city then return city[1], true, nil, nil, city end
+        if Blocked(IsSwimming) then return end
+    end
     if not docks[world] then return end
     if world == 1 and x > 6390 and x < 6610 and y > 750 and y < 960 then
         local pier = AuberdinePier(x, y)
+        if all and (pier or (x - 6500)^2 + (y - 794)^2 <= 16^2) then
+            return auberdine.left, true, nil, nil, ports[442]
+        end
         if pier then return pier end
     end
     local nearest, distance = Closest(docks[world], x, y)
-    if nearest and nearest.area and distance <= maxRange^2 then
-        local town = Read(C_Map and C_Map.GetAreaInfo, nearest.area)
+    local port = nearest and nearest.port
+    if all and port and distance <= 40^2 then
+        return port[1], true, nil, nil, port
+    end
+    if not all and port and port.area == 392 and distance <= maxRange^2 then
+        local town = Read(C_Map and C_Map.GetAreaInfo, 392)
         if type(town) ~= "string" or town == "" then town = "Ratchet" end
         if Read(GetSubZoneText) == town or Read(GetRealZoneText) == town then return nearest end
     end
@@ -219,24 +265,68 @@ local function Elapsed(dock, now)
     return ((now - dock.arrival) % route.period - route.correction) % route.period
 end
 
+local function RenderStop(bar, dock, now, other, syncDock, width)
+    local route = dock.route
+    if syncDock == dock then
+        route.correction = (now - dock.arrival) % route.period
+    end
+    bar.dock = dock
+    local elapsed = Elapsed(dock, now)
+    local boarding = elapsed < dock.wait
+    local remaining = (boarding and dock.wait or route.period) - elapsed
+    local seconds = math.ceil(remaining)
+    local title
+    if dock.side then
+        title = "Next tram to " .. dock.destination .. " (" .. dock.side .. " side)"
+    else
+        title = dock.destination .. (dock.master and " Zeppelin Tower" or " Boat Docks")
+    end
+    bar:SetTravelLayout(false, title, width)
+    bar.phase:SetText(boarding and "Departs" or "Arrives")
+    bar.time:SetText(string.format("%d:%02d", math.floor(seconds / 60), seconds % 60))
+    local maximum = boarding and dock.wait or route.period - dock.wait
+    if other and not boarding then
+        maximum = remaining + math.min(elapsed - dock.wait, Elapsed(other, now) - other.wait)
+    end
+    bar:SetProgress(remaining, maximum)
+    bar:Show()
+end
+
+local spacing = 50
+function Boats:SetRowCount(count)
+    if self.rowCount == count then return end
+    self.rowCount = count
+    for i = count + 1, #self.rows do
+        self.rows[i].dock = nil
+        self.rows[i]:Hide()
+    end
+    if self.bar.SetClampRectInsets then
+        self.bar:SetClampRectInsets(0, 0, 0, -(count - 1) * spacing)
+    end
+end
+
 function Boats:Refresh(sync)
+    local syncDock = sync == true and self.current or sync
     local previous = self.confirmed
     self.confirmed = nil
     local flying, retry = Suite.FlightTimer:Display(self.bar)
     if flying then
+        self:SetRowCount(1)
         self.current = nil
         return 0.5
     end
     if Suite.FlightTimer.distanceTicker or Suite.FlightTimer.landingPoint then Suite.FlightTimer:StopDistance(self.bar) end
     if retry ~= nil then
+        self:SetRowCount(1)
         self.current = nil
         self.bar:Hide()
         if retry then return 0.5 end
         return
     end
-    local dock, close, other, nearMaster = Nearby(previous)
+    local dock, close, other, nearMaster, port = Nearby(previous)
     local now = dock and GetServerTime and GetServerTime()
     if not Number(now) or now <= 0 then
+        self:SetRowCount(1)
         self.current = nil
         self.bar:Hide()
         if Suite.FlightTimer.active then return 0.5 end
@@ -255,30 +345,22 @@ function Boats:Refresh(sync)
             dock, other = other, dock
         end
     end
-    local route = dock.route
-    if sync and self.current == dock then
-        route.correction = (now - dock.arrival) % route.period
-    end
     self.current = dock
-    local elapsed = Elapsed(dock, now)
-    local boarding = elapsed < dock.wait
-    local remaining = (boarding and dock.wait or route.period) - elapsed
-    local seconds = math.ceil(remaining)
-    local title
-    if dock.side then
-        title = "Next tram to " .. dock.destination .. " (" .. dock.side .. " side)"
+    self:SetRowCount(port and #port or 1)
+    if port and #port > 1 then
+        if not port.width then
+            local width = 0
+            for _, stop in ipairs(port) do
+                width = math.max(width, self.bar.TextWidth(stop.destination .. " Boat Docks", 210))
+            end
+            port.width = width
+        end
+        for i, stop in ipairs(port) do
+            RenderStop(self.rows[i], stop, now, nil, syncDock, port.width)
+        end
     else
-        title = dock.destination .. (dock.master and " Zeppelin Tower" or " Boat Docks")
+        RenderStop(self.bar, dock, now, other, syncDock)
     end
-    self.bar:SetTravelLayout(false, title)
-    self.bar.phase:SetText(boarding and "Departs" or "Arrives")
-    self.bar.time:SetText(string.format("%d:%02d", math.floor(seconds / 60), seconds % 60))
-    local maximum = boarding and dock.wait or route.period - dock.wait
-    if other and not boarding then
-        maximum = remaining + math.min(elapsed - dock.wait, Elapsed(other, now) - other.wait)
-    end
-    self.bar:SetProgress(remaining, maximum)
-    self.bar:Show()
     return self.moving and 0.5 or 1
 end
 
@@ -342,19 +424,24 @@ local function TravelLabel(bar, size)
     return text
 end
 
-function Boats:Build()
-    local bar = CreateFrame("Button", nil, UIParent)
-    self.bar = bar
+local function BuildRow(self, index)
+    local bar = CreateFrame("Button", nil, self.bar or UIParent)
+    self.rows[index] = bar
     bar:SetSize(160, 46)
-    bar:SetClampedToScreen(true)
-    bar:SetMovable(true)
+    if index == 1 then
+        self.bar = bar
+        bar:SetClampedToScreen(true)
+        bar:SetMovable(true)
+    else
+        bar:SetPoint("TOP", self.bar, "TOP", 0, -(index - 1) * spacing)
+    end
     bar:RegisterForDrag("LeftButton")
     bar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     bar:SetScript("OnMouseDown", function() self.dragged = nil end)
     bar:SetScript("OnDragStart", function()
         if self.dragging or InCombatLockdown() then return end
         self.dragging, self.dragged = true, true
-        bar:StartMoving()
+        self.bar:StartMoving()
     end)
     bar:SetScript("OnDragStop", function() self:StopDrag(true) end)
     bar:SetScript("OnHide", function() self:StopDrag(false) end)
@@ -394,6 +481,7 @@ function Boats:Build()
         if Number(size) and size > 0 then return math.ceil(size) + 2 end
         return fallback
     end
+    bar.TextWidth = TextWidth
     function bar:ShowYards(show)
         if self.hasYards == show then return end
         self.hasYards = show
@@ -413,8 +501,9 @@ function Boats:Build()
         self.time:SetWidth(width)
         self.time:SetPoint("BOTTOM", offset, 4)
     end
-    function bar:SetTravelLayout(flying, title)
-        if self.flying == flying and self.layoutLabel == title then return end
+    function bar:SetTravelLayout(flying, title, width)
+        if self.flying == flying and self.layoutLabel == title and self.stackWidth == width then return end
+        self.stackWidth = width
         self.flying, self.layoutLabel = flying, title
         self.phase:SetShown(not flying)
         self.title:SetText(title)
@@ -425,7 +514,7 @@ function Boats:Build()
             rowWidth = 2 * math.max(TextWidth("Arrives", 60), TextWidth("Departs", 60), TextWidth("8:88", 40))
         end
         local heading = self.title.GetUnboundedStringWidth and self.title:GetUnboundedStringWidth()
-        local contentWidth = math.max(rowWidth, Number(heading) and heading > 0 and math.ceil(heading) + 2 or 180)
+        local contentWidth = math.max(rowWidth, width or 0, Number(heading) and heading > 0 and math.ceil(heading) + 2 or 180)
         self.title:SetWidth(contentWidth)
         self:SetWidth(contentWidth + 20)
         local show = flying and self.hasYards or false
@@ -438,9 +527,18 @@ function Boats:Build()
             Suite.db.transportTimerPosition = {}
             self:Place()
         elseif button == "LeftButton" and Read(IsShiftKeyDown) then
-            self:Refresh(true)
+            self:Refresh(bar.dock)
         end
     end)
+    bar:Hide()
+end
+
+function Boats:Build()
+    self.rows = {}
+    local count = 1
+    for _, port in pairs(ports) do count = math.max(count, #port) end
+    for i = 1, count do BuildRow(self, i) end
+    local bar = self.bar
     bar:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_REGEN_DISABLED" then
             self:StopDrag(false)
@@ -481,6 +579,7 @@ function Boats:Poll(stop)
     if self.moveWork then self.moveWork.timer:Cancel(); self.moveWork = nil end
     if self.timer then self.timer:Cancel(); self.timer = nil end
     if stop then
+        self:SetRowCount(1)
         self.confirmed = nil
         Suite.FlightTimer:StopDistance(self.bar)
         self.current = nil
@@ -513,6 +612,7 @@ function Boats:Apply()
         self.moving = Number(speed) and speed > 0
         self.bar:RegisterEvent("PLAYER_STARTED_MOVING")
         self.bar:RegisterEvent("ZONE_CHANGED")
+        self.bar:RegisterEvent("ZONE_CHANGED_NEW_AREA")
         self.bar:RegisterEvent("ZONE_CHANGED_INDOORS")
         self.bar:RegisterEvent("PLAYER_STOPPED_MOVING")
         self.bar:RegisterEvent("PLAYER_LEAVING_WORLD")

@@ -221,6 +221,14 @@ local function SharedReader()
 end
 
 local batch
+-- Loading screens can expire every outstanding timer in one frame. Tag
+-- both already-queued work and readers arriving later in this event frame.
+function Inventory:MarkWorldEntry()
+    local now = GetTime and GetTime()
+    self.entryFrame = Suite.IsReadable(now) and type(now) == "number" and now or nil
+    if batch then batch.entry = true end
+end
+
 local function CancelRead(job)
     job.cancelled = true
     if not batch or not batch.jobs[job] then return end
@@ -241,17 +249,36 @@ function Inventory:NotifyViews(pass)
     if Suite.CharacterDashboard then Suite.CharacterDashboard:RefreshView() end
 end
 
-function Inventory:QueueRead(callback, bankCapture, settle)
+function Inventory:QueueRead(callback, bankCapture, settle, camping)
     if Suite.CountActivity then Suite.CountActivity(batch and "inventoryJoined" or "inventoryBatch") end
     if not batch then
-        local pending = { jobs = {} }
+        local now = self.entryFrame and GetTime and GetTime()
+        local entering = self.entryFrame and Suite.IsReadable(now) and self.entryFrame == now
+        self.entryFrame = nil
+        local pending = { jobs = {}, entry = entering }
         batch = pending
         pending.run = function()
             if batch ~= pending then return end
+            self.entryFrame = nil -- The first live batch consumes the entry marker, including bank reads.
+            local pause = not pending.bankJob and not pending.sortWait and Suite.BagSort:Remaining()
+            if pause then
+                pending.sortWait = true
+                pending.timer = C_Timer.NewTimer(pause, pending.run)
+                if Suite.CountActivity then Suite.CountActivity("sortInventoryWait") end
+                return
+            end
+            if pending.entry and not pending.bankJob and not pending.yielded then
+                pending.yielded = true
+                pending.timer = C_Timer.NewTimer(0.05, pending.run)
+                if Suite.CountActivity then Suite.CountActivity("inventoryEntryYield") end
+                return
+            end
             batch = nil
+            local now = GetTime and GetTime()
+            self.lastReadFrame = Suite.IsReadable(now) and type(now) == "number" and now or nil
             local jobs = pending.jobs
             local first = next(jobs)
-            local pass = {}
+            local pass = { worldEntry = pending.entry }
             if Suite.CountActivity and pending.afterExit then
                 Suite.CountActivity(pending.loot and "inventoryExitWithBags" or "inventoryExitOnly")
             end
@@ -269,11 +296,19 @@ function Inventory:QueueRead(callback, bankCapture, settle)
             end
             local tail = pending.autoJob
             for job, run in pairs(jobs) do
-                if job ~= tail and not job.cancelled then
+                if job ~= tail and job ~= pending.campJob and not job.cancelled then
                     local ok, err = pcall(run, pass)
                     if not ok then
                         if geterrorhandler then geterrorhandler()(err) else error(err) end
                     end
+                end
+            end
+            -- Camping can consume the grouped supply totals once every producer has run.
+            local camp = pending.campJob
+            if camp and jobs[camp] and not camp.cancelled then
+                local ok, err = pcall(jobs[camp], pass)
+                if not ok then
+                    if geterrorhandler then geterrorhandler()(err) else error(err) end
                 end
             end
             if pass.viewsPending then
@@ -306,6 +341,7 @@ function Inventory:QueueRead(callback, bankCapture, settle)
             if Suite.CountActivity then Suite.CountActivity("bankFollowBatch") end
         end
     end
+    if camping then batch.campJob = job end
     batch.jobs[job] = callback
     return job
 end
@@ -464,7 +500,7 @@ function Inventory:Cancel()
     if self.timer then self.timer:Cancel(); self.timer = nil end
 end
 
-function Inventory:Schedule(bankOnly)
+function Inventory:Schedule(bankOnly, worldEntry)
     if self.timer then
         if not bankOnly then self.bankOnly = nil end
         if Suite.CountActivity then Suite.CountActivity("inventoryMerged") end
@@ -475,7 +511,7 @@ function Inventory:Schedule(bankOnly)
         local only = self.bankOnly
         self.timer, self.bankOnly = nil, nil
         self:Refresh(pass, only)
-    end)
+    end, false, worldEntry and 0.35 or nil)
 end
 
 function Inventory:OnEvent(event, id)
@@ -523,7 +559,9 @@ function Inventory:OnEvent(event, id)
         self.loggingOut = true
         self:Cancel(); return
     end
-    self:Schedule(event == "ITEM_DATA_LOAD_RESULT" and self.bankOpen and self.bagsComplete)
+    -- Allow the first world frame to settle. Keep existing shared reads and
+    -- bank jobs intact if another consumer already needs an earlier pass.
+    self:Schedule(event == "ITEM_DATA_LOAD_RESULT" and self.bankOpen and self.bagsComplete, event == "PLAYER_ENTERING_WORLD")
 end
 
 function Inventory:Apply()

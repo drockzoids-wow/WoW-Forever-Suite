@@ -329,12 +329,15 @@ training.db, training.wishlistOnly, training.view = oldTrainingDB, oldWishlist, 
 Suite.TrainingCatalog.Snapshot, training.ClassIcon = oldSnapshot, oldIcon
 local page = Suite.GUI.page
 Suite.GUI:OpenPage("whatsnew"); equal(Suite.GUI.page, "whatsnew", "What's New has a normal navigation route")
-equal(Suite.GUI.newsVersion, Suite.version, "What's New covers the current release")
+if Suite.developmentBuild then
+    equal(Suite.GUI.newsVersion, "1.0.48", "development keeps the last published news")
+else
+    equal(Suite.GUI.newsVersion, Suite.version, "What's New covers the current release")
+end
 local oldPreview, oldView = Suite.db.navigationPreview, Suite.CharacterDashboard.view
 local destinations = {
-    { "chat", "autoThanks" }, { "professions", "modifierComprehendScroll" }, { "professions", "modifierDisenchant" },
-    { "bags", "bagSpaceAlert" }, { "worldmap", "transportTimers" }, { "macros" },
-    { "audio", "audioSync" }, { "bags", "autoOpenContainers" }, { "items", "itemLevels" }, { "support" },
+    { "worldmap", "cityBoatTimers" }, { "quests", "questTrackerRemember" },
+    { "bars", "statusBarSkin" }, { "mail", "mailHelper" }, { "chat", "autoThanks" },
 }
 local gui, catalog = Suite.GUI, Suite.SettingsCatalog
 equal(#catalog.pages.whatsnew.rows, #destinations, "every news row has a destination test")

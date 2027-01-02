@@ -155,9 +155,27 @@ function Planner:GuideComparison(reference)
     if not self:Ready() or not (reference or self.guiding or self:StarterHelperActive()) then return end
     local build = reference or self:Current()
     if not build then return end
-    local result = {}
+    -- Both draft and live ranks can mutate in place. Compare the rank and
+    -- choice at every node before sharing the previous read-only result.
+    local previous = self.lastComparison
+    if previous and previous.count == #self.model.order and previous.icon == self.matchIcon then
+        local same = true
+        for _, id in ipairs(self.model.order) do
+            local row, desired, actual = previous.nodes[id], build.ranks[id], self.model.native[id]
+            if not row or row[1] ~= (desired and desired.entry) or row[2] ~= (desired and desired.rank)
+                or row[3] ~= (actual and actual.entry) or row[4] ~= (actual and actual.rank) then
+                same = false; break
+            end
+        end
+        if same then
+            if Suite.CountActivity then Suite.CountActivity("talentComparisonReuse") end
+            return previous.result
+        end
+    end
+    local result, nodes = {}, {}
     for _, id in ipairs(self.model.order) do
         local desired, actual = build.ranks[id], self.model.native[id]
+        nodes[id] = { desired and desired.entry, desired and desired.rank, actual and actual.entry, actual and actual.rank }
         if actual and (not desired or actual.entry ~= desired.entry or actual.rank > desired.rank) then
             result[id] = { kind = "conflict", text = "X", target = desired and desired.rank or 0 }
         elseif desired then
@@ -166,6 +184,7 @@ function Planner:GuideComparison(reference)
                 text = remaining > 0 and "+" .. remaining or self.matchIcon, target = desired.rank, remaining = remaining }
         end
     end
+    self.lastComparison = { count = #self.model.order, icon = self.matchIcon, nodes = nodes, result = result }
     return result
 end
 function Planner:RestoreGuide()
@@ -202,13 +221,14 @@ function Planner:StartGuide()
     self:CloseStarterPanel()
 end
 
-function Planner:GuideStep()
+function Planner:GuideStep(render)
     if not self:Ready() or not self.guiding then return end
     local build = self:Current()
     if not build then return nil, "Choose a saved build to follow." end
     if self.starter and not build.verified then return nil, "Reference comparison only: talent requirements need review." end
     local order = self:Sequence(build)
     if not order then return nil, "This build needs a valid leveling order." end
+    if render then render.order = order end
     local active = Read(C_ClassTalents and C_ClassTalents.GetActiveConfigID)
     if not Int(active, 1, 100000000) then return nil, "Live talent guidance is unavailable on this client." end
     if active ~= self.model.config then return nil, "Show your active spec to follow this build." end

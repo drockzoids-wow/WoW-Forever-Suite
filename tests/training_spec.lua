@@ -73,7 +73,22 @@ equal(created, 0, "disabled planner builds no frame")
 Suite.db.trainingPlanner = true; SetCombat(true); training:Apply()
 equal(created, 0, "first combat enable waits for frame construction")
 equal(type(Suite.pending.trainingApply), "function", "combat activation has a deferred registration")
-SetCombat(false); Suite.pending.trainingApply(); Event("TRAINER_SHOW")
+SetCombat(false); Suite.pending.trainingApply()
+local previousLevelOption = Suite.db.trainingLevelUp
+Suite.db.trainingLevelUp = true
+training:LevelUp(6)
+equal(training.frame, nil, "an automatic first open keeps the training header hidden")
+equal(training.building.rows, nil, "rows wait until the next tick")
+SetCombat(true); Flush()
+equal(training.building.rows, nil, "combat interrupts the staged training window")
+SetCombat(false); Suite.pending.trainingLevelUp()
+equal(#training.building.rows, 6, "training rows resume after combat")
+Flush()
+equal(training.frame:IsShown(), true, "the automatic window opens only when complete")
+training.frame:Hide()
+training.level, training.levelNotice = nil, nil
+Suite.db.trainingLevelUp = previousLevelOption
+Event("TRAINER_SHOW")
 equal(training.frame:IsShown(), true, "readable offers open planner automatically")
 local burstScans = scans
 training:OnEvent("SPELL_DATA_LOAD_RESULT", 123)

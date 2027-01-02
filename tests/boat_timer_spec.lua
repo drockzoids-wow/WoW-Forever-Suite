@@ -1,6 +1,8 @@
 local Suite, equal = ...
 local boats = Suite.BoatTimer
 equal(Suite.InitializeDB({}).transportTimers, false, "transport default off")
+equal(Suite.InitializeDB({}).cityBoatTimers, false, "town boats default off")
+equal(Suite.InitializeDB({transportTimers=true}).cityBoatTimers, false, "existing transport opt-in stays dock based")
 local migrated = Suite.InitializeDB({ boatTimer=false, flightTimer=true })
 equal(migrated.transportTimers, true, "any enabled timer preserves opt-in")
 equal(migrated.flightTimer, nil, "retire separate flight switch")
@@ -170,12 +172,85 @@ for _, sample in ipairs({
     equal(bar:IsShown(), sample[3] ~= nil, "Auberdine branch or shared approach")
     if sample[3] then equal(bar.title:GetText(), sample[3] .. " Boat Docks", "Auberdine branch destination") end
 end
+do
+    local oldSub, oldReal, oldZone, oldMap, oldShift = GetSubZoneText, GetRealZoneText, GetZoneText, C_Map, IsShiftKeyDown
+    local zone, sub = "Darkshore", "Auberdine"
+    GetSubZoneText = function() return sub end
+    GetRealZoneText = function() return zone end
+    GetZoneText = function() return zone end
+    C_Map = { GetAreaInfo = function(id) if id == 702 then return "Village de Rut'theran" end end }
+    x, y = 6450, 510
+    boats:Refresh()
+    equal(bar:IsShown(), false, "town option off away from pier")
+    Suite.db.cityBoatTimers = true
+    Suite.db = Suite.InitializeDB(Suite.Profiles:Settings(Suite.db))
+    boats:Apply()
+    equal(Suite.db.cityBoatTimers, true, "town option survives profile reload")
+    for i, name in ipairs({"Menethil Harbor", "Stormwind", "Rut'theran Village"}) do
+        local row = boats.rows[i]
+        equal(row:IsShown(), true, "town departure visible " .. name)
+        equal(row.title:GetText(), name .. " Boat Docks", "departure order")
+        equal(row.width, bar.width, "aligned town bars")
+        equal(row.title.width >= row.title:GetUnboundedStringWidth(), true, "town name fits")
+        equal(row.fill:IsShown(), true, "each route has progress")
+    end
+    local second, third = boats.rows[2], boats.rows[3]
+    local firstTime, lastTime = bar.time:GetText(), third.time:GetText()
+    IsShiftKeyDown = function() return true end
+    second:OnMouseDown("LeftButton")
+    second:OnClick("LeftButton")
+    equal(second.phase:GetText(), "Departs", "correct second route")
+    equal(second.time:GetText(), "1:02", "second route dwell")
+    equal(bar.time:GetText(), firstTime, "first clock unchanged")
+    equal(third.time:GetText(), lastTime, "third clock unchanged")
+    sub, x, y = "", 6500, 794
+    boats:Refresh()
+    equal(third:IsShown(), true, "all boats at shared junction")
+    world, zone, sub, x, y = 0, "Wetlands", "Menethil Harbor", -3800, -800
+    bar:OnEvent("ZONE_CHANGED_NEW_AREA")
+    equal(bar.title:GetText(), "Southshore Boat Docks", "Menethil circuit")
+    equal(second.title:GetText(), "Theramore Boat Docks", "Menethil second ship")
+    equal(third:IsShown(), false, "third ship cleared")
+    world, zone, sub, x, y = 2991, "Valanaar", "Valanaar Skydocks", 1900, 800
+    boats:Refresh()
+    equal(bar.title:GetText(), "Dalaran Boat Docks", "Valanaar first ship")
+    equal(second.title:GetText(), "Skywatcher Plateau Boat Docks", "Valanaar second ship")
+    world, zone, sub, x, y = 0, "Stormwind City", "Trade District", -8860, 630
+    boats:Refresh()
+    equal(bar.title:GetText(), "Auberdine Boat Docks", "Stormwind city boat")
+    equal(second:IsShown(), false, "single city boat")
+    world, zone, sub, x, y = 1, "Darnassus", "Temple Gardens", 9900, 2300
+    boats:Refresh()
+    equal(bar:IsShown(), true, "Darnassus districts")
+    equal(boats.current.port.area, 702, "Darnassus shows Rut'theran departure")
+    zone, sub, x, y = "Teldrassil", "Village de Rut'theran", 8690, 980
+    boats:Refresh()
+    equal(bar:IsShown(), true, "localized Rut'theran Village")
+    sub, x, y = "Dolanaar", 9800, 900
+    bar:OnEvent("ZONE_CHANGED")
+    equal(bar:IsShown(), false, "no boat across Teldrassil")
+    sub = {secret=true}
+    boats:Refresh()
+    equal(bar:IsShown(), false, "restricted subzone")
+    zone, sub, x, y = "Darkshore", "Auberdine", 6450, 510
+    boats:Refresh()
+    Suite.db.transportTimers = false
+    boats:Apply()
+    equal(bar:IsShown() or second:IsShown() or third:IsShown(), false, "master switch hides stack")
+    Suite.db.transportTimers = true
+    boats:Apply()
+    equal(third:IsShown(), true, "master switch restores town preference")
+    Suite.db.cityBoatTimers = false
+    boats:Apply()
+    equal(bar:IsShown() or second:IsShown() or third:IsShown(), false, "opt out hides stack")
+    GetSubZoneText, GetRealZoneText, GetZoneText, C_Map, IsShiftKeyDown = oldSub, oldReal, oldZone, oldMap, oldShift
+end
 x, y = 6503.06, 806.36
 IsSwimming = function() return true end
 boats:Refresh()
 equal(bar:IsShown(), false, "swimming under dock")
 IsSwimming = function() return false end
-boats:Refresh()
+bar:OnEvent("PLAYER_STOPPED_MOVING")
 local timer = boats.timer
 Suite.db.transportTimers = false
 boats:Apply()

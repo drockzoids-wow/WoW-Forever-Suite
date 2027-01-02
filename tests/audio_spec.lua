@@ -1,7 +1,7 @@
 -- Device events, CVar permissions and real module lifecycle, without OS audio.
 local Suite, equal, Frame, SetCombat = ...
 local audio, gui = Suite.Audio, Suite.GUI
-local names = { "C_CVar", "C_Timer", "C_EventUtils", "GetTime", "CreateFrame",
+local names = { "C_CVar", "C_Timer", "C_EventUtils", "GetTime", "CreateFrame", "C_VoiceChat",
     "Sound_GameSystem_RestartSoundSystem", "CinematicFrame", "MovieFrame" }
 local saved = {}
 for _, name in ipairs(names) do saved[name] = _G[name] end
@@ -14,6 +14,7 @@ local getterError, writeResult, readbackWrong, restartError, feedback = false, t
 local oldPrint = Suite.Print
 Suite.Print = function(message) messages[#messages + 1] = message end
 GetTime = function() return now end
+C_VoiceChat = nil
 CinematicFrame, MovieFrame = nil, nil
 C_Timer = { NewTimer = function(delay, callback)
     local timer = { due = now + delay, callback = callback, Cancel = function(self) self.cancelled = true end }
@@ -137,6 +138,7 @@ Advance(); MovieFrame:Show(); Fire("PLAY_MOVIE"); Fire("SOUND_DEVICE_UPDATE")
 Disable(); MovieFrame:Hide(); Fire("STOP_MOVIE"); Flush()
 equal(restarts, 5, "disabled cinematic work cannot resume")
 MovieFrame = { IsShown = function() return hidden end }
+value = "2"
 Enable(); Flush()
 equal(restarts, 5, "unknown movie visibility cannot authorize restart")
 equal(audio.waiting, true, "unknown media state waits for fresh public data")
@@ -189,8 +191,46 @@ Enable(); Flush()
 equal(audio.events.registered.VOICE_CHAT_OUTPUT_DEVICES_UPDATED, nil, "invalid output event is skipped")
 equal(audio.events.registered.SOUND_DEVICE_UPDATE, nil, "runtime event rejection is contained")
 audio:SyncNow(); Flush()
-equal(restarts, before + 3, "manual refresh remains available without device notifications")
+equal(restarts, before + 2, "already-default startup skips restart and manual works without notifications")
 Disable(); valid, rejected = {}, {}
+local output, reads = "headset", 0
+local oldCount, counts = Suite.CountActivity, {}
+Suite.CountActivity = function(key) counts[key] = (counts[key] or 0) + 1 end
+C_VoiceChat = { GetAvailableOutputDevices = function()
+    reads = reads + 1
+    return { { isCommsDefault = true, isSystemDefault = false, deviceID = "voice" },
+        { isSystemDefault = true, deviceID = output } }
+end }
+before = restarts
+Enable(); Flush()
+equal(counts.audioStartupSkip, 1, "default startup avoids native restart")
+equal(audio.startupResult, "skipped", "startup result is available before profiling starts")
+equal(CountTimers(), 0, "no idle audio worker")
+Fire("SOUND_DEVICE_UPDATE")
+now = now + 0.5
+Fire("VOICE_CHAT_OUTPUT_DEVICES_UPDATED")
+local last = now
+Flush()
+equal(now, last + 0.75, "settles after the last notification")
+equal(reads, 0, "recovery never depends on voice chat data")
+equal(counts.audioMerged, 1, "rapid events merge")
+equal(counts.audioSyncFeedback, 2, "synchronous echoes cannot start another worker")
+equal(restarts, before + 1, "stable default identity no longer prevents recovery")
+now = now + 0.4
+Fire("SOUND_DEVICE_UPDATE"); Flush()
+equal(counts.audioCooldownSkip, 1, "post restart device feedback is counted")
+equal(CountTimers(), 0, "feedback cannot schedule another restart")
+equal(restarts, before + 1, "delayed echo never restarts audio")
+Advance(); output = "speakers"; Fire("VOICE_CHAT_OUTPUT_DEVICES_UPDATED"); Flush()
+equal(restarts, before + 2, "fresh notification restarts once")
+audio:SyncNow(); Flush()
+equal(restarts, before + 3, "manual override works during cooldown")
+Advance(); output = hidden; Fire("SOUND_DEVICE_UPDATE"); Flush()
+equal(restarts, before + 4, "unknown device still allows recovery")
+Disable(); Enable(); Fire("VOICE_CHAT_OUTPUT_DEVICES_UPDATED"); Flush()
+equal(restarts, before + 5, "startup skip cannot swallow an output event")
+Disable()
+Suite.CountActivity = oldCount
 Suite.db.audioSync = hidden; audio:Apply()
 equal(audio.active, false, "restricted enabled flag cannot activate audio")
 Suite.db.audioSync = false

@@ -1,5 +1,24 @@
 # Forever Suite
 
+## 1.0.48 — January 2, 2027
+
+### New features
+
+- In World Map, enable **Transport timers** and **Show all boats in town** to see one bar per route. Auberdine shows all three departures. Darnassus and Rut'theran Village share the boat to Auberdine.
+- Enable **Remember tracker collapse** to keep All Objectives minimized across reloads and logins for each character. Click **+** to expand it. If needed, the tracker opens after combat.
+- Enable **XP, honor and reputation bars** to see how much remains until the next level, standing or Honor cap. The XP bar includes rested XP. Wider Honor bars also show your PvP rank and title when available.
+- Hover over an alt or guild member in **Contacts** to see their last recorded primary professions and available ranks. Enable **Show Contacts with Send Mail** to check while writing a letter.
+- **Auto-thanks** in Chat now includes replies tailored to your class and the buff you received.
+
+### Fixes and performance
+
+- Missing Buffs keeps weapon imbues, coatings, shields and spell reminders in one row, including in combat. Key labels now follow the active branch of learned-spell macros such as Shaman weapon imbues and shields.
+- Auto-thanks recognizes Mark of the Wild and Gift of the Wild by spell rank when the localized name is unavailable at login.
+- Follow Windows audio device skips the startup restart when System Default is already selected. It waits for output notifications to settle before refreshing sound. Switching devices can still briefly pause the game.
+- Automatic bag sorting waits a quarter second before cleanup and skips recently sorted bags when their contents and sorting preferences are unchanged.
+- Item levels update in smaller batches during bag changes and merchant visits. Equipment updates skip unaffected slots. Combined bags avoid repeated layout checks, and the camping bar reuses current supply counts.
+- Inventory updates and Auto Open spread work across frames after loading screens. Talent Builds and the automatic Training Planner window also spread initial setup across frames.
+
 ## 1.0.47 — January 1, 2027
 
 - Modifier-click Disenchant cancels if the highlighted piece of gear was replaced, even by another copy of the same item, or if its identity cannot be verified.

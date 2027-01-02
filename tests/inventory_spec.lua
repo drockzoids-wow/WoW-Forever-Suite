@@ -265,6 +265,27 @@ do
     Flush()
     equal(runs, 1, "loot and exit share a single reader")
 end
+do
+    local runs = 0
+    inventory:QueueRead(function() runs = runs + 1 end, true)
+    inventory:MarkWorldEntry()
+    Flush()
+    equal(runs, 1, "bank capture does not wait for a second entry timer")
+end
+do
+    local calls, prior = 0, Suite.BagSort.Remaining
+    Suite.BagSort.Remaining = function() return 0.15 end
+    inventory:QueueRead(function() calls = calls + 1 end)
+    Flush()
+    equal(calls, 0, "a pending inventory read waits for sort settlement")
+    inventory:QueueRead(function() calls = calls + 1 end)
+    Flush()
+    equal(calls, 2, "late readers join the bounded sort pass without another delay")
+    inventory:QueueRead(function() calls = calls + 1 end, true)
+    Flush()
+    equal(calls, 3, "bank capture bypasses the sorting delay")
+    Suite.BagSort.Remaining = prior
+end
 local beforeBurst = #timers
 for _ = 1, 500 do Fire("BAG_UPDATE_DELAYED") end
 equal(#timers - beforeBurst, 2, "a loot burst gets at most one extension")
@@ -449,7 +470,10 @@ do
     local macro, camp
     Fire("BAG_UPDATE_DELAYED")
     inventory:QueueRead(function(reader) macro = Suite.MacroItems:Scan(reader) end)
-    inventory:QueueRead(function(reader) camp = Suite.CampingItems:Scan(reader) end)
+    inventory:QueueRead(function(reader)
+        assert(macro, "camping waits for the supply reader")
+        camp = Suite.CampingItems:Scan(reader)
+    end, false, nil, true)
     local tailRead
     inventory:JoinPending(function(pass)
         assert(macro and camp, "the Auto Open subscriber runs after all readers")

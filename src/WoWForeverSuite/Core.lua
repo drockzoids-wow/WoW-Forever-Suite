@@ -1,6 +1,6 @@
 local addonName, Suite = ...
 Suite.name = addonName
-Suite.version = "1.0.47"
+Suite.version = "1.0.48"
 Suite.modules = {}
 Suite.pending = {}
 Suite.alwaysEnabled = { macroUpdates = true, inventorySearch = true, itemInventory = true, offlineBank = true, bagMoney = true }
@@ -11,7 +11,7 @@ Suite.defaults = {
     setupGuide = { version = 2, seen = false, completed = false },
     squareMinimap = false, minimapStats = false,
     revealWorldMap = false, mapRevealOpacity = 0.6, mapExploreOutlines = false,
-    transportTimers = false, transportTimerPosition = {}, transportDockRanges = {},
+    transportTimers = false, cityBoatTimers = false, transportTimerPosition = {}, transportDockRanges = {},
     minimapButton = true, minimapButtonAngle = 225,
     minimapDrawer = false, drawerPins = {}, minimapDrawerAngle = 225, minimapDrawerMoved = false,
     showFPS = true, showLatency = true, showCoordinates = true, showClock = true,
@@ -316,6 +316,7 @@ events:SetScript("OnEvent", function(_, event, name, second)
             Suite.CountActivity(Suite.IsReadable(name) and name == true and "worldLogin"
                 or Suite.IsReadable(second) and second == true and "worldReload" or "worldTransition")
         end
+        Suite.Inventory:MarkWorldEntry()
         Suite.Leveling:OnWorld(name, second)
         Suite.Setup:OnLogin()
         Suite.Mail:PromptContactRuleset()

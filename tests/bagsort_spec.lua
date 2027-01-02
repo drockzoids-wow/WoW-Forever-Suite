@@ -1,6 +1,6 @@
 local Suite, equal, Frame, SetCombat = ...
 local sorter = Suite.BagSort
-local names = { "CreateFrame", "C_Timer", "C_Container", "EventRegistry", "CursorHasItem",
+local names = { "GetTime", "CreateFrame", "C_Timer", "C_Container", "EventRegistry", "CursorHasItem",
     "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "NUM_CONTAINER_FRAMES", "ContainerFrameCombinedBags" }
 for index = 1, 6 do names[#names + 1] = "ContainerFrame" .. index end
 local saved = {}
@@ -41,7 +41,7 @@ EventRegistry = {
     end,
 }
 C_Timer = { NewTimer = function(delay, callback)
-    equal(delay, 0, "bag sort waits only for the current native opening pass")
+    equal(delay, 0.25, "automatic sorting waits 250 ms after opening or leaving combat")
     local timer = { callback = callback, Cancel = function(self) self.cancelled = true end }
     timers[#timers + 1] = timer
     return timer
@@ -61,8 +61,8 @@ local function Native(event, frame)
 end
 local function Open(frame) frame.shown = true; Native("ContainerFrame.OpenBag", frame) end
 local function Close(frame) frame.shown = false; Native("ContainerFrame.CloseBag", frame) end
-local function Fire(event)
-    if sorter.events and sorter.events.registered[event] then sorter.events.OnEvent(sorter.events, event) end
+local function Fire(event, value)
+    if sorter.events and sorter.events.registered[event] then sorter.events.OnEvent(sorter.events, event, value) end
 end
 local function Flush()
     local pending = timers; timers = {}
@@ -90,7 +90,7 @@ equal(requests, 0, "sort waits until the native opening pass finishes")
 Flush(); equal(requests, 1, "all carried bags get one native sort request")
 Native("ContainerFrame.OpenBag", bags[1]); sorter:Apply(); Fire("BAG_UPDATE"); Flush()
 equal(requests, 1, "duplicate opens, unrelated settings and bag updates do not sort again")
-equal(sorter.events.registered.BAG_UPDATE, nil, "sorting does not subscribe to its own bag updates")
+equal(sorter.events.registered.BAG_UPDATE, true, "bag updates invalidate without triggering another pass")
 equal(sorter.events.OnUpdate, nil, "bag sorting has no idle updater")
 Close(bags[1]); Close(bags[2]); equal(sorter.visit ~= nil, true, "remaining reagent bag retains the visit")
 Close(bags[6]); equal(sorter.visit, nil, "last carried bag closing clears the visit")
@@ -99,6 +99,34 @@ Fresh(); Open(ContainerFrameCombinedBags); Flush()
 equal(requests, 1, "combined bag opening uses the same native sort")
 Close(ContainerFrameCombinedBags); Open(ContainerFrameCombinedBags); Flush()
 equal(requests, 2, "combined bag reopens get a new pass")
+do
+    local time, direction = 100, false
+    GetTime = function() return time end
+    C_Container.GetSortBagsRightToLeft = function() return direction end
+    local function OpenAgain()
+        Close(bags[1]); Open(bags[1]); time = time + 0.25; Flush()
+    end
+    local function Settle()
+        time = time + 0.12; Fire("BAG_UPDATE", 0); Fire("BAG_UPDATE_DELAYED")
+    end
+    Fresh(); OpenAgain(); Settle(); OpenAgain()
+    equal(requests, 1, "settled unchanged inventory skips a redundant native sort")
+    Fire("BAG_UPDATE", 0); Fire("BAG_UPDATE_DELAYED"); OpenAgain()
+    equal(requests, 2, "a later bag change re-arms sorting")
+    Settle(); direction = true; OpenAgain()
+    equal(requests, 3, "native direction changes re-arm cleanup")
+    Settle(); Fire("BAG_SLOT_FLAGS_UPDATED"); OpenAgain()
+    equal(requests, 4, "native bag exclusions invalidate reuse")
+    Settle(); Fire("PLAYER_EQUIPMENT_CHANGED"); OpenAgain()
+    equal(requests, 5, "gear changes invalidate reuse")
+    Fire("BAG_UPDATE", Secret()); Fire("BAG_UPDATE_DELAYED"); OpenAgain()
+    equal(requests, 6, "unreadable changes never confirm a previous request")
+    Settle(); time = time + 61; OpenAgain()
+    equal(requests, 7, "quiet reuse expires without a permanent sorted flag")
+    time = time + 1; Settle(); OpenAgain()
+    equal(requests, 8, "unrelated late bag changes cannot settle the request")
+    GetTime, C_Container.GetSortBagsRightToLeft = saved.GetTime, nil
+end
 Fresh(); local bank = Bag(6); local keyring = Bag(-2)
 Open(bank); Open(keyring); Flush(); equal(requests, 0, "bank and keyring-only opening does not sort carried bags")
 equal(sorter.visit, nil, "bank and keyring create no carried-bag visit")

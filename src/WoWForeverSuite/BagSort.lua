@@ -87,13 +87,34 @@ function BagSort:NativeSort()
     C_Container.SortBags()
 end
 
+local function Now()
+    local now = GetTime and GetTime()
+    if Suite.IsReadable(now) and type(now) == "number" and now >= 0 and now < math.huge then return now end
+end
+
+-- A sort call does not confirm a rearrangement. Only reuse a short-lived
+-- observation of carried updates followed by the native settled event.
+function BagSort:Invalidate()
+    if self.cleanAt and Suite.CountActivity then Suite.CountActivity("sortInvalidated") end
+    self.cleanAt, self.requestAt, self.sawBag, self.direction = nil, nil, nil, nil
+end
+
+-- Consumers keep their own cancellable timers. Never extend this deadline
+-- on more bag events, and never retain a reader across a timer boundary.
+function BagSort:Remaining()
+    if not self.untilTime then return end
+    local now = Now()
+    if now and self.untilTime > now and self.untilTime - now <= 0.41 then return self.untilTime - now end
+    self.untilTime = nil
+end
+
 function BagSort:Queue()
     if self.work or not self.active or not Enabled() or not self.visit or self.visit.requested then return end
     if InCombatLockdown() or not C_Timer or type(C_Timer.NewTimer) ~= "function" then return end
     local visit, work = self.visit, {}
     self.work = work
-    -- Wait for the whole native opening pass; all numbered bags share one sort request.
-    self.timer = C_Timer.NewTimer(0, function()
+    -- Let the bags render first. All bags in this visit share the initial timer.
+    self.timer = C_Timer.NewTimer(0.25, function()
         if self.work ~= work then return end
         self.work, self.timer = nil, nil
         if self.visit ~= visit or visit.requested or not self.active or not Enabled() or InCombatLockdown() then return end
@@ -107,11 +128,20 @@ function BagSort:Queue()
             if Suite.CountActivity then Suite.CountActivity("sortCursorSkip") end
             return
         end
+        local now = Now()
+        if self.cleanAt and now and now >= self.cleanAt and now - self.cleanAt <= 60
+            and self.direction ~= nil and self.direction == NativeDirection() then
+            if Suite.CountActivity then Suite.CountActivity("sortUnchangedSkip") end
+            return
+        end
         if not Suite.ItemRules:MaySort() then
             if Suite.CountActivity then Suite.CountActivity("sortRuleSkip") end
             Suite.Print("Automatic bag sorting paused by keep rules or unavailable inventory."); return
         end
         if InCombatLockdown() or self.visit ~= visit or not self.active or not Enabled() or not self:HasOpenBag() then return end
+        self:Invalidate()
+        self.requestAt, self.direction = now, NativeDirection()
+        self.untilTime = now and now + 0.35 or nil
         if Suite.Items then Suite.Items:BeginBagSort() end
         if Suite.CountActivity then Suite.CountActivity("sortRequest") end
         self:NativeSort()
@@ -136,18 +166,37 @@ function BagSort:Closed(frame)
     if not self:HasOpenBag() then self:Clear() end
 end
 
-function BagSort:OnEvent(event)
+function BagSort:OnEvent(event, bag)
     if not self.active then return end
-    if event == "PLAYER_ENTERING_WORLD" then self:Clear()
-    elseif event == "PLAYER_REGEN_DISABLED" then self:CancelWork()
-    elseif event == "PLAYER_REGEN_ENABLED" then self:Queue() end
+    if event == "BAG_UPDATE" then
+        if self.cleanAt then self:Invalidate() end
+        if self.requestAt then
+            if not Suite.IsReadable(bag) or type(bag) ~= "number" then self:Invalidate()
+            elseif Integer(bag, 32) and (bag == 0 or Integer(NUM_TOTAL_EQUIPPED_BAG_SLOTS, 32)
+                and bag <= NUM_TOTAL_EQUIPPED_BAG_SLOTS) then self.sawBag = true end
+        end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        if not self.requestAt then self:Invalidate(); return end
+        local now = Now()
+        if self.sawBag and now and now >= self.requestAt and now - self.requestAt <= 0.5 then
+            if Suite.CountActivity then Suite.CountActivity("sortSettled") end
+            if self.policyEvents and self.direction ~= nil then self.cleanAt = now end
+        elseif Suite.CountActivity then Suite.CountActivity("sortUnconfirmed") end
+        self.requestAt, self.sawBag = nil, nil
+    elseif event == "PLAYER_REGEN_ENABLED" then self:Queue()
+    else
+        self:Invalidate()
+        if event == "PLAYER_ENTERING_WORLD" then self:Clear(); self.untilTime = nil
+        elseif event == "PLAYER_REGEN_DISABLED" then self:CancelWork(); self.untilTime = nil end
+    end
 end
 
 function BagSort:Apply()
     self:RestoreDirection()
     Suite.pending.bagSort = nil
     if not Enabled() then
-        self.active = nil
+        self.active, self.untilTime = nil, nil
+        self:Invalidate()
         self:Clear()
         if self.registry then
             self.registry:UnregisterCallback("ContainerFrame.OpenBag", self)
@@ -163,13 +212,17 @@ function BagSort:Apply()
             or type(EventRegistry.UnregisterCallback) ~= "function" then return end
         if not self.events then
             self.events = CreateFrame("Frame")
-            self.events:SetScript("OnEvent", function(_, event) self:OnEvent(event) end)
+            self.events:SetScript("OnEvent", function(_, event, bag) self:OnEvent(event, bag) end)
         end
         self.active, self.registry = true, EventRegistry
         self.registry:RegisterCallback("ContainerFrame.OpenBag", self.Opened, self)
         self.registry:RegisterCallback("ContainerFrame.CloseBag", self.Closed, self)
-        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
-            self.events:RegisterEvent(event)
+        self.policyEvents = true
+        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+            "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_SLOT_FLAGS_UPDATED", "BAG_CONTAINER_UPDATE",
+            "PLAYER_EQUIPMENT_CHANGED", "LOOT_OPENED" }) do
+            local ok, registered = pcall(self.events.RegisterEvent, self.events, event)
+            if not ok or not Suite.IsReadable(registered) or registered == false then self.policyEvents = false end
         end
         -- Enabling affects the next opening rather than rearranging bags already on screen.
         self.visit = { frames = {}, requested = true }

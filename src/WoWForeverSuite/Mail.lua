@@ -314,10 +314,30 @@ function Mail:Store(name, ruleset, region, guid, class, level, faction, allowInc
         entry.category = String(old.category, 32) and old.category or nil
         entry.groupCategory = String(old.groupCategory, 32) and old.groupCategory or nil
         entry.notes = Notes(old.notes)
+        if entry.guid and String(old.guid, 128) and old.guid == entry.guid then
+            entry.primarySkills = Record(old.primarySkills)
+            if Number(old.skillsAt, 1, 1e12) then entry.skillsAt = old.skillsAt end
+        end
     end
     entries[key] = entry
     if entry.guid then entries[manualKey] = nil end
     return key
+end
+
+function Mail:RecordSkills()
+    if not Suite.db.mailHelper then return end
+    Suite.AfterCombat("mailSkills", function()
+        if not Suite.db.mailHelper then return end
+        local guid, region = UnitGUID and UnitGUID("player"), Region()
+        if not String(guid, 128) or not region then return end
+        local entry = Record(self:Database()[Key(region, nil, nil, guid)])
+        if not entry then return end
+        local skills = Suite.CharacterDashboard:ReadProfessions(true)
+        if skills then
+            local now = GetServerTime and GetServerTime()
+            entry.primarySkills, entry.skillsAt = skills, Number(now, 1, 1e12) and now or nil
+        end
+    end)
 end
 
 function Mail:RecordPlayer(level)
@@ -338,6 +358,7 @@ function Mail:RecordPlayer(level)
         self.removed[key] = nil
         local entry = self:Database()[key]
         self.currentName, self.currentRuleset = entry.name, Ruleset()
+        self:RecordSkills()
     end
 end
 
@@ -504,6 +525,40 @@ function Mail:List(includeCurrent, search, category, unassigned)
 end
 
 -- Keep guild observations separate from editable contacts and group references.
+-- Guild ranks have no trained cap. Keep the two native slots separate so a
+-- missing first slot cannot move the second profession into its place.
+local function GuildSkill(name, rank)
+    if not String(name, 128) then return end
+    return { name = name, rank = Number(rank, 1, 1000000) and rank == math.floor(rank) and rank or nil }
+end
+
+local function GuildSkills(first, second)
+    if first or second then return { [1] = first, [2] = second } end
+end
+
+local function SavedGuildSkills(member)
+    local saved = Record(member.guildSkills)
+    if not saved then return end
+    local a, b = Record(saved[1]), Record(saved[2])
+    return GuildSkills(a and GuildSkill(a.name, a.rank), b and GuildSkill(b.name, b.rank))
+end
+
+local function MergeGuildSkills(live, saved)
+    if not live or not saved then return live or saved end
+    for slot = 1, 2 do
+        local skill, old = live[slot], saved[slot]
+        local other = live[3 - slot]
+        if skill and not skill.rank then
+            for _, known in pairs(saved) do
+                if known.name == skill.name then skill.rank = known.rank end
+            end
+        elseif not skill and old and (not other or other.name ~= old.name) then
+            live[slot] = old
+        end
+    end
+    return live
+end
+
 local function ObserveGuild(region, ruleset)
     if not C_Club or type(C_Club.GetGuildClubId) ~= "function" or type(C_Club.GetClubMembers) ~= "function"
         or type(C_Club.GetMemberInfo) ~= "function" then return end
@@ -535,7 +590,11 @@ local function ObserveGuild(region, ruleset)
                     readable = true
                 elseif info.isSelf == false then
                     local entry, key = Entry(info.name, ruleset, region, info.guid, ClassFromID(info.classID), info.level, nil, true)
-                    if entry then roster[key] = entry; readable = true end
+                    if entry then
+                        entry.guildSkills = GuildSkills(GuildSkill(info.profession1Name, info.profession1Rank),
+                            GuildSkill(info.profession2Name, info.profession2Rank))
+                        roster[key] = entry; readable = true
+                    end
                 end
             end
         end
@@ -558,6 +617,17 @@ function Mail:ReadGuild()
     local now = GetServerTime and GetServerTime()
     now = Number(now, 1, 10000000000) and now or nil
     local previous = club and Record(snapshots[club])
+    local savedMembers = previous and Record(previous.members)
+    if savedMembers then
+        for key, member in pairs(live) do
+            local saved = Record(savedMembers[key])
+            if saved then
+                member.guildSkills = MergeGuildSkills(member.guildSkills, SavedGuildSkills(saved))
+                -- Partial rosters can refresh known members without replacing the roster.
+                if not complete then saved.guildSkills = member.guildSkills end
+            end
+        end
+    end
     if previous and not name and String(previous.name, 128) then name = previous.name end
     local guid = UnitGUID and UnitGUID("player")
     local left = false
@@ -588,7 +658,8 @@ function Mail:ReadGuild()
             if Record(member) then
                 local entry, key = Entry(member.name, ruleset, region, member.guid, member.class, member.level, nil, true)
                 if entry and not self:IsCurrent(entry) then
-                    guild.names[entry.name:lower()] = true
+                    entry.guildSkills = SavedGuildSkills(member)
+                    guild.names[entry.name:lower()] = entry
                     if not self.guildEntries[key] then self.guildEntries[key] = entry end
                 end
             end
@@ -842,7 +913,7 @@ function Mail:ContactList(tab, search, category, includeCurrent, guild)
         if String(old.guid, 128) then alts[old.guid] = true; alts[entry.name:lower()] = true end
     end
     for _, entry in pairs(self.guildEntries or {}) do
-        if entry.region == region and entry.ruleset == ruleset then guildNames[entry.name:lower()] = true end
+        if entry.region == region and entry.ruleset == ruleset then guildNames[entry.name:lower()] = entry end
     end
     local seen, definitions = {}, self:GroupDefinitions()
     local function Add(entry, bucket)
@@ -852,6 +923,8 @@ function Mail:ContactList(tab, search, category, includeCurrent, guild)
         if category and entry.category ~= category then return end
         if not (entry.name .. " " .. (entry.category or "") .. " " .. (entry.notes or "")):lower():find(query, 1, true) then return end
         entry.group = bucket
+        local member = guild and guild.names[name] or guildNames[name]
+        if member and bucket == "guild" then entry.guildSkills = member.guildSkills end
         seen[name] = true; result[#result + 1] = entry
     end
     for _, entry in ipairs(saved) do
@@ -1491,13 +1564,14 @@ function Mail:Apply()
                 self.events:SetScript("OnEvent", function(_, event, level)
                     if not self.active then return end
                     if Suite.CountActivity then Suite.CountActivity("mailEvent_" .. event) end
-                    if event == "MAIL_CLOSED" then self:EndVisit()
+                    if event == "SKILL_LINES_CHANGED" then self:RecordSkills()
+                    elseif event == "MAIL_CLOSED" then self:EndVisit()
                     elseif event == "PLAYER_REGEN_DISABLED" then
                         self:Cancel()
                         if self.frame and Accessible(self.frame) then self.frame:Hide() end
                         self:Schedule()
                     else
-                        if event == "GUILD_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE"
+                        if event == "GUILD_ROSTER_UPDATE" or event == "GUILD_TRADESKILL_UPDATE" or event == "PLAYER_GUILD_UPDATE"
                             or event:find("^CLUB_") or event == "PLAYER_ENTERING_WORLD"
                             or event == "GAME_RULES_CHANGED" or event == "ADDON_LOADED" then self.guildLoaded = nil end
                         if event == "UNIT_NAME_UPDATE" and (not Suite.IsReadable(level) or level ~= "player") then return end
@@ -1514,10 +1588,11 @@ function Mail:Apply()
                 end)
             end
             for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "UNIT_NAME_UPDATE", "GAME_RULES_CHANGED",
-                "MAIL_SHOW", "MAIL_CLOSED", "PLAYER_REGEN_DISABLED", "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE",
+                "MAIL_SHOW", "MAIL_CLOSED", "PLAYER_REGEN_DISABLED", "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE", "SKILL_LINES_CHANGED",
                 "CLUB_ADDED", "CLUB_REMOVED", "CLUB_STREAMS_LOADED", "CLUB_MEMBERS_UPDATED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_UPDATED" }) do
                 self.events:RegisterEvent(event)
             end
+            pcall(self.events.RegisterEvent, self.events, "GUILD_TRADESKILL_UPDATE")
         end
         self:RecordPlayer(); self:Bind(); self:BeginVisit()
     end)
@@ -1806,6 +1881,53 @@ local function GuildStatus(guild)
     return "Last updated " .. date("%b %d, %H:%M", guild.updated)
 end
 
+local function ContactSkills(entry)
+    local dashboard = Suite.CharacterDashboard
+    local skills = dashboard:SavedPrimarySkills(entry.primarySkills, true)
+    local inventory = Record(Suite.db.inventory)
+    local characters = inventory and Record(inventory.characters)
+    local character = characters and Record(characters[entry.guid])
+    local profile = character and Number(character.region, 1, 1e6) and character.region == Region() and Record(character.profile)
+    if profile and (not skills or Number(profile.professionsAt, 1, 1e12)
+        and Number(entry.skillsAt, 1, 1e12) and profile.professionsAt > entry.skillsAt) then
+        return dashboard:SavedPrimarySkills(profile.professions) or skills
+    end
+    return skills
+end
+
+local function HideContactTip(row)
+    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+end
+
+local function ShowContactTip(row)
+    local tip = GameTooltip
+    if not row.entry or not tip or not tip.SetOwner or not tip.SetText or not tip.AddLine or not tip.Show then return end
+    local entry = Record(Mail:Database()[row.entry.key])
+    local alt = entry and String(entry.guid, 128)
+    local skills = alt and ContactSkills(entry)
+    if not alt and row.entry.guildSkills then
+        local first, second = row.entry.guildSkills[1], row.entry.guildSkills[2]
+        skills = { first or second }
+        if first and second and first.name ~= second.name then skills[2] = second end
+    end
+    tip:SetOwner(row, "ANCHOR_RIGHT")
+    tip:SetText(row.entry.name)
+    tip:AddLine("Primary professions · Last recorded", unpack(colors.accent))
+    if not skills then
+        tip:AddLine(alt and "Not recorded" or "Unavailable for this player", unpack(colors.muted))
+    elseif #skills == 0 then
+        tip:AddLine("No primary professions", unpack(colors.muted))
+    else
+        for _, skill in ipairs(skills) do
+            local rank = skill.rank and tostring(skill.rank) or "Rank unknown"
+            if skill.maxRank then rank = rank .. " / " .. skill.maxRank end
+            if tip.AddDoubleLine then tip:AddDoubleLine(skill.name, rank, 1, 1, 1, unpack(colors.accent))
+            else tip:AddLine(skill.name .. "  " .. rank) end
+        end
+    end
+    tip:Show()
+end
+
 function Mail:RefreshBook()
     if InCombatLockdown() or not self.book then return end
     local book = self.book
@@ -1871,6 +1993,9 @@ function Mail:RefreshBook()
         local selectionVisible = false
         for index, row in ipairs(book.rows) do
             row.entry = entries[book.offset + index]
+            if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(row) then
+                if row.entry then ShowContactTip(row) else HideContactTip(row) end
+            end
             row.region, row.ruleset = Region(), Ruleset()
             row:SetShown(row.entry ~= nil)
             if row.entry then
@@ -2112,6 +2237,9 @@ function Mail:OpenBook(anchor, tab, prepared)
             row.name = row.label
             row.detail = Text(row, 11, colors.muted); row.detail:SetPoint("TOPLEFT", 9, -22); row.detail:SetSize(228, 16); row.detail:SetWordWrap(false)
             row:SetScript("OnClick", function() if row.entry and row.region == Region() and row.ruleset == Ruleset() then Select(row.entry) end end)
+            row:HookScript("OnEnter", ShowContactTip)
+            row:HookScript("OnLeave", HideContactTip)
+            row:HookScript("OnHide", HideContactTip)
         end
         book.count = Text(frame, 11, colors.muted); book.count:SetPoint("TOPLEFT", LIST_X, -475)
         local bar = CreateFrame("Slider", nil, frame, "BackdropTemplate")
@@ -2303,6 +2431,7 @@ function Mail:OpenBook(anchor, tab, prepared)
     for _, event in ipairs({ "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE", "CLUB_ADDED", "CLUB_REMOVED",
         "CLUB_STREAMS_LOADED", "CLUB_MEMBERS_UPDATED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED",
         "CLUB_MEMBER_UPDATED", "PLAYER_ENTERING_WORLD", "GAME_RULES_CHANGED" }) do book.events:RegisterEvent(event) end
+    pcall(book.events.RegisterEvent, book.events, "GUILD_TRADESKILL_UPDATE")
     if not self.visit and C_GuildInfo and type(C_GuildInfo.GuildRoster) == "function" then pcall(C_GuildInfo.GuildRoster) end
     -- BeginVisit already discovered recipients and will refresh once the book is shown.
     if not prepared then self:SeedRecordedCharacters(); self:ReadGuild(); self:RefreshBook() end

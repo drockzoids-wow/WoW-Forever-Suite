@@ -170,6 +170,17 @@ function Dashboard:ReadWellRestedRank()
     if Table(node) and Integer(node.maxRanks, WELL_RESTED_MAX_RANK, WELL_RESTED_MAX_RANK)
         and Integer(node.activeRank, 0, WELL_RESTED_MAX_RANK) then return node.activeRank end
 end
+-- The live bar uses one current level as its unit, even beyond 100%.
+-- This read is independent of roster recording and offline estimates.
+function Dashboard:LiveRestedLabel(xpMax)
+    if not Integer(xpMax, 1, 2147483647) then return end
+    local rested = ReadRestedXP()
+    if not rested or not rested.amount then return end
+    local cap = RestedCap(xpMax, self:ReadWellRestedRank())
+    local full = cap and rested.amount >= math.floor(cap + 0.5)
+    local percent = math.floor(rested.amount * 100 / xpMax)
+    return ("%d%% rested%s"):format(percent, full and " (max)" or "")
+end
 local function RealmLabel(realm, ruleset)
     if realm == ruleset or realm:sub(-#ruleset - 1) == " " .. ruleset then return realm end
     return realm .. "  ·  " .. ruleset
@@ -243,13 +254,29 @@ local function Professions(value)
     end
     return result
 end
-function Dashboard:ReadProfessions()
+-- Older profiles store a compact list, so slot order alone cannot distinguish secondaries.
+local primaryLines = { [164]=true, [165]=true, [171]=true, [182]=true, [186]=true,
+    [197]=true, [202]=true, [333]=true, [393]=true, [755]=true, [773]=true }
+function Dashboard:SavedPrimarySkills(value, primaryOnly)
+    local skills = Professions(value)
+    if not skills then return end
+    local result = {}
+    for _, skill in ipairs(skills) do
+        if primaryOnly or primaryLines[skill.skillLine] then
+            result[#result + 1] = skill
+            if #result > 2 then return end
+        elseif not skill.skillLine then return end
+    end
+    return result
+end
+
+function Dashboard:ReadProfessions(primaryOnly)
     if not Suite.IsReadable(GetProfessions) or type(GetProfessions) ~= "function"
         or not Suite.IsReadable(GetProfessionInfo) or type(GetProfessionInfo) ~= "function" then return end
     local values, result, seen = { pcall(GetProfessions) }, {}, {}
     if not values[1] then return end
     -- Forever's Camelot professions frame consumes two primary and five secondary returns.
-    for index = 2, 8 do
+    for index = 2, primaryOnly and 3 or 8 do
         local skill = values[index]
         if not Suite.IsReadable(skill) then return end
         if skill ~= nil then
@@ -259,8 +286,9 @@ function Dashboard:ReadProfessions()
             if not ok or not Text(name) or not Integer(rank, 0, 1000000)
                 or not Integer(maximum, 0, 1000000) or rank > maximum then return end
             skillLine = Integer(skillLine, 1, 1000000) and skillLine or nil
-            result[#result + 1] = { name = name, rank = rank, maxRank = maximum, skillLine = skillLine,
-                specialization = ReadSpecialization(skillLine) }
+            local entry = { name = name, rank = rank, maxRank = maximum, skillLine = skillLine }
+            if not primaryOnly then entry.specialization = ReadSpecialization(skillLine) end
+            result[#result + 1] = entry
         end
     end
     return result
